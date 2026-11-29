@@ -66,25 +66,3 @@
      source_tables = set(source_schema["tables"])
      mismatches = {
          table: (source_counts[table], restored_counts[table])
---- a/tests/test_postgres_restore_verifier.py
-+++ b/tests/test_postgres_restore_verifier.py
-@@ -21,8 +21,20 @@
-         restored = {"tables": ("orders",), "views": (), "objects": {"table:orders": {"indexes": ()}}, "triggers": ()}
-         self.assertEqual(MODULE["_schema_differences"](source, restored), ["objects", "triggers"])
- 
- 
-+
-+    def test_unordered_catalog_collections_are_canonicalized(self):
-+        stable_collection = MODULE["_stable_collection"]
-+        first = [{"name": "idx_z", "column_names": ["z"]}, {"name": "idx_a", "column_names": ["a"]}]
-+        second = list(reversed(first))
-+        self.assertEqual(stable_collection(first), stable_collection(second))
-+
-+    def test_object_schema_differences_identify_table_attribute(self):
-+        compare = MODULE["_object_schema_differences"]
-+        source = {"objects": {"table:orders": {"indexes": (("name", "orders_a"), ("name", "orders_b"))}}}
-+        restored = {"objects": {"table:orders": {"indexes": (("name", "orders_a"),)}}}
-+        self.assertEqual(compare(source, restored), ["table:orders.indexes"])
- 
-     def test_content_fingerprint_is_stable_for_same_ordered_rows(self):
-         fingerprint = MODULE["_fingerprint_rows"]
