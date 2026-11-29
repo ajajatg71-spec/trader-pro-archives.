@@ -1,53 +1,73 @@
 name: Trader Pro R114 lockfile bootstrap
-
 on:
   push:
-    branches:
-      - ci/r114-institutional-ui
-    paths:
-      - '.github/workflows/r114-lockfile-bootstrap.yml'
+    branches: [ci/r114-institutional-ui]
+    paths: ['.github/workflows/r114-lockfile-bootstrap.yml']
   workflow_dispatch:
-
 permissions:
   contents: write
-
 jobs:
   lockfile:
-    name: Generate and commit verified frontend lockfile
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
-      - name: Checkout isolated R114 branch
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           ref: ci/r114-institutional-ui
-
-      - name: Set up Node.js 22
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '22'
-
-      - name: Generate lockfile and validate clean install
+      - name: Reconstruct R114 source
         shell: bash
         run: |
           set -euo pipefail
-          cd frontend
+          baseline="$GITHUB_WORKSPACE/Trader-Pro-2.0-R99-neon-cloud-preflight-2026-11-26.zip"
+          echo "0c7fd14d173db29080786a8397ef736584ab9792d273a4ff677ddc6844a3740d  $baseline" | sha256sum --check -
+          mkdir -p "$RUNNER_TEMP/src"
+          unzip -q "$baseline" -d "$RUNNER_TEMP/src"
+          cat ci/overlay-r113-chunks/part-*.b64 | base64 --decode > "$RUNNER_TEMP/r113.tar.xz"
+          echo "fe40bf6be7c81faca3d0eecf5fecf0de6cdc2eae0c6d7651074182c38992c77f  $RUNNER_TEMP/r113.tar.xz" | sha256sum --check -
+          tar -xJf "$RUNNER_TEMP/r113.tar.xz" -C "$RUNNER_TEMP/src"
+          for p in ci/patches/postgres-integration-state-fixes.patch ci/patches/postgres-restore-schema-determinism.patch ci/patches/postgres-restore-schema-diagnostics.patch ci/patches/postgres-restore-check-constraint-canonicalization.patch ci/patches/r114-backend.patch; do
+            patch --dry-run -d "$RUNNER_TEMP/src" -p1 < "$p"
+            patch -d "$RUNNER_TEMP/src" -p1 < "$p"
+          done
+          cat ci/r114-frontend-payload/part-*.b64 | base64 --decode > "$RUNNER_TEMP/frontend.tar.xz"
+          expected="$(awk '{print $1}' ci/r114-frontend-payload.sha256)"
+          printf '%s  %s\n' "$expected" "$RUNNER_TEMP/frontend.tar.xz" | sha256sum --check -
+          mkdir -p "$RUNNER_TEMP/frontend"
+          tar -xJf "$RUNNER_TEMP/frontend.tar.xz" -C "$RUNNER_TEMP/frontend"
+          cp -a "$RUNNER_TEMP/frontend/frontend/." "$RUNNER_TEMP/src/frontend/"
+          echo "SRC=$RUNNER_TEMP/src" >> "$GITHUB_ENV"
+      - name: Generate and verify package lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$SRC/frontend"
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          test -s package-lock.json
           npm ci --ignore-scripts --no-audit --no-fund
           npm run typecheck
           npm run build
-
-      - name: Commit lockfile to isolated R114 branch
+      - name: Repackage frontend payload and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/payload/frontend"
+          cp -a "$SRC/frontend/." "$RUNNER_TEMP/payload/frontend/"
+          tar -cJf "$RUNNER_TEMP/frontend-new.tar.xz" -C "$RUNNER_TEMP/payload" frontend
+          sha256sum "$RUNNER_TEMP/frontend-new.tar.xz" | awk '{print $1 "  r114-frontend.tar.xz"}' > ci/r114-frontend-payload.sha256
+          rm -f ci/r114-frontend-payload/part-*.b64
+          base64 -w0 "$RUNNER_TEMP/frontend-new.tar.xz" | split -b 400000 --numeric-suffixes=1 --suffix-length=2 - ci/r114-frontend-payload/part-
+          for f in ci/r114-frontend-payload/part-*; do mv "$f" "$f.b64"; done
+          cat ci/r114-frontend-payload/part-*.b64 | base64 --decode > "$RUNNER_TEMP/roundtrip.tar.xz"
+          cmp "$RUNNER_TEMP/frontend-new.tar.xz" "$RUNNER_TEMP/roundtrip.tar.xz"
+      - name: Commit refreshed payload
         shell: bash
         run: |
           set -euo pipefail
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add frontend/package-lock.json
-          if git diff --cached --quiet; then
-            echo 'Frontend lockfile is already current.'
-            exit 0
-          fi
-          git commit -m 'build(r114): add verified frontend npm lockfile'
+          git add ci/r114-frontend-payload ci/r114-frontend-payload.sha256
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'build(r114): embed verified frontend npm lockfile'
           git push origin HEAD:ci/r114-institutional-ui
