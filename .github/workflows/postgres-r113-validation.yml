@@ -59,7 +59,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/trader-pro-source"
           unzip -q "$baseline" -d "$RUNNER_TEMP/trader-pro-source"
           if [[ "$APPLY_R113_OVERLAY" == "true" ]]; then
-            cat "$GITHUB_WORKSPACE"/ci/overlay-r113/part-*.b64 | base64 --decode > "$RUNNER_TEMP/r113-overlay.tar.xz"
+            cat "$GITHUB_WORKSPACE"/ci/overlay-r113-chunks/part-*.b64 | base64 --decode > "$RUNNER_TEMP/r113-overlay.tar.xz"
             echo "fe40bf6be7c81faca3d0eecf5fecf0de6cdc2eae0c6d7651074182c38992c77f  $RUNNER_TEMP/r113-overlay.tar.xz" | sha256sum -c -
             xz -t "$RUNNER_TEMP/r113-overlay.tar.xz"
             tar -xJf "$RUNNER_TEMP/r113-overlay.tar.xz" -C "$RUNNER_TEMP/trader-pro-source"
