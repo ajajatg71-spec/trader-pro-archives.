@@ -68,12 +68,8 @@
          table: (source_counts[table], restored_counts[table])
 --- a/tests/test_postgres_restore_verifier.py
 +++ b/tests/test_postgres_restore_verifier.py
-@@ -21,6 +21,19 @@
-         restored = {"tables": ("orders",), "views": (), "objects": {"table:orders": {"indexes": ()}}, "triggers": ()}
-         self.assertEqual(MODULE["_schema_differences"](source, restored), ["objects", "triggers"])
+@@ -23,2 +23,15 @@
  
- 
-+
 +
 +    def test_unordered_catalog_collections_are_canonicalized(self):
 +        stable_collection = MODULE["_stable_collection"]
@@ -86,6 +82,4 @@
 +        source = {"objects": {"table:orders": {"indexes": (("name", "orders_a"), ("name", "orders_b"))}}}
 +        restored = {"objects": {"table:orders": {"indexes": (("name", "orders_a"),)}}}
 +        self.assertEqual(compare(source, restored), ["table:orders.indexes"])
- 
-     def test_content_fingerprint_is_stable_for_same_ordered_rows(self):
-         fingerprint = MODULE["_fingerprint_rows"]
++
