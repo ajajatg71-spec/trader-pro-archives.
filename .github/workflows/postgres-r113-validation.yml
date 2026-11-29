@@ -64,8 +64,8 @@ jobs:
           fi
           patch_file="$GITHUB_WORKSPACE/ci/patches/postgres-integration-state-fixes.patch"
           test -s "$patch_file"
-          patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 "$patch_file"
-          patch --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 "$patch_file"
+          patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$patch_file"
+          patch --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$patch_file"
           test -f "$RUNNER_TEMP/trader-pro-source/alembic.ini"
           test -f "$RUNNER_TEMP/trader-pro-source/scripts/verify_postgres.sh"
           test -f "$RUNNER_TEMP/trader-pro-source/tests/test_postgres_integration.py"
