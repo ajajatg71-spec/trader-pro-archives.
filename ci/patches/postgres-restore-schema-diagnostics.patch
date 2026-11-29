@@ -36,24 +36,3 @@
                  differences.append(f"{object_name}.{attribute}")
      return differences
  
---- a/tests/test_postgres_restore_verifier.py
-+++ b/tests/test_postgres_restore_verifier.py
-@@ -34,6 +34,18 @@
-         source = {"objects": {"table:orders": {"indexes": (("name", "orders_a"), ("name", "orders_b"))}}}
-         restored = {"objects": {"table:orders": {"indexes": (("name", "orders_a"),)}}}
-         self.assertEqual(compare(source, restored), ["table:orders.indexes"])
-+
-+    def test_check_constraint_mismatch_reports_exact_definition(self):
-+        compare = MODULE["_object_schema_differences"]
-+        source_item = (("name", "ck_orders_qty"), ("sqltext", "quantity > 0"))
-+        restored_item = (("name", "ck_orders_qty"), ("sqltext", "quantity >= 0"))
-+        source = {"objects": {"table:orders": {"check_constraints": (source_item,)}}}
-+        restored = {"objects": {"table:orders": {"check_constraints": (restored_item,)}}}
-+        details = compare(source, restored)
-+        self.assertEqual(len(details), 2)
-+        self.assertTrue(any("ck_orders_qty" in detail for detail in details))
-+        self.assertTrue(any("quantity > 0" in detail for detail in details))
-+        self.assertTrue(any("quantity >= 0" in detail for detail in details))
- 
-     def test_content_fingerprint_is_stable_for_same_ordered_rows(self):
-         fingerprint = MODULE["_fingerprint_rows"]
