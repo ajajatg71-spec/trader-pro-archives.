@@ -22,7 +22,7 @@ permissions:
 jobs:
   postgres:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:16
@@ -131,13 +131,37 @@ jobs:
           python -m unittest discover -q
           python -m compileall -q .
 
-      - name: Upload PostgreSQL validation logs
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Generate frontend lockfile, install dependencies and validate React/PWA
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$TRADER_PRO_SOURCE/frontend"
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          test -s package-lock.json
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run typecheck
+          npm run build
+          cp package-lock.json "$GITHUB_WORKSPACE/frontend-package-lock.json"
+
+      - name: Build runtime Docker image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --tag trader-pro:r113-validation "$TRADER_PRO_SOURCE"
+
+      - name: Upload PostgreSQL and frontend validation artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: trader-pro-postgres-validation
+          name: trader-pro-r113-full-validation
           path: |
             postgres-r113-validation.log
             postgres-backup.log
+            frontend-package-lock.json
           if-no-files-found: warn
           retention-days: 14
