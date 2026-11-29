@@ -73,3 +73,32 @@ Patch: `ci/patches/r116-persisted-user-login-throttle.patch.gz` (archive gzip du
 ## Statut
 
 R115: validé par les deux workflows CI. R116: implémenté et vérifié localement sur tests ciblés et migration SQLite. R116 CI final: PG16 13 integration tests passed; Alembic, backup/restore passed; full pytest 1,073 passed and 205 subtests passed; TypeScript/Vite production build and Docker runtime image passed. PG18 13 integration tests plus 2 OHLCV endpoint tests passed; Alembic and backup/restore passed. The first PG16 attempt had one stale `.env.example` placeholder assertion; the reconstruction patch `r116-env-example-hardening.patch` corrected it and the full rerun passed. Aucune fusion vers `main`, aucun accès en écriture à Neon Production, aucun ordre de trading soumis.
+
+
+## R117 — anti-rejeu TOTP sur la connexion standard
+
+### Constat
+
+Le code TOTP de la connexion standard était validé par fenêtre temporelle, mais son compteur accepté n’était pas persisté. Un code correct pouvait donc être réutilisé pendant sa fenêtre TOTP, contrairement aux actions opérateur protégées depuis R115.
+
+### Correctif préparé
+
+- Ajout du singleton PostgreSQL `user_totp_state`, avec compteur TOTP hautement monotone et migration `d7e9b4a1c205` (parent `c61f8e2a4d90`).
+- Validation du compteur RFC 6238, puis consommation atomique en base avant l’émission du cookie de session.
+- Refus du code déjà consommé; réponse 503 fermée si le stockage anti-rejeu est absent ou indisponible.
+- Test PostgreSQL de concurrence: deux connexions utilisant le même compteur doivent donner une seule acceptation.
+- Aucun code TOTP, secret ou adresse IP brute n’est stocké.
+
+### Validation locale
+
+- Tests ciblés auth / repository / opérateur: **66 passed, 10 subtests passed**.
+- Migration SQLite: upgrade complet, présence et seed du singleton, downgrade d’une révision puis re-upgrade réussis.
+- `compileall` réussi; patch testé avec `patch --dry-run` sur la reconstruction R116.
+
+Patch: `ci/patches/r117-user-totp-replay-protection.patch.gz`. Validation PostgreSQL 16/18 et régression complète CI en attente.
+
+## État du contrôle de session
+
+- Le cookie de session est signé avec une clé dérivée de `APP_PASSWORD` et `TOTP_SECRET`; la rotation de l’un des deux invalide les cookies signés sous l’ancienne clé après redémarrage avec la nouvelle configuration.
+- `/api/logout_all` persiste `revoke_before` dans le stockage d’état monté sur le volume Docker `trader_pro_state`. Le déploiement Compose actuel est mono-instance; aucune garantie multi-réplicas n’est revendiquée.
+- La révocation globale entre plusieurs réplicas nécessiterait un stockage partagé/transactionnel, avant d’autoriser une architecture multi-instance.

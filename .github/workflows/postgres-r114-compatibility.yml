@@ -11,6 +11,7 @@ on:
       - 'ci/patches/r115-deployment-preflight-hardening.patch'
       - 'ci/patches/r116-persisted-user-login-throttle.patch.gz'
       - 'ci/patches/r116-env-example-hardening.patch'
+      - 'ci/patches/r117-user-totp-replay-protection.patch.gz'
       - 'ci/r114-tests/**'
   workflow_dispatch:
 
@@ -85,6 +86,10 @@ jobs:
           test -s "$r116_env_patch"
           patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$r116_env_patch"
           patch --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$r116_env_patch"
+          r117_patch="$GITHUB_WORKSPACE/ci/patches/r117-user-totp-replay-protection.patch.gz"
+          test -s "$r117_patch"
+          gzip -dc "$r117_patch" | patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1
+          gzip -dc "$r117_patch" | patch --directory="$RUNNER_TEMP/trader-pro-source" --strip=1
 
           test -f "$RUNNER_TEMP/trader-pro-source/alembic.ini"
           test -f "$RUNNER_TEMP/trader-pro-source/scripts/verify_postgres.sh"
