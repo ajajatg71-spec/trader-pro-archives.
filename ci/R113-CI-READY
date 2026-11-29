@@ -15,3 +15,4 @@ R113 retry: remove stale test-file hunk from restore diagnostics patch; retain b
 R113 retry: replace cast-normalization patch with exact unified diff generated from the overlay baseline; local patch dry-run and verifier tests pass.
 R113 retry: correct unified-diff context counts in schema diagnostics patch (third and fourth hunks).
 R113 retry: restore third hunk to six context lines; the patch parser requires exact unified-diff counts.
+R113 retry: deterministic and check-canonicalization patches replaced with exact locally validated diffs against the reconstructed R113 source; patch chain dry-run and 19 verifier tests pass.
