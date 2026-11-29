@@ -97,8 +97,8 @@ jobs:
           psql --version
           pg_dump --version
           pg_restore --version
-          test "$(pg_dump --version | sed -E 's/.* ([0-9]+)\\..*/\\1/')" = "16"
-          test "$(pg_restore --version | sed -E 's/.* ([0-9]+)\\..*/\\1/')" = "16"
+          pg_dump --version | grep -Eq ' 16[.]'
+          pg_restore --version | grep -Eq ' 16[.]'
 
       - name: Wait for PostgreSQL and create restore database
         shell: bash
