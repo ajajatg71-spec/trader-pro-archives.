@@ -5,3 +5,4 @@ R113 retry: corrected overlay chunk source directory to ci/overlay-r113-chunks a
 R113 overlay assembly repaired: 19 ordered Base64 segments verified against the package source; rerun disposable PostgreSQL 16 validation after the successful R99 baseline.
 R113 retry: all 12 PostgreSQL integration tests passed; repair restore-schema comparison by canonicalizing order-insensitive inspector collections and logging exact mismatched table attributes. No schema/data checks removed.
 R113 retry: deterministic restore-schema patch context corrected; verified unified-diff hunk counts and exact overlay source; rerun isolated validation.
+R113 diagnostic retry: 12/12 PostgreSQL integration tests pass; preserve strict restore-schema comparison and report exact per-check-constraint definition differences.
