@@ -42,22 +42,22 @@
 +            return match.group(0)
 +        canonical_items = [item if item.endswith("::text") else item + "::text" for item in items]
 +        return "ARRAY[" + ",".join(canonical_items) + "]"
-
-    return _PG_VARCHAR_TEXT_ARRAY.sub(replace, sqltext)
-
-
-def _stable_check_constraints(values) -> tuple[Any, ...]:
-    """Canonicalize only known equivalent cast rendering in check expressions."""
-    normalized = []
-    for constraint in values:
-        item = dict(constraint)
-        sqltext = item.get("sqltext")
-        if isinstance(sqltext, str):
-            item["sqltext"] = _canonicalize_check_sql(sqltext)
-        normalized.append(item)
-    return _stable_collection(normalized)
-
-
++
++    return _PG_VARCHAR_TEXT_ARRAY.sub(replace, sqltext)
++
++
++def _stable_check_constraints(values) -> tuple[Any, ...]:
++    """Canonicalize only known equivalent cast rendering in check expressions."""
++    normalized = []
++    for constraint in values:
++        item = dict(constraint)
++        sqltext = item.get("sqltext")
++        if isinstance(sqltext, str):
++            item["sqltext"] = _canonicalize_check_sql(sqltext)
++        normalized.append(item)
++    return _stable_collection(normalized)
+ 
+ 
  def _sequence_runtime_state(connection, inspector) -> tuple[Any, ...]:
      """Capture last_value/is_called for every public sequence."""
 @@ -82,9 +124,9 @@
