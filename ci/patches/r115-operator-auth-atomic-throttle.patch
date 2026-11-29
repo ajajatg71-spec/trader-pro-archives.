@@ -1,0 +1,101 @@
+--- a/routers/operator.py
++++ b/routers/operator.py
+@@ -31,8 +31,8 @@
+                            totp_counter_verifier: Callable | None = None):
+     router = APIRouter(prefix="/api/operator", tags=["operator"])
+     basic = HTTPBasic(auto_error=False)
+-    if repository is not None and not all(hasattr(repository, name) for name in ("operator_auth_is_rate_limited", "record_operator_auth_failure", "consume_operator_totp_counter")):
+-        raise RuntimeError("Les contrôles opérateur persistants PostgreSQL sont obligatoires")
++    if repository is not None and not all(hasattr(repository, name) for name in ("reserve_operator_auth_attempt", "consume_operator_totp_counter")):
++        raise RuntimeError("Les contrôles opérateur persistants et atomiques PostgreSQL sont obligatoires")
+     if totp_counter_verifier is None:
+         raise RuntimeError("Vérificateur TOTP avec compteur obligatoire")
+ 
+@@ -47,8 +47,12 @@
+         ip, now = client_ip(request), datetime.now(timezone.utc)
+         client_key = hashlib.sha256(ip.encode("utf-8")).hexdigest()
+         try:
+-            if repository.operator_auth_is_rate_limited(client_key, now=now, limit=5, window_seconds=600):
+-                raise HTTPException(429, "Trop d'échecs d'authentification opérateur")
++            # Reserve the attempt atomically before checking credentials. A separate
++            # read-then-increment sequence lets concurrent requests race past the limit.
++            if not repository.reserve_operator_auth_attempt(
++                client_key, now=now, limit=5, window_seconds=600
++            ):
++                raise HTTPException(429, "Trop de tentatives d'authentification opérateur")
+         except HTTPException:
+             raise
+         except Exception as exc:
+@@ -59,10 +63,6 @@
+         code = request.headers.get("x-operator-totp", "")
+         matched_counter = totp_counter_verifier(operator_totp_secret, code) if code else None
+         if not (password_ok and matched_counter is not None):
+-            try:
+-                repository.record_operator_auth_failure(client_key, now=now, window_seconds=600)
+-            except Exception as exc:
+-                raise HTTPException(503, "Échec de l'enregistrement de sécurité") from exc
+             history_writer("operator_auth", f"Accès opérateur refusé depuis {ip}")
+             raise HTTPException(401, "Authentification opérateur invalide",
+                                 headers={"WWW-Authenticate": "Basic"})
+--- a/tests/test_operator_router.py
++++ b/tests/test_operator_router.py
+@@ -12,14 +12,15 @@
+     def __init__(self):
+         self.state = {"status": "RECONCILING", "generation": 2}
+         self.calls = []
+-        self.failures = {}
++        self.attempts = {}
+         self.last_counter = -1
+ 
+-    def operator_auth_is_rate_limited(self, key, *, now, limit, window_seconds):
+-        return self.failures.get(key, 0) >= limit
+-
+-    def record_operator_auth_failure(self, key, *, now, window_seconds):
+-        self.failures[key] = self.failures.get(key, 0) + 1
++    def reserve_operator_auth_attempt(self, key, *, now, limit, window_seconds):
++        count = self.attempts.get(key, 0)
++        if count >= limit:
++            return False
++        self.attempts[key] = count + 1
++        return True
+ 
+     def consume_operator_totp_counter(self, counter):
+         if counter <= self.last_counter:
+@@ -119,23 +120,32 @@
+         self.assertEqual(first.status_code, 200)
+         self.assertEqual(second.status_code, 401)
+ 
+-    def test_successful_requests_do_not_increment_failed_login_counter(self):
++    def test_successful_requests_consume_an_atomic_attempt_slot(self):
+         response = self.client.get("/api/operator/system-safety", headers=self.headers)
+         self.assertEqual(response.status_code, 200)
+-        self.assertEqual(self.repo.failures, {})
++        self.assertEqual(sum(self.repo.attempts.values()), 1)
+ 
+-    def test_invalid_credentials_increment_failed_login_counter(self):
++    def test_invalid_credentials_consume_an_atomic_attempt_slot(self):
+         headers = dict(self.headers, **{"x-operator-totp": "000000"})
+         response = self.client.get("/api/operator/system-safety", headers=headers)
+         self.assertEqual(response.status_code, 401)
+-        self.assertEqual(sum(self.repo.failures.values()), 1)
++        self.assertEqual(sum(self.repo.attempts.values()), 1)
+ 
+-    def test_five_failed_logins_trigger_throttle(self):
++    def test_five_auth_attempts_trigger_throttle(self):
+         headers = dict(self.headers, **{"x-operator-totp": "000000"})
+         for _ in range(5):
+             self.assertEqual(self.client.get("/api/operator/system-safety", headers=headers).status_code, 401)
+         self.assertEqual(self.client.get("/api/operator/system-safety", headers=headers).status_code, 429)
+ 
++
++    def test_atomic_reservation_caps_all_attempts_including_successes(self):
++        for _ in range(5):
++            response = self.client.get("/api/operator/system-safety", headers=self.headers)
++            self.assertEqual(response.status_code, 200)
++        blocked = self.client.get("/api/operator/system-safety", headers=self.headers)
++        self.assertEqual(blocked.status_code, 429)
++        self.assertEqual(sum(self.repo.attempts.values()), 5)
++
+     def test_router_refuses_non_persistent_repository(self):
+         with self.assertRaises(RuntimeError):
+             create_operator_router(repository=object(), operator_password="x" * 24,
