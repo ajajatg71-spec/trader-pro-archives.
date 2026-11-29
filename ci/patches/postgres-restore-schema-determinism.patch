@@ -1,6 +1,6 @@
 --- a/scripts/verify_postgres_restore.py
 +++ b/scripts/verify_postgres_restore.py
-@@ -39,6 +39,12 @@
+@@ -39,6 +39,21 @@
      return str(value)
  
  
@@ -10,6 +10,18 @@
 +    """Normalize unordered catalog collections without changing ordered fields."""
 +    normalized = (_stable(value) for value in values)
 +    return tuple(sorted(normalized, key=repr))
++
++
++def _stable_check_constraints(values) -> tuple[Any, ...]:
++    """Ignore PostgreSQL's redundant varchar-to-text casts in CHECK display SQL."""
++    normalized = []
++    for value in values:
++        item = dict(value)
++        sqltext = item.get("sqltext")
++        if isinstance(sqltext, str):
++            item["sqltext"] = sqltext.replace("::character varying::text", "::character varying")
++        normalized.append(item)
++    return _stable_collection(normalized)
  
  
  def _sequence_runtime_state(connection, inspector) -> tuple[Any, ...]:
@@ -19,7 +31,7 @@
              "primary_key": _stable(inspector.get_pk_constraint(table, schema="public")),
 -            "foreign_keys": _stable(inspector.get_foreign_keys(table, schema="public")),
 -            "unique_constraints": _stable(inspector.get_unique_constraints(table, schema="public")),
--            "check_constraints": _stable(inspector.get_check_constraints(table, schema="public")),
++            "check_constraints": _stable_check_constraints(inspector.get_check_constraints(table, schema="public")),
 -            "indexes": _stable(inspector.get_indexes(table, schema="public")),
 +            # These inspector calls return independent catalog objects. Their
 +            # order is not part of PostgreSQL schema semantics and may differ
