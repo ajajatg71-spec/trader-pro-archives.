@@ -12,3 +12,4 @@ R113 retry: correct unified-diff hunk counts/offsets in CHECK metadata normaliza
 R113 retry: preserve strict CHECK definition comparison while canonicalizing only PostgreSQL 16's equivalent varchar[] to text[] cast deparse forms.
 R113 retry: narrow schema canonicalization hunk to the four existing inspector collection fields; normalize only redundant varchar-to-text casts.
 R113 retry: remove stale test-file hunk from restore diagnostics patch; retain bounded CHECK constraint diagnostic code only.
+R113 retry: replace cast-normalization patch with exact unified diff generated from the overlay baseline; local patch dry-run and verifier tests pass.
