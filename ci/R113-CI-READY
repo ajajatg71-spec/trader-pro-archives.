@@ -10,3 +10,4 @@ R113 retry after removing the non-applicable test-file hunk; retain only verifie
 R113 follow-up: normalize only PostgreSQL's redundant ::character varying::text display cast in CHECK-constraint metadata; preserve the constraint definition and all schema/data verification.
 R113 retry: correct unified-diff hunk counts/offsets in CHECK metadata normalization patch; overlay checksum and prior 12 PostgreSQL integration tests remain unchanged.
 R113 retry: preserve strict CHECK definition comparison while canonicalizing only PostgreSQL 16's equivalent varchar[] to text[] cast deparse forms.
+R113 retry: narrow schema canonicalization hunk to the four existing inspector collection fields; normalize only redundant varchar-to-text casts.
