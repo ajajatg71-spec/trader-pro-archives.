@@ -6,3 +6,4 @@ R113 overlay assembly repaired: 19 ordered Base64 segments verified against the 
 R113 retry: all 12 PostgreSQL integration tests passed; repair restore-schema comparison by canonicalizing order-insensitive inspector collections and logging exact mismatched table attributes. No schema/data checks removed.
 R113 retry: deterministic restore-schema patch context corrected; verified unified-diff hunk counts and exact overlay source; rerun isolated validation.
 R113 diagnostic retry: 12/12 PostgreSQL integration tests pass; preserve strict restore-schema comparison and report exact per-check-constraint definition differences.
+R113 retry after removing the non-applicable test-file hunk; retain only verified verifier source changes. The workflow dry-run must confirm both patch files apply before PostgreSQL validation.
