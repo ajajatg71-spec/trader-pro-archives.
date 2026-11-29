@@ -64,7 +64,7 @@ index a48c598..a016a49 100644
 +    """Envelope-encrypted broker credential material; plaintext is never persisted."""
 +    __tablename__ = "broker_credentials"
 +    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
-+    trading_account_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("trading_accounts.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
++    trading_account_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("trading_accounts.id", ondelete="CASCADE"), nullable=False, unique=True)
 +    algorithm: Mapped[str] = mapped_column(String(32), nullable=False, default="AES-256-GCM", server_default="AES-256-GCM")
 +    ciphertext: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
 +    nonce: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
