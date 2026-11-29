@@ -119,16 +119,33 @@ jobs:
           d = json.load(open(p, encoding="utf-8"))
           assert d["source_file_count"] > 0
           assert d["parse_error_count"] == 0, d["parse_error_count"]
-          assert d["route_count"] > 0
-          assert d["model_candidate_count"] > 0
+          assert d["production_route_count"] > 0
+          assert d["sqlalchemy_model_candidate_count"] > 0
           print("R120-A inventory integrity checks passed.")
           PY
 
-      - name: Upload R120-A inventory evidence
+      - name: Package reconstructed source for isolated security review
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -czf "$RUNNER_TEMP/r120-source-review.tar.gz" \
+            --exclude='.git' --exclude='.venv' --exclude='venv' --exclude='node_modules' \
+            --exclude='__pycache__' --exclude='.pytest_cache' --exclude='tests' \
+            --exclude='test_*.py' --exclude='.env' --exclude='.env.*' \
+            --exclude='*.db' --exclude='*.sqlite' --exclude='*.sqlite3' \
+            --exclude='*.pem' --exclude='*.key' --exclude='*.crt' \
+            -C "$TRADER_PRO_SOURCE" .
+          test -s "$RUNNER_TEMP/r120-source-review.tar.gz"
+          sha256sum "$RUNNER_TEMP/r120-source-review.tar.gz" > "$RUNNER_TEMP/r120-source-review.tar.gz.sha256"
+
+      - name: Upload R120-A inventory and isolated source review evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: trader-pro-r120-source-inventory
-          path: ${{ runner.temp }}/r120-inventory.json
+          path: |
+            ${{ runner.temp }}/r120-inventory.json
+            ${{ runner.temp }}/r120-source-review.tar.gz
+            ${{ runner.temp }}/r120-source-review.tar.gz.sha256
           if-no-files-found: warn
           retention-days: 14
