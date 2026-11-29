@@ -125,7 +125,8 @@ for path in iter_source_files():
                                 if fk is not None:
                                     foreign_keys.append(str(fk))
                             if isinstance(sub, ast.Call) and dotted(sub.func).endswith("relationship"):
-                                relationships.append(getattr(child.targets[0], "id", "unknown"))
+                                target = child.targets[0] if isinstance(child, ast.Assign) else child.target
+                                relationships.append(getattr(target, "id", "unknown"))
             sqlalchemy_like = bool(table_name or has_mapped_column or "DeclarativeBase" in bases)
             if sqlalchemy_like:
                 models.append({
