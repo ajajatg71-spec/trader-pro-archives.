@@ -102,3 +102,8 @@ Patch: `ci/patches/r117-user-totp-replay-protection.patch.gz`. Validation Postgr
 - Le cookie de session est signé avec une clé dérivée de `APP_PASSWORD` et `TOTP_SECRET`; la rotation de l’un des deux invalide les cookies signés sous l’ancienne clé après redémarrage avec la nouvelle configuration.
 - `/api/logout_all` persiste `revoke_before` dans le stockage d’état monté sur le volume Docker `trader_pro_state`. Le déploiement Compose actuel est mono-instance; aucune garantie multi-réplicas n’est revendiquée.
 - La révocation globale entre plusieurs réplicas nécessiterait un stockage partagé/transactionnel, avant d’autoriser une architecture multi-instance.
+
+
+### R117 — correction de l’emballage CI
+
+Le premier lancement R117 s’est arrêté avant les tests pendant la reconstruction de la source: le fichier compressé avait été stocké par l’API de dépôt comme Base64 texte. Les workflows décodent désormais explicitement le fichier avant décompression et application. La correction est purement CI/transport; les tests locaux ciblés (66 passed, 10 sous-tests) et la migration SQLite (upgrade/downgrade/re-upgrade) restent réussis. Une nouvelle validation PG16/PG18 est déclenchée.
