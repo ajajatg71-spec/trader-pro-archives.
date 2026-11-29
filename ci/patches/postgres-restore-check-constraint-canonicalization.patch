@@ -1,6 +1,7 @@
 --- a/scripts/verify_postgres_restore.py
 +++ b/scripts/verify_postgres_restore.py
-@@ -4,6 +4,7 @@
+@@ -3,8 +3,9 @@
+ from __future__ import annotations
  
  import hashlib
  import os
@@ -8,7 +9,9 @@
  import sys
  from collections.abc import Mapping
  from typing import Any
-@@ -45,6 +46,47 @@
+ 
+@@ -44,8 +45,49 @@
+ def _stable_collection(values) -> tuple[Any, ...]:
      """Normalize unordered catalog collections without changing ordered fields."""
      normalized = (_stable(value) for value in values)
      return tuple(sorted(normalized, key=repr))
@@ -39,24 +42,26 @@
 +            return match.group(0)
 +        canonical_items = [item if item.endswith("::text") else item + "::text" for item in items]
 +        return "ARRAY[" + ",".join(canonical_items) + "]"
-+
-+    return _PG_VARCHAR_TEXT_ARRAY.sub(replace, sqltext)
-+
-+
-+def _stable_check_constraints(values) -> tuple[Any, ...]:
-+    """Canonicalize only known equivalent cast rendering in check expressions."""
-+    normalized = []
-+    for constraint in values:
-+        item = dict(constraint)
-+        sqltext = item.get("sqltext")
-+        if isinstance(sqltext, str):
-+            item["sqltext"] = _canonicalize_check_sql(sqltext)
-+        normalized.append(item)
-+    return _stable_collection(normalized)
- 
- 
+
+    return _PG_VARCHAR_TEXT_ARRAY.sub(replace, sqltext)
+
+
+def _stable_check_constraints(values) -> tuple[Any, ...]:
+    """Canonicalize only known equivalent cast rendering in check expressions."""
+    normalized = []
+    for constraint in values:
+        item = dict(constraint)
+        sqltext = item.get("sqltext")
+        if isinstance(sqltext, str):
+            item["sqltext"] = _canonicalize_check_sql(sqltext)
+        normalized.append(item)
+    return _stable_collection(normalized)
+
+
  def _sequence_runtime_state(connection, inspector) -> tuple[Any, ...]:
-@@ -83,7 +125,7 @@
+     """Capture last_value/is_called for every public sequence."""
+@@ -82,9 +124,9 @@
+             # order is not part of PostgreSQL schema semantics and may differ
              # after pg_dump/pg_restore, so compare canonical sorted collections.
              "foreign_keys": _stable_collection(inspector.get_foreign_keys(table, schema="public")),
              "unique_constraints": _stable_collection(inspector.get_unique_constraints(table, schema="public")),
@@ -65,10 +70,14 @@
              "indexes": _stable_collection(inspector.get_indexes(table, schema="public")),
          }
      for view in views:
-@@ -46,6 +46,23 @@
-         self.assertTrue(any("ck_orders_qty" in detail for detail in details))
-         self.assertTrue(any("quantity > 0" in detail for detail in details))
-         self.assertTrue(any("quantity >= 0" in detail for detail in details))
+         schema["objects"][f"view:{view}"] = str(inspector.get_view_definition(view, schema="public") or "").strip()
+--- a/tests/test_postgres_restore_verifier.py
++++ b/tests/test_postgres_restore_verifier.py
+@@ -33,8 +33,25 @@
+         compare = MODULE["_object_schema_differences"]
+         source = {"objects": {"table:orders": {"indexes": (("name", "orders_a"), ("name", "orders_b"))}}}
+         restored = {"objects": {"table:orders": {"indexes": (("name", "orders_a"),)}}}
+         self.assertEqual(compare(source, restored), ["table:orders.indexes"])
 +
 +    def test_check_sql_normalizes_postgres_varchar_text_array_cast_rendering(self):
 +        canonicalize = MODULE["_canonicalize_check_sql"]
@@ -89,3 +98,4 @@
  
      def test_content_fingerprint_is_stable_for_same_ordered_rows(self):
          fingerprint = MODULE["_fingerprint_rows"]
+         self.assertEqual(fingerprint([("{\"id\":1}",), ("{\"id\":2}",)]),
