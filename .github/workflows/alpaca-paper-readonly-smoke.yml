@@ -1,0 +1,35 @@
+name: Trader Pro Alpaca Paper Read-only Smoke
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - ci/postgres-r113-validation
+    paths:
+      - scripts/alpaca_paper_readonly_smoke.py
+      - .github/workflows/alpaca-paper-readonly-smoke.yml
+
+permissions:
+  contents: read
+
+jobs:
+  alpaca-paper-readonly:
+    name: Verify Alpaca Paper connectivity without trading
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout isolated validation branch
+        uses: actions/checkout@v4
+        with:
+          ref: ci/postgres-r113-validation
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Read-only Alpaca Paper API smoke test
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: python scripts/alpaca_paper_readonly_smoke.py
