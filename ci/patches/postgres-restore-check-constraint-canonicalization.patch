@@ -1,0 +1,91 @@
+--- a/scripts/verify_postgres_restore.py
++++ b/scripts/verify_postgres_restore.py
+@@ -4,6 +4,7 @@
+ 
+ import hashlib
+ import os
++import re
+ import sys
+ from collections.abc import Mapping
+ from typing import Any
+@@ -45,6 +46,47 @@
+     """Normalize unordered catalog collections without changing ordered fields."""
+     normalized = (_stable(value) for value in values)
+     return tuple(sorted(normalized, key=repr))
++
++
++_PG_STRING_LITERAL = r"'(?:''|[^'])*'"
++_PG_VARCHAR_ARRAY_ELEMENT = rf"{_PG_STRING_LITERAL}::character varying(?:::text)?"
++_PG_VARCHAR_TEXT_ARRAY = re.compile(
++    rf"ARRAY\[\s*(?P<items>{_PG_VARCHAR_ARRAY_ELEMENT}(?:\s*,\s*{_PG_VARCHAR_ARRAY_ELEMENT})*)\s*\]"
++    rf"(?P<array_cast>::text\[\])?"
++)
++
++
++def _canonicalize_check_sql(sqltext: str) -> str:
++    """Canonicalize PostgreSQL's equivalent varchar[] -> text[] cast renderings.
++
++    pg_dump/pg_restore can deparse the same binary-coercible cast either on the
++    whole literal array or on each varchar literal. Restrict normalization to
++    arrays made entirely of quoted varchar literals; preserve values, ordering,
++    names and every other SQL fragment verbatim.
++    """
++    def replace(match: re.Match[str]) -> str:
++        items = re.findall(_PG_VARCHAR_ARRAY_ELEMENT, match.group("items"))
++        if not items:
++            return match.group(0)
++        has_array_cast = bool(match.group("array_cast"))
++        if not has_array_cast and not all(item.endswith("::text") for item in items):
++            return match.group(0)
++        canonical_items = [item if item.endswith("::text") else item + "::text" for item in items]
++        return "ARRAY[" + ",".join(canonical_items) + "]"
++
++    return _PG_VARCHAR_TEXT_ARRAY.sub(replace, sqltext)
++
++
++def _stable_check_constraints(values) -> tuple[Any, ...]:
++    """Canonicalize only known equivalent cast rendering in check expressions."""
++    normalized = []
++    for constraint in values:
++        item = dict(constraint)
++        sqltext = item.get("sqltext")
++        if isinstance(sqltext, str):
++            item["sqltext"] = _canonicalize_check_sql(sqltext)
++        normalized.append(item)
++    return _stable_collection(normalized)
+ 
+ 
+ def _sequence_runtime_state(connection, inspector) -> tuple[Any, ...]:
+@@ -83,7 +125,7 @@
+             # after pg_dump/pg_restore, so compare canonical sorted collections.
+             "foreign_keys": _stable_collection(inspector.get_foreign_keys(table, schema="public")),
+             "unique_constraints": _stable_collection(inspector.get_unique_constraints(table, schema="public")),
+-            "check_constraints": _stable_collection(inspector.get_check_constraints(table, schema="public")),
++            "check_constraints": _stable_check_constraints(inspector.get_check_constraints(table, schema="public")),
+             "indexes": _stable_collection(inspector.get_indexes(table, schema="public")),
+         }
+     for view in views:
+@@ -46,6 +46,23 @@
+         self.assertTrue(any("ck_orders_qty" in detail for detail in details))
+         self.assertTrue(any("quantity > 0" in detail for detail in details))
+         self.assertTrue(any("quantity >= 0" in detail for detail in details))
++
++    def test_check_sql_normalizes_postgres_varchar_text_array_cast_rendering(self):
++        canonicalize = MODULE["_canonicalize_check_sql"]
++        source = "status::text = ANY (ARRAY['pending'::character varying, 'failed'::character varying]::text[])"
++        restored = "status::text = ANY (ARRAY['pending'::character varying::text, 'failed'::character varying::text])"
++        self.assertEqual(canonicalize(source), canonicalize(restored))
++
++    def test_check_sql_keeps_different_allowed_values_distinct(self):
++        canonicalize = MODULE["_canonicalize_check_sql"]
++        first = "status::text = ANY (ARRAY['pending'::character varying, 'failed'::character varying]::text[])"
++        second = "status::text = ANY (ARRAY['pending'::character varying, 'cancelled'::character varying]::text[])"
++        self.assertNotEqual(canonicalize(first), canonicalize(second))
++
++    def test_check_sql_does_not_normalize_unrelated_array_casts(self):
++        canonicalize = MODULE["_canonicalize_check_sql"]
++        sql = "ids = ANY (ARRAY[1, 2, 3]::integer[])"
++        self.assertEqual(canonicalize(sql), sql)
+ 
+     def test_content_fingerprint_is_stable_for_same_ordered_rows(self):
+         fingerprint = MODULE["_fingerprint_rows"]
