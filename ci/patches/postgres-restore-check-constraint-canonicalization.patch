@@ -71,24 +71,70 @@
          }
      for view in views:
          schema["objects"][f"view:{view}"] = str(inspector.get_view_definition(view, schema="public") or "").strip()
---- a/tests/test_postgres_restore_verifier.py
-+++ b/tests/test_postgres_restore_verifier.py
-@@ -48,1 +48,18 @@
-         self.assertTrue(any("quantity >= 0" in detail for detail in details))
+--- /dev/null
++++ b/tests/test_r113_restore_helpers.py
+@@ -0,0 +1,64 @@
++"""Focused regression tests for Trader Pro R113 restore-schema canonicalizers."""
++from __future__ import annotations
 +
-+    def test_check_sql_normalizes_postgres_varchar_text_array_cast_rendering(self):
-+        canonicalize = MODULE["_canonicalize_check_sql"]
++import importlib.util
++import sys
++import unittest
++from pathlib import Path
++
++SOURCE = Path(__file__).resolve().parents[1] / "scripts" / "verify_postgres_restore.py"
++SPEC = importlib.util.spec_from_file_location("r113_verify_postgres_restore", SOURCE)
++assert SPEC is not None and SPEC.loader is not None
++MODULE = importlib.util.module_from_spec(SPEC)
++sys.modules[SPEC.name] = MODULE
++SPEC.loader.exec_module(MODULE)
++
++
++class RestoreSchemaCanonicalizerTests(unittest.TestCase):
++    def test_unordered_catalog_collections_are_canonicalized(self):
++        first = [{"name": "idx_z", "column_names": ["z"]}, {"name": "idx_a", "column_names": ["a"]}]
++        second = list(reversed(first))
++        self.assertEqual(MODULE._stable_collection(first), MODULE._stable_collection(second))
++
++    def test_object_schema_differences_identify_table_attribute(self):
++        source = {"objects": {"table:orders": {"indexes": (("name", "orders_a"), ("name", "orders_b"))}}}
++        restored = {"objects": {"table:orders": {"indexes": (("name", "orders_a"),)}}}
++        self.assertEqual(
++            MODULE._object_schema_differences(source, restored),
++            ["table:orders.indexes"],
++        )
++
++    def test_check_sql_normalizes_equivalent_varchar_array_casts(self):
 +        source = "status::text = ANY (ARRAY['pending'::character varying, 'failed'::character varying]::text[])"
 +        restored = "status::text = ANY (ARRAY['pending'::character varying::text, 'failed'::character varying::text])"
-+        self.assertEqual(canonicalize(source), canonicalize(restored))
++        self.assertEqual(
++            MODULE._canonicalize_check_sql(source),
++            MODULE._canonicalize_check_sql(restored),
++        )
 +
 +    def test_check_sql_keeps_different_allowed_values_distinct(self):
-+        canonicalize = MODULE["_canonicalize_check_sql"]
 +        first = "status::text = ANY (ARRAY['pending'::character varying, 'failed'::character varying]::text[])"
 +        second = "status::text = ANY (ARRAY['pending'::character varying, 'cancelled'::character varying]::text[])"
-+        self.assertNotEqual(canonicalize(first), canonicalize(second))
++        self.assertNotEqual(
++            MODULE._canonicalize_check_sql(first),
++            MODULE._canonicalize_check_sql(second),
++        )
 +
 +    def test_check_sql_does_not_normalize_unrelated_array_casts(self):
-+        canonicalize = MODULE["_canonicalize_check_sql"]
 +        sql = "ids = ANY (ARRAY[1, 2, 3]::integer[])"
-+        self.assertEqual(canonicalize(sql), sql)
++        self.assertEqual(MODULE._canonicalize_check_sql(sql), sql)
++
++    def test_check_constraint_diff_reports_exact_constraint(self):
++        source_item = (("name", "ck_orders_qty"), ("sqltext", "quantity > 0"))
++        restored_item = (("name", "ck_orders_qty"), ("sqltext", "quantity >= 0"))
++        source = {"objects": {"table:orders": {"check_constraints": (source_item,)}}}
++        restored = {"objects": {"table:orders": {"check_constraints": (restored_item,)}}}
++        details = MODULE._object_schema_differences(source, restored)
++        self.assertEqual(len(details), 2)
++        self.assertTrue(any("ck_orders_qty" in detail for detail in details))
++        self.assertTrue(any("quantity > 0" in detail for detail in details))
++        self.assertTrue(any("quantity >= 0" in detail for detail in details))
++
++
++if __name__ == "__main__":
++    unittest.main()
