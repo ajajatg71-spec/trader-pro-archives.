@@ -2,3 +2,4 @@ Run disposable PostgreSQL R99 baseline validation only.
 Trigger: corrected R113 workflow committed; execute R99 baseline before R113 overlay validation.
 R99 retry after healthcheck YAML indentation correction (commit 2d1a676f5f49600183f7d4f784a6a206aaf08d6c).
 R99 retry with corrected explicit patch input and targeted PostgreSQL fixture cleanup.
+R99 retry with Ubuntu 24.04 and PostgreSQL 16 client pinned to the PostgreSQL 16 service.
