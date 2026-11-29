@@ -68,7 +68,7 @@
          table: (source_counts[table], restored_counts[table])
 --- a/tests/test_postgres_restore_verifier.py
 +++ b/tests/test_postgres_restore_verifier.py
-@@ -21,6 +21,19 @@
+@@ -21,10 +21,23 @@
          restored = {"tables": ("orders",), "views": (), "objects": {"table:orders": {"indexes": ()}}, "triggers": ()}
          self.assertEqual(MODULE["_schema_differences"](source, restored), ["objects", "triggers"])
  
