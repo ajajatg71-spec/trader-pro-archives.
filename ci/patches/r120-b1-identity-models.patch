@@ -14,7 +14,6 @@ index a48c598..a016a49 100644
  from .base import Base
 @@ -274,3 +275,63 @@ class CorporateActionRevisionRecord(Base):
              name="ck_corporate_action_revision_payload_status",
-             event_payload=event_payload,
          ),
      )
 +
