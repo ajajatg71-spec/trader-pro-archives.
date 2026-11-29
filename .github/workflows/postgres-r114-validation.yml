@@ -252,8 +252,7 @@ jobs:
           test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$container")" = "true"
           wait_for_health
           test -s "$state_dir/state.json"
-          printf 'r118-persistent-volume-check\n' > "$state_dir/.r118-volume-marker"
-          sudo chown 10001:10001 "$state_dir/.r118-volume-marker"
+          printf 'r118-persistent-volume-check\n' | sudo tee "$state_dir/.r118-volume-marker" >/dev/null
 
           docker stop --time 5 "$container" >/dev/null
           docker start "$container" >/dev/null
