@@ -14,3 +14,4 @@ R113 retry: narrow schema canonicalization hunk to the four existing inspector c
 R113 retry: remove stale test-file hunk from restore diagnostics patch; retain bounded CHECK constraint diagnostic code only.
 R113 retry: replace cast-normalization patch with exact unified diff generated from the overlay baseline; local patch dry-run and verifier tests pass.
 R113 retry: correct unified-diff context counts in schema diagnostics patch (third and fourth hunks).
+R113 retry: restore third hunk to six context lines; the patch parser requires exact unified-diff counts.
