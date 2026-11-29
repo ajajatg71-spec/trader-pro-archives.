@@ -107,3 +107,17 @@ Patch: `ci/patches/r117-user-totp-replay-protection.patch.gz`. Validation Postgr
 ### R117 — correction de l’emballage CI
 
 Le premier lancement R117 s’est arrêté avant les tests pendant la reconstruction de la source: le fichier compressé avait été stocké par l’API de dépôt comme Base64 texte. Les workflows décodent désormais explicitement le fichier avant décompression et application. La correction est purement CI/transport; les tests locaux ciblés (66 passed, 10 sous-tests) et la migration SQLite (upgrade/downgrade/re-upgrade) restent réussis. Une nouvelle validation PG16/PG18 est déclenchée.
+
+
+## R117 — validation finale CI, 29 novembre 2026
+
+- PostgreSQL 16, run [46272960292](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46272960292): **14 tests de migration/intégration**, backup/restore et vérification de contenu passés; suite complète **1 077 pytest passed**, **205 subtests passed**; TypeScript/Vite production build et image Docker runtime réussis. Artefact de preuve: `trader-pro-r114-full-validation` (14 861 octets).
+- PostgreSQL 18, run [46272960318](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46272960318): **14 tests PostgreSQL**, backup/restore réussis; **2 tests OHLCV** réussis. Artefact: `trader-pro-r114-postgresql-18-validation` (1 418 octets).
+- La protection anti-rejeu TOTP standard est désormais couverte par migration PostgreSQL, tests de régression et test de concurrence; aucune réutilisation simultanée d’un compteur n’est acceptée.
+- R117: **validé**. Le correctif R116 de limitation durable de connexion standard reste également validé.
+
+## Contrôle des branches et de l’environnement
+
+- Avant la mise à jour de ce rapport, branche de travail: `3984435c49233097c07425543fff894a273e7611`.
+- `main` relu: `22e4c7ffc43fb0dd5d3277a4822fa17f710774f6` (inchangé).
+- Aucune fusion, aucun déploiement, aucune écriture Neon Production. Les deux matrices CI utilisent exclusivement leurs bases PostgreSQL de service jetables.
