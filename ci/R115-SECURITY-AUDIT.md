@@ -35,12 +35,41 @@ Un lancement local de la suite globale a atteint 61% avant la limite de temps de
 - Tests locaux ciblés du prévol: **15 passed**.
 - Patch: `ci/patches/r115-deployment-preflight-hardening.patch`.
 
+## Validation CI R115 — 29 novembre 2026
+
+- Workflow PostgreSQL 16, régression complète, PWA et Docker: [run 46269670415](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46269670415) — succès. Journal: **1 070 tests pytest réussis**, 205 sous-tests; migrations, PostgreSQL, sauvegarde/restauration, build TypeScript/Vite et image Docker valides.
+- Compatibilité PostgreSQL 18: [run 46269675262](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46269675262) — succès. 12 tests d’intégration PostgreSQL et 2 tests de l’endpoint OHLCV réussis; sauvegarde/restauration validées.
+- Le correctif de limitation atomique opérateur et le durcissement du prévol de déploiement sont désormais validés par les deux environnements CI.
+
 ## Points restant à auditer
 
-- Rate limiting de la connexion utilisateur standard: actuellement en mémoire dans le processus, contrairement au contrôle opérateur persistant.
-- Politique des secrets TOTP (longueur/entropie) et gestion des sessions après rotation.
-- Scénarios de restauration PostgreSQL et redémarrage du conteneur applicatif.
+- Gestion des sessions lors de la rotation des secrets TOTP, y compris révocation et invalidation des sessions existantes.
+- Scénarios de restauration PostgreSQL et redémarrage du conteneur applicatif au-delà de la vérification dump/restore déjà exécutée.
+
+## R116 — limitation persistante de la connexion utilisateur standard
+
+### Constat
+
+Le routeur de connexion standard conservait les échecs dans un dictionnaire mémoire local au processus. Le compteur pouvait être perdu au redémarrage et n’était pas partagé entre plusieurs workers. Le contrôle opérateur, déjà corrigé en R115, ne couvrait pas la connexion utilisateur ordinaire.
+
+### Correctif préparé
+
+- Ajout de la table PostgreSQL `user_auth_attempts` et de la migration Alembic `c61f8e2a4d90`.
+- Réservation atomique de chaque tentative avant la vérification du mot de passe/TOTP, limite de cinq tentatives sur dix minutes.
+- Stockage uniquement d’une empreinte SHA-256 de l’adresse IP TCP; aucun en-tête `X-Forwarded-For` n’est utilisé pour l’identité client.
+- Refus fermé avec HTTP 503 si PostgreSQL ou le mécanisme de réservation durable est indisponible; aucun retour silencieux au compteur mémoire.
+- Test de concurrence PostgreSQL ajouté: dix requêtes simultanées doivent produire exactement cinq réservations acceptées et cinq refusées.
+- Ancien garde Basic inutilisé et son compteur mémoire retirés.
+
+### Validation locale
+
+- Tests ciblés: **63 passed, 10 subtests passed**.
+- Alembic SQLite temporaire: upgrade, downgrade d’une révision puis re-upgrade réussis; tête `c61f8e2a4d90`.
+- `compileall` réussi.
+- La suite pytest locale complète a dépassé la limite de temps de l’environnement autour de 60%; elle n’est pas déclarée réussie. La validation complète PostgreSQL 16/18 dans GitHub Actions reste obligatoire.
+
+Patch: `ci/patches/r116-persisted-user-login-throttle.patch.gz` (archive gzip du patch texte).
 
 ## Statut
 
-Correctif proposé dans le patch `ci/patches/r115-operator-auth-atomic-throttle.patch`. Le premier correctif est validé par les workflows PostgreSQL 16/18 et la régression/PWA/Docker. Le deuxième correctif est en attente des mêmes validations CI avant fermeture R115.
+R115: validé par les deux workflows CI. R116: implémenté et vérifié localement sur tests ciblés et migration SQLite; en attente de validation PostgreSQL 16/18, régression complète, PWA et Docker. Aucune fusion vers `main`, aucun accès en écriture à Neon Production, aucun ordre de trading soumis.
