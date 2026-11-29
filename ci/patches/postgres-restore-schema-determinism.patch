@@ -1,6 +1,6 @@
 --- a/scripts/verify_postgres_restore.py
 +++ b/scripts/verify_postgres_restore.py
-@@ -39,6 +39,24 @@
+@@ -39,6 +39,12 @@
      return str(value)
  
  
@@ -10,31 +10,28 @@
 +    """Normalize unordered catalog collections without changing ordered fields."""
 +    normalized = (_stable(value) for value in values)
 +    return tuple(sorted(normalized, key=repr))
-+
-+
-+def _stable_check_constraints(values) -> tuple[Any, ...]:
-+    """Ignore PostgreSQL's redundant varchar-to-text casts in CHECK display SQL."""
-+    normalized = []
-+    for value in values:
-+        item = dict(value)
-+        sqltext = item.get("sqltext")
-+        if isinstance(sqltext, str):
-+            item["sqltext"] = sqltext.replace("::character varying::text", "::character varying")
-+        normalized.append(item)
-+    return _stable_collection(normalized)
  
  
  def _sequence_runtime_state(connection, inspector) -> tuple[Any, ...]:
-@@ -72,4 +90,4 @@
+@@ -72,10 +78,13 @@
+                 for column in inspector.get_columns(table, schema="public")
+             ]),
+             "primary_key": _stable(inspector.get_pk_constraint(table, schema="public")),
 -            "foreign_keys": _stable(inspector.get_foreign_keys(table, schema="public")),
 -            "unique_constraints": _stable(inspector.get_unique_constraints(table, schema="public")),
 -            "check_constraints": _stable(inspector.get_check_constraints(table, schema="public")),
 -            "indexes": _stable(inspector.get_indexes(table, schema="public")),
++            # These inspector calls return independent catalog objects. Their
++            # order is not part of PostgreSQL schema semantics and may differ
++            # after pg_dump/pg_restore, so compare canonical sorted collections.
 +            "foreign_keys": _stable_collection(inspector.get_foreign_keys(table, schema="public")),
 +            "unique_constraints": _stable_collection(inspector.get_unique_constraints(table, schema="public")),
-+            "check_constraints": _stable_check_constraints(inspector.get_check_constraints(table, schema="public")),
++            "check_constraints": _stable_collection(inspector.get_check_constraints(table, schema="public")),
 +            "indexes": _stable_collection(inspector.get_indexes(table, schema="public")),
-@@ -177,6 +200,23 @@
+         }
+     for view in views:
+         schema["objects"][f"view:{view}"] = str(inspector.get_view_definition(view, schema="public") or "").strip()
+@@ -177,6 +186,23 @@
      return differences
  
  
@@ -58,7 +55,7 @@
  def _data_differences(source: dict[str, str], restored: dict[str, str]) -> dict[str, tuple[str | None, str | None]]:
      """Return per-table content fingerprint mismatches, including missing tables."""
      return {
-@@ -200,7 +240,9 @@
+@@ -200,7 +226,9 @@
      restored_schema, restored_counts, restored_fingerprints, restored_versions = _snapshot(restore_url)
      differences = _schema_differences(source_schema, restored_schema)
      if differences:
@@ -69,3 +66,25 @@
      source_tables = set(source_schema["tables"])
      mismatches = {
          table: (source_counts[table], restored_counts[table])
+--- a/tests/test_postgres_restore_verifier.py
++++ b/tests/test_postgres_restore_verifier.py
+@@ -21,6 +21,19 @@
+         restored = {"tables": ("orders",), "views": (), "objects": {"table:orders": {"indexes": ()}}, "triggers": ()}
+         self.assertEqual(MODULE["_schema_differences"](source, restored), ["objects", "triggers"])
+ 
+ 
++
++    def test_unordered_catalog_collections_are_canonicalized(self):
++        stable_collection = MODULE["_stable_collection"]
++        first = [{"name": "idx_z", "column_names": ["z"]}, {"name": "idx_a", "column_names": ["a"]}]
++        second = list(reversed(first))
++        self.assertEqual(stable_collection(first), stable_collection(second))
++
++    def test_object_schema_differences_identify_table_attribute(self):
++        compare = MODULE["_object_schema_differences"]
++        source = {"objects": {"table:orders": {"indexes": (("name", "orders_a"), ("name", "orders_b"))}}}
++        restored = {"objects": {"table:orders": {"indexes": (("name", "orders_a"),)}}}
++        self.assertEqual(compare(source, restored), ["table:orders.indexes"])
+ 
+     def test_content_fingerprint_is_stable_for_same_ordered_rows(self):
+         fingerprint = MODULE["_fingerprint_rows"]
