@@ -1,0 +1,104 @@
+--- a/app.py
++++ b/app.py
+@@ -452,6 +452,39 @@
+     return data
+ 
+ 
++@app.get("/api/market-data/ohlcv")
++def market_data_ohlcv(symbol: str, limit: int = 120, _=Depends(guard)):
++    """Authenticated daily OHLCV history, freshness-checked and strictly read-only."""
++    normalized = str(symbol).strip().upper()
++    if (not normalized or len(normalized) > 10
++            or not all(char.isalnum() or char in ".-" for char in normalized)):
++        raise HTTPException(400, "Symbole invalide")
++    if not 30 <= limit <= 500:
++        raise HTTPException(400, "La limite doit être comprise entre 30 et 500 séances")
++    try:
++        data = _research_ohlcv(normalized, limit)
++        bars = [
++            {"timestamp": stamp.isoformat(), "open": open_, "high": high,
++             "low": low, "close": close, "volume": volume}
++            for open_, high, low, close, volume, stamp in zip(
++                data.opens, data.highs, data.lows, data.closes, data.volumes, data.timestamps
++            )
++        ]
++        return {
++            "symbol": data.symbol,
++            "timeframe": "1day",
++            "source": data.source,
++            "fetched_at": data.fetched_at.isoformat(),
++            "adjustment_mode": data.adjustment_mode,
++            "count": len(bars),
++            "bars": bars,
++            "execution": "NONE",
++            "orders_created": 0,
++        }
++    except MarketDataError as exc:
++        raise HTTPException(503, str(exc)) from exc
++
++
+ @app.post("/api/research/candles/analysis")
+ def research_candle_analysis(payload: CandleResearchRequest, _=Depends(guard)):
+     """Read-only OHLCV candle study; no strategy activation and no broker orders."""
+--- /dev/null
++++ b/tests/test_market_data_ohlcv_endpoint.py
+@@ -0,0 +1,59 @@
++import os
++from datetime import datetime, timedelta, timezone
++
++import pytest
++from fastapi.testclient import TestClient
++
++os.environ.setdefault("BROKER", "sim")
++os.environ.setdefault("APP_PASSWORD", "research-test-password-long-enough")
++
++import app as trader_app
++from services.market_data import OHLCVDailyBars
++
++
++def fake_bars(symbol: str, n: int = 60):
++    stamps = tuple(datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(days=i) for i in range(n))
++    closes = tuple(100.0 + i for i in range(n))
++    return OHLCVDailyBars(
++        symbol, tuple(x - .5 for x in closes), tuple(x + 1 for x in closes),
++        tuple(x - 1 for x in closes), closes, tuple(1000 + i for i in range(n)),
++        datetime.now(timezone.utc), source="test-provider", timestamps=stamps,
++        adjustment_mode="split",
++    )
++
++
++class FakeMarketData:
++    def daily_ohlcv(self, symbol, limit):
++        return fake_bars(symbol, limit)
++
++
++@pytest.fixture
++
++def client(monkeypatch):
++    monkeypatch.setattr(trader_app, "MARKET_DATA_SERVICE", FakeMarketData())
++    monkeypatch.setattr(trader_app, "require_fresh_daily_bars", lambda *args, **kwargs: None)
++    trader_app.app.dependency_overrides[trader_app.guard] = lambda: None
++    try:
++        yield TestClient(trader_app.app)
++    finally:
++        trader_app.app.dependency_overrides.pop(trader_app.guard, None)
++
++
++def test_ohlcv_endpoint_returns_daily_bars_without_execution(client):
++    response = client.get("/api/market-data/ohlcv?symbol=spy&limit=60")
++    assert response.status_code == 200, response.text
++    body = response.json()
++    assert body["symbol"] == "SPY"
++    assert body["timeframe"] == "1day"
++    assert body["source"] == "test-provider"
++    assert body["adjustment_mode"] == "split"
++    assert body["count"] == 60
++    assert body["bars"][0]["close"] == 100.0
++    assert body["execution"] == "NONE"
++    assert body["orders_created"] == 0
++
++
++def test_ohlcv_endpoint_rejects_bad_symbol_and_limit(client):
++    assert client.get("/api/market-data/ohlcv?symbol=../../etc/passwd&limit=60").status_code == 400
++    assert client.get("/api/market-data/ohlcv?symbol=SPY&limit=10").status_code == 400
++    assert client.get("/api/market-data/ohlcv?symbol=SPY&limit=501").status_code == 400
