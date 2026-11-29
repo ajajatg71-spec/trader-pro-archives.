@@ -8,3 +8,4 @@ R113 retry: deterministic restore-schema patch context corrected; verified unifi
 R113 diagnostic retry: 12/12 PostgreSQL integration tests pass; preserve strict restore-schema comparison and report exact per-check-constraint definition differences.
 R113 retry after removing the non-applicable test-file hunk; retain only verified verifier source changes. The workflow dry-run must confirm both patch files apply before PostgreSQL validation.
 R113 follow-up: normalize only PostgreSQL's redundant ::character varying::text display cast in CHECK-constraint metadata; preserve the constraint definition and all schema/data verification.
+R113 retry: correct unified-diff hunk counts/offsets in CHECK metadata normalization patch; overlay checksum and prior 12 PostgreSQL integration tests remain unchanged.
