@@ -7,6 +7,7 @@ on:
     paths:
       - 'ci/patches/r114-backend.patch'
       - 'ci/patches/r115-operator-auth-atomic-throttle.patch'
+      - 'ci/patches/r115-deployment-preflight-hardening.patch'
       - 'ci/r114-tests/**'
       - 'ci/r114-frontend-payload/**'
       - '.github/workflows/postgres-r114-validation.yml'
@@ -67,7 +68,8 @@ jobs:
             ci/patches/postgres-restore-schema-diagnostics.patch \
             ci/patches/postgres-restore-check-constraint-canonicalization.patch \
             ci/patches/r114-backend.patch \
-            ci/patches/r115-operator-auth-atomic-throttle.patch
+            ci/patches/r115-operator-auth-atomic-throttle.patch \
+            ci/patches/r115-deployment-preflight-hardening.patch
           do
             test -s "$GITHUB_WORKSPACE/$patch_file"
             patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$GITHUB_WORKSPACE/$patch_file"
