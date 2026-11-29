@@ -34,7 +34,7 @@
 +            "unique_constraints": _stable_collection(inspector.get_unique_constraints(table, schema="public")),
 +            "check_constraints": _stable_check_constraints(inspector.get_check_constraints(table, schema="public")),
 +            "indexes": _stable_collection(inspector.get_indexes(table, schema="public")),
-@@ -177,6 +200,23 @@
+@@ -177,7 +200,24 @@
      return differences
  
  
@@ -58,7 +58,7 @@
  def _data_differences(source: dict[str, str], restored: dict[str, str]) -> dict[str, tuple[str | None, str | None]]:
      """Return per-table content fingerprint mismatches, including missing tables."""
      return {
-@@ -200,8 +240,10 @@
+@@ -200,7 +240,9 @@
      restored_schema, restored_counts, restored_fingerprints, restored_versions = _snapshot(restore_url)
      differences = _schema_differences(source_schema, restored_schema)
      if differences:
