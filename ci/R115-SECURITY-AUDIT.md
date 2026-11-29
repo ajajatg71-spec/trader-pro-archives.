@@ -27,13 +27,20 @@ Résultat: **56 passed, 12 skipped, 10 subtests passed**. Les tests PostgreSQL m
 
 Un lancement local de la suite globale a atteint 61% avant la limite de temps de l'environnement; il n'est pas comptabilisé comme réussite. La validation complète CI est requise.
 
+## Deuxième correctif R115 préparé
+
+- Le prévol compare maintenant le nom de base, l'utilisateur et le mot de passe de `DATABASE_URL` avec `POSTGRES_DB`, `POSTGRES_USER` et `POSTGRES_PASSWORD`.
+- Les mots de passe URL-encodés sont décodés avant comparaison; aucune valeur secrète n'est affichée.
+- Les secrets TOTP doivent maintenant fournir au moins 160 bits (20 octets) après décodage Base32.
+- Tests locaux ciblés du prévol: **15 passed**.
+- Patch: `ci/patches/r115-deployment-preflight-hardening.patch`.
+
 ## Points restant à auditer
 
-- Cohérence de `POSTGRES_PASSWORD` avec les identifiants présents dans `DATABASE_URL` au prévol.
 - Rate limiting de la connexion utilisateur standard: actuellement en mémoire dans le processus, contrairement au contrôle opérateur persistant.
 - Politique des secrets TOTP (longueur/entropie) et gestion des sessions après rotation.
 - Scénarios de restauration PostgreSQL et redémarrage du conteneur applicatif.
 
 ## Statut
 
-Correctif proposé dans le patch `ci/patches/r115-operator-auth-atomic-throttle.patch`. En attente de validation complète PostgreSQL 16/18, régression, frontend et Docker avant fermeture R115.
+Correctif proposé dans le patch `ci/patches/r115-operator-auth-atomic-throttle.patch`. Le premier correctif est validé par les workflows PostgreSQL 16/18 et la régression/PWA/Docker. Le deuxième correctif est en attente des mêmes validations CI avant fermeture R115.
