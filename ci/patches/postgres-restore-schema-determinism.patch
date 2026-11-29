@@ -73,7 +73,8 @@
          self.assertEqual(MODULE["_schema_differences"](source, restored), ["objects", "triggers"])
  
  
- 
++
++
 +    def test_unordered_catalog_collections_are_canonicalized(self):
 +        stable_collection = MODULE["_stable_collection"]
 +        first = [{"name": "idx_z", "column_names": ["z"]}, {"name": "idx_a", "column_names": ["a"]}]
@@ -85,104 +86,8 @@
 +        source = {"objects": {"table:orders": {"indexes": (("name", "orders_a"), ("name", "orders_b"))}}}
 +        restored = {"objects": {"table:orders": {"indexes": (("name", "orders_a"),)}}}
 +        self.assertEqual(compare(source, restored), ["table:orders.indexes"])
-+
+ 
      def test_content_fingerprint_is_stable_for_same_ordered_rows(self):
          fingerprint = MODULE["_fingerprint_rows"]
          self.assertEqual(fingerprint([("{\"id\":1}",), ("{\"id\":2}",)]),
                          fingerprint([("{\"id\":1}",), ("{\"id\":2}",)]))
- 
-     def test_content_fingerprint_changes_when_row_content_changes(self):
-         fingerprint = MODULE["_fingerprint_rows"]
-         self.assertNotEqual(fingerprint([("{\"id\":1}",)]),
-                             fingerprint([("{\"id\":2}",)]))
- 
-     def test_empty_table_has_stable_fingerprint(self):
-         fingerprint = MODULE["_fingerprint_rows"]
-         self.assertEqual(fingerprint([]), fingerprint([]))
- 
-     def test_fingerprint_accepts_bytes_from_streamed_driver_rows(self):
-         fingerprint = MODULE["_fingerprint_rows"]
-         self.assertEqual(
-             fingerprint([(b'{"id":1}',), (b'{"id":2}',)]),
-             fingerprint([(b'{"id":1}',), (b'{"id":2}',)]),
-         )
- 
-     def test_fingerprint_consumes_one_shot_iterable_incrementally(self):
-         fingerprint = MODULE["_fingerprint_rows"]
-         consumed = []
- 
-         def rows():
-             for index in range(3):
-                 consumed.append(index)
-                 yield (f'{{"id":{index}}}',)
- 
-         result = fingerprint(rows())
-         self.assertEqual(len(result), 64)
-         self.assertEqual(consumed, [0, 1, 2])
- 
-     def test_stream_batch_size_is_bounded(self):
-         self.assertEqual(MODULE["STREAM_BATCH_SIZE"], 1000)
- 
-     def test_sequence_runtime_state_includes_counter_and_called_flag(self):
-         class Inspector:
-             def get_sequence_names(self, schema):
-                 self.assert_schema = schema
-                 return ["orders_id_seq"]
- 
-         class IdentifierPreparer:
-             def quote(self, name):
-                 return f'"{name}"'
- 
-         class Dialect:
-             identifier_preparer = IdentifierPreparer()
- 
-         class MappingResult:
-             def mappings(self):
-                 return self
-             def one(self):
-                 return {"last_value": 42, "is_called": True}
- 
-         class Connection:
-             dialect = Dialect()
-             def __init__(self):
-                 self.statement = None
-             def execute(self, statement):
-                 self.statement = str(statement)
-                 return MappingResult()
- 
-         inspector = Inspector()
-         connection = Connection()
-         result = MODULE["_sequence_runtime_state"](connection, inspector)
-         self.assertEqual(inspector.assert_schema, "public")
-         self.assertIn('FROM public."orders_id_seq"', connection.statement)
-         self.assertEqual(result, ((
-             ("is_called", True),
-             ("last_value", 42),
-             ("schema", "public"),
-             ("sequence", "orders_id_seq"),
-         ),))
- 
-     def test_sequence_runtime_state_handles_no_sequences(self):
-         class Inspector:
-             def get_sequence_names(self, schema):
-                 return []
-         class Connection:
-             pass
-         self.assertEqual(MODULE["_sequence_runtime_state"](Connection(), Inspector()), ())
- 
-     def test_same_row_count_but_different_content_is_detected(self):
-         compare = MODULE["_data_differences"]
-         self.assertEqual(compare({"orders": "abc"}, {"orders": "xyz"}), {"orders": ("abc", "xyz")})
- 
-     def test_missing_table_fingerprint_is_detected(self):
-         compare = MODULE["_data_differences"]
-         self.assertEqual(compare({"orders": "abc"}, {}), {"orders": ("abc", None)})
- 
-     def test_added_view_or_routine_is_detected(self):
-         source = {"tables": (), "views": ("active_orders",), "objects": {}, "routines": ("fn_a",)}
-         restored = {"tables": (), "views": (), "objects": {}, "routines": ()}
-         self.assertEqual(MODULE["_schema_differences"](source, restored), ["routines", "views"])
- 
- 
- if __name__ == "__main__":
-     unittest.main()
