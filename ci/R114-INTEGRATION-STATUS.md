@@ -14,7 +14,7 @@ Date: 2026-11-29
 - Files: 15.
 - Uncompressed frontend file bytes: 96,872.
 - Transport archive: `Trader-Pro-2.0-R114-frontend.tar.xz`
-- Expected SHA-256: `a1868f2b1d6eca1c477034905b9cde93d077445966550058956a9b988dddb59a`
+- SHA-256 verified locally: `f013ae5a3fe487acff8ebb9db8e4a01d3fe64be4322b62ca2ce3fa353e8dd974`
 - The archive is stored as numbered Base64 chunks under `ci/r114-frontend-payload/`.
 - CI verifies the SHA-256 before extraction and then runs TypeScript typecheck and the Vite production build.
 
