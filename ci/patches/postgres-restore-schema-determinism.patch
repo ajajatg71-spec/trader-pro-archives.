@@ -34,7 +34,7 @@
 +            "unique_constraints": _stable_collection(inspector.get_unique_constraints(table, schema="public")),
 +            "check_constraints": _stable_check_constraints(inspector.get_check_constraints(table, schema="public")),
 +            "indexes": _stable_collection(inspector.get_indexes(table, schema="public")),
-@@ -177,7 +200,24 @@
+@@ -177,6 +200,23 @@
      return differences
  
  
