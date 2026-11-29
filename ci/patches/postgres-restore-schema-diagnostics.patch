@@ -11,7 +11,7 @@
      differences: list[str] = []
      source_objects = source.get("objects", {})
      restored_objects = restored.get("objects", {})
-@@ -198,7 +200,23 @@
+@@ -198,8 +200,24 @@
              differences.append(object_name)
              continue
          for attribute in sorted(set(left) | set(right)):
