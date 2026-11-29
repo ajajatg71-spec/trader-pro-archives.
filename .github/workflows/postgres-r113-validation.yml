@@ -1,6 +1,6 @@
 name: Trader Pro R99 then R113 PostgreSQL validation
 
-run-name: Trader Pro PostgreSQL ${{ inputs.apply_r113_overlay && 'R113 overlay' || 'R99 baseline' }}
+run-name: Trader Pro PostgreSQL ${{ (github.event_name == 'push' || inputs.apply_r113_overlay) && 'R113 overlay' || 'R99 baseline' }}
 
 on:
   workflow_dispatch:
@@ -10,6 +10,11 @@ on:
         required: true
         default: false
         type: boolean
+  push:
+    branches:
+      - ci/postgres-r113-validation
+    paths:
+      - ci/R113-CI-READY
 
 permissions:
   contents: read
@@ -33,7 +38,7 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     env:
-      APPLY_R113_OVERLAY: ${{ inputs.apply_r113_overlay }}
+      APPLY_R113_OVERLAY: ${{ github.event_name == 'push' || inputs.apply_r113_overlay }}
       TRADER_PRO_TEST_DATABASE_URL: postgresql+psycopg://trader_pro:ci_only_password@127.0.0.1:5432/trader_pro_test
       TRADER_PRO_TEST_DATABASE_DISPOSABLE: "YES"
       TRADER_PRO_RESTORE_DATABASE_URL: postgresql+psycopg://trader_pro:ci_only_password@127.0.0.1:5432/trader_pro_restore
