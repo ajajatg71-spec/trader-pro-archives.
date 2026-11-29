@@ -17,3 +17,4 @@ R113 retry: correct unified-diff context counts in schema diagnostics patch (thi
 R113 retry: restore third hunk to six context lines; the patch parser requires exact unified-diff counts.
 R113 retry: deterministic and check-canonicalization patches replaced with exact locally validated diffs against the reconstructed R113 source; patch chain dry-run and 19 verifier tests pass.
 R113 retry: correct all three patch hunk counts (determinism tests, constraint canonicalization tests, and diagnostics) after CI exposed malformed unified diffs.
+R113 retry: canonicalization patch test hunk reduced to one exact anchor line; all hunk counts verified.
