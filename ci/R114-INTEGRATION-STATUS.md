@@ -36,8 +36,17 @@ Date: 2026-11-29
 
 ## Frontend lockfile follow-up
 - Lockfile bootstrap workflow was corrected to reconstruct the frontend from the verified R99 archive, R113 overlay and R114 payload before generating `package-lock.json`.
-- The workflow refreshes the compressed frontend payload and integrity manifest on the isolated branch.
-- Corrected run #46267196514 is queued; no successful lockfile commit is claimed yet.
+- Run #46267196514 completed successfully: `npm ci`, TypeScript typecheck and Vite production build all passed.
+- Commit `94a41601458d87871bd7c716f2b1c27aaab5909b` embeds the generated `package-lock.json` into the versioned frontend payload on the isolated branch.
+- The payload is checksum-verified and is consumed by the full R114 validation workflow.
+
+## Final full R114 validation after lockfile integration
+- Run #46267512273 completed successfully on 2026-11-29.
+- Source reconstruction, Python dependencies, PostgreSQL 16 migration/integration/backup/restore/content verification, Python regression and R114 contract tests all passed.
+- Node.js 22 setup, frontend install/typecheck/Vite production build and runtime Docker image build all passed.
+- All 14 job steps completed successfully.
+- Artifact `trader-pro-r114-full-validation` (14,799 bytes) uploaded; SHA-256 `bc6e8d11a9ac1b975df5d1d18bc512a96680c51026730404545463be1e4b50c8`; expires 2026-12-13.
+- Evidence: https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46267512273
 
 ## Alpaca and safety boundaries
 - Alpaca Paper API credentials intentionally deferred.
