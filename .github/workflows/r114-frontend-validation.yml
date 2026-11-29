@@ -1,0 +1,74 @@
+name: Trader Pro R114 frontend validation
+
+on:
+  push:
+    branches:
+      - ci/r114-institutional-ui
+    paths:
+      - 'ci/r114-frontend-payload/**'
+      - '.github/workflows/r114-frontend-validation.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    name: Verify R114 archive, TypeScript and Vite production build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout isolated R114 branch
+        uses: actions/checkout@v4
+        with:
+          ref: ci/r114-institutional-ui
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Verify archive integrity and extract frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s ci/r114-frontend-payload/part-01.b64
+          cat ci/r114-frontend-payload/part-*.b64 | base64 --decode > "$RUNNER_TEMP/r114-frontend.tar.xz"
+          echo "a1868f2b1d6eca1c477034905b9cde93d077445966550058956a9b988dddb59a  $RUNNER_TEMP/r114-frontend.tar.xz" | sha256sum --check -
+          xz --test "$RUNNER_TEMP/r114-frontend.tar.xz"
+          mkdir -p "$RUNNER_TEMP/r114-frontend"
+          tar -xJf "$RUNNER_TEMP/r114-frontend.tar.xz" -C "$RUNNER_TEMP/r114-frontend"
+          test -s "$RUNNER_TEMP/r114-frontend/frontend/package.json"
+          test -s "$RUNNER_TEMP/r114-frontend/frontend/src/main.tsx"
+          echo "R114_FRONTEND=$RUNNER_TEMP/r114-frontend/frontend" >> "$GITHUB_ENV"
+
+      - name: Install exact frontend dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$R114_FRONTEND"
+          npm install --ignore-scripts --no-audit --no-fund
+
+      - name: TypeScript project typecheck
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$R114_FRONTEND"
+          npm run typecheck
+
+      - name: Build production PWA
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$R114_FRONTEND"
+          npm run build
+          test -s dist/index.html
+
+      - name: Upload compiled frontend artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trader-pro-r114-frontend-dist
+          path: ${{ env.R114_FRONTEND }}/dist
+          if-no-files-found: error
+          retention-days: 14
