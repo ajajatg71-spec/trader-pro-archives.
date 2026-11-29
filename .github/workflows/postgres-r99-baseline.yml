@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   postgres-integration:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     services:
       postgres:
@@ -66,10 +66,17 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r "$TRADER_PRO_SOURCE/requirements-dev.txt"
 
-      - name: Install PostgreSQL client tools
+      - name: Install PostgreSQL 16 client tools
+        shell: bash
         run: |
+          set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y postgresql-client
+          sudo apt-get install -y postgresql-client-16
+          psql --version
+          pg_dump --version
+          pg_restore --version
+          test "$(pg_dump --version | sed -E 's/.* ([0-9]+)\\..*/\\1/')" = "16"
+          test "$(pg_restore --version | sed -E 's/.* ([0-9]+)\\..*/\\1/')" = "16"
 
       - name: Wait for database and create empty restore target
         shell: bash
