@@ -1,3 +1,4 @@
 R113 overlay transfer complete; run disposable PostgreSQL validation only.
 Run R113 overlay after R99 PostgreSQL baseline PASS (run 14: 11 integration tests, backup/restore verified, 1025 pytest pass, 849 unittest pass). Phase 10 frontend lockfile/typecheck/Vite/Docker validation enabled in workflow.
 R99 PostgreSQL baseline PASS: run 15 (46220079497), PostgreSQL 16.16, Alembic upgrade, 11/11 PostgreSQL integration tests, pg_dump/pg_restore and complete regression suites passed. Trigger R113 overlay validation now.
+R113 retry: corrected overlay chunk source directory to ci/overlay-r113-chunks after run 3 exposed stale workflow path.
