@@ -1,1 +1,2 @@
 Run disposable PostgreSQL R99 baseline validation only.
+Trigger: corrected R113 workflow committed; execute R99 baseline before R113 overlay validation.
