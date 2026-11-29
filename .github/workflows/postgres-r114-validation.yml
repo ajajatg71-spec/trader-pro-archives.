@@ -9,6 +9,7 @@ on:
       - 'ci/patches/r115-operator-auth-atomic-throttle.patch'
       - 'ci/patches/r115-deployment-preflight-hardening.patch'
       - 'ci/patches/r116-persisted-user-login-throttle.patch.gz'
+      - 'ci/patches/r116-env-example-hardening.patch'
       - 'ci/r114-tests/**'
       - 'ci/r114-frontend-payload/**'
       - '.github/workflows/postgres-r114-validation.yml'
@@ -81,6 +82,10 @@ jobs:
           test -s "$r116_patch"
           gzip -dc "$r116_patch" | patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1
           gzip -dc "$r116_patch" | patch --directory="$RUNNER_TEMP/trader-pro-source" --strip=1
+          r116_env_patch="$GITHUB_WORKSPACE/ci/patches/r116-env-example-hardening.patch"
+          test -s "$r116_env_patch"
+          patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$r116_env_patch"
+          patch --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$r116_env_patch"
 
           cat ci/r114-frontend-payload/part-*.b64 | base64 --decode > "$RUNNER_TEMP/r114-frontend.tar.xz"
           expected="$(awk '{print $1}' "$GITHUB_WORKSPACE/ci/r114-frontend-payload.sha256")"

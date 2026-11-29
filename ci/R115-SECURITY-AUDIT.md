@@ -72,4 +72,4 @@ Patch: `ci/patches/r116-persisted-user-login-throttle.patch.gz` (archive gzip du
 
 ## Statut
 
-R115: validé par les deux workflows CI. R116: implémenté et vérifié localement sur tests ciblés et migration SQLite; en attente de validation PostgreSQL 16/18, régression complète, PWA et Docker. Aucune fusion vers `main`, aucun accès en écriture à Neon Production, aucun ordre de trading soumis.
+R115: validé par les deux workflows CI. R116: implémenté et vérifié localement sur tests ciblés et migration SQLite. PG18 migration/integration and OHLCV validation passed on first CI attempt. PG16 full pytest result: 1,072 passed, one documentation-placeholder assertion failed; the missing reconstruction patch is now versioned and awaits rerun. Aucune fusion vers `main`, aucun accès en écriture à Neon Production, aucun ordre de trading soumis.

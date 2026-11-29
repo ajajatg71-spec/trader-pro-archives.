@@ -10,6 +10,7 @@ on:
       - 'ci/patches/r115-operator-auth-atomic-throttle.patch'
       - 'ci/patches/r115-deployment-preflight-hardening.patch'
       - 'ci/patches/r116-persisted-user-login-throttle.patch.gz'
+      - 'ci/patches/r116-env-example-hardening.patch'
       - 'ci/r114-tests/**'
   workflow_dispatch:
 
@@ -80,6 +81,10 @@ jobs:
           test -s "$r116_patch"
           gzip -dc "$r116_patch" | patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1
           gzip -dc "$r116_patch" | patch --directory="$RUNNER_TEMP/trader-pro-source" --strip=1
+          r116_env_patch="$GITHUB_WORKSPACE/ci/patches/r116-env-example-hardening.patch"
+          test -s "$r116_env_patch"
+          patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$r116_env_patch"
+          patch --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$r116_env_patch"
 
           test -f "$RUNNER_TEMP/trader-pro-source/alembic.ini"
           test -f "$RUNNER_TEMP/trader-pro-source/scripts/verify_postgres.sh"
