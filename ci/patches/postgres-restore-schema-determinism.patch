@@ -1,6 +1,6 @@
 --- a/scripts/verify_postgres_restore.py
 +++ b/scripts/verify_postgres_restore.py
-@@ -39,6 +39,21 @@
+@@ -39,6 +39,24 @@
      return str(value)
  
  
@@ -25,7 +25,7 @@
  
  
  def _sequence_runtime_state(connection, inspector) -> tuple[Any, ...]:
-@@ -72,10 +78,13 @@
+@@ -72,9 +90,14 @@
                  for column in inspector.get_columns(table, schema="public")
              ]),
              "primary_key": _stable(inspector.get_pk_constraint(table, schema="public")),
@@ -43,7 +43,7 @@
          }
      for view in views:
          schema["objects"][f"view:{view}"] = str(inspector.get_view_definition(view, schema="public") or "").strip()
-@@ -177,6 +186,23 @@
+@@ -177,6 +200,23 @@
      return differences
  
  
@@ -67,7 +67,7 @@
  def _data_differences(source: dict[str, str], restored: dict[str, str]) -> dict[str, tuple[str | None, str | None]]:
      """Return per-table content fingerprint mismatches, including missing tables."""
      return {
-@@ -200,7 +226,9 @@
+@@ -200,8 +240,10 @@
      restored_schema, restored_counts, restored_fingerprints, restored_versions = _snapshot(restore_url)
      differences = _schema_differences(source_schema, restored_schema)
      if differences:
