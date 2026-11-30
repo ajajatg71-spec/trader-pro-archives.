@@ -46,7 +46,10 @@ def create_session(
     absolute_ttl_seconds: int = DEFAULT_ABSOLUTE_TTL_SECONDS,
 ) -> str:
     """Create a random opaque session; return the raw token exactly once."""
-    if user.status != "active":
+    persisted_user = db.execute(
+        select(UserRecord).where(UserRecord.id == user.id, UserRecord.status == "active")
+    ).scalar_one_or_none()
+    if persisted_user is None:
         raise ValueError("Only active users can receive sessions")
     if idle_ttl_seconds < 60 or absolute_ttl_seconds < idle_ttl_seconds:
         raise ValueError("Invalid session lifetime policy")
@@ -56,7 +59,7 @@ def create_session(
     row = UserSessionRecord(
         user_id=user.id,
         token_hash=_token_hash(token),
-        credential_version=user.credential_version,
+        credential_version=persisted_user.credential_version,
         created_at=issued,
         last_seen_at=issued,
         idle_expires_at=min(issued + timedelta(seconds=idle_ttl_seconds), absolute_expiry),
@@ -80,7 +83,7 @@ def authenticate_session(
     credential_version in the database. A different worker therefore sees a
     committed logout/revoke on its next request.
     """
-    if not token or len(token) > 256:
+    if not token or len(token) > 256 or idle_ttl_seconds < 60:
         return None
     instant = _utc(now)
     token_digest = _token_hash(token)
