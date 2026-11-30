@@ -552,10 +552,16 @@ jobs:
         run: |
           set -euo pipefail
           patch_file="$GITHUB_WORKSPACE/ci/patches/r120-customer-host-isolation.patch"
+          host_config_patch="$GITHUB_WORKSPACE/ci/patches/r120-customer-host-compose-mode.patch"
           test -s "$patch_file"
+          test -s "$host_config_patch"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$host_config_patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$host_config_patch"
           cd "$TRADER_PRO_SOURCE"
+          grep -Fq 'TRADER_CUSTOMER_HOST_MODE: ${TRADER_CUSTOMER_HOST_MODE:-shared}' compose.yaml
+          grep -Fq 'TRADER_CUSTOMER_HOST_MODE=shared' .env.example
           python -m py_compile app.py customer_deployment.py customer_host_boundary.py tests/test_r120_b2_g_deployment_preflight.py tests/test_r120_customer_host_boundary.py
           python -m pytest -q tests/test_r120_b2_g_deployment_preflight.py tests/test_r120_customer_host_boundary.py
 
