@@ -718,7 +718,36 @@ jobs:
                       FROM information_schema.tables
                       WHERE table_schema='public' AND table_type='BASE TABLE'
                   """)).scalars().all()
-                  assert len(tables) >= 30, len(tables)
+                  expected_tables = {
+                      "account_snapshots",
+                      "audit_events",
+                      "alembic_version",
+                      "broker_credentials",
+                      "broker_event_inbox",
+                      "corporate_action_revisions",
+                      "customer_action_tokens",
+                      "customer_email_outbox",
+                      "customer_worker_heartbeats",
+                      "fills",
+                      "operator_auth_attempts",
+                      "operator_totp_state",
+                      "orders",
+                      "position_snapshots",
+                      "reconciliation_runs",
+                      "research_hypothesis_families",
+                      "risk_control_state",
+                      "risk_events",
+                      "strategy_configs",
+                      "strategy_proposals",
+                      "system_safety_state",
+                      "trading_accounts",
+                      "user_auth_attempts",
+                      "user_sessions",
+                      "user_totp_state",
+                      "users",
+                  }
+                  missing_tables = sorted(expected_tables - set(tables))
+                  assert not missing_tables, missing_tables
                   assert conn.scalar(text("SELECT count(*) FROM orders WHERE client_order_id='r120-b2-legacy-order'")) == 1
                   assert conn.scalar(text("SELECT count(*) FROM fills WHERE broker_fill_id='r120-b2-legacy-fill'")) == 1
                   assert conn.scalar(text("SELECT count(*) FROM strategy_configs WHERE name='r120-b2-legacy-strategy'")) == 1
