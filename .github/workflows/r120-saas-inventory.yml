@@ -584,7 +584,7 @@ jobs:
               else:
                   lines.append(expected)
 
-          ensure_default("TRADER_CUSTOMER_HOST_MODE", "shared", before="TRADER_CUSTOMER_API_ENABLED")
+          ensure_default("TRADER_CUSTOMER_HOST_MODE", "shared")
           for key, value in (
               ("TRADER_CUSTOMER_APP_API_ENABLED", "false"),
               ("TRADER_CUSTOMER_APP_LIFECYCLE_ENABLED", "false"),
