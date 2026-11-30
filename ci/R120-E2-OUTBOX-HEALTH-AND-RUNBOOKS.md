@@ -1,17 +1,18 @@
 # R120-E2 — santé de l'outbox et runbooks d'exploitation
 
 Date : 30 novembre 2026  
-Statut : **compteurs agrégés implémentés localement ; validation CI en attente**.
+Statut : **validé dans le workflow R120 #133 — 136 tests réussis, 1 avertissement non bloquant, 0 échec**.
 
 ## Mesures ajoutées
 
 `customer_email_outbox_health.py` fournit `get_customer_email_outbox_health(db)`, une fonction interne sans route HTTP. Elle expose uniquement :
 - nombre de messages pending / in_progress / sent / dead_letter ;
-- âge du plus ancien message pending ;
+- nombre de messages pending immédiatement éligibles (`available_at <= now`) ;
+- âge du plus ancien message pending éligible ;
 - nombre de baux worker expirés ;
 - codes d'alerte agrégés : `pending_backlog_sla_breached`, `expired_worker_lease`, `dead_letter_present`.
 
-Aucun user_id, email, id de message, contenu, jeton, erreur fournisseur ou secret n'est renvoyé. Le SLA de backlog est paramétrable dans une plage bornée. Le worker journalise maintenant les compteurs dans le message et dans les champs structurés du LogRecord, sans donnée client.
+Aucun user_id, email, id de message, contenu, jeton, erreur fournisseur ou secret n'est renvoyé. Le SLA de backlog est paramétrable dans une plage bornée. Les messages en retry dont `available_at` est dans le futur sont comptés dans pending, mais exclus du calcul du retard jusqu'à leur échéance. Le worker journalise maintenant les compteurs dans le message et dans les champs structurés du LogRecord, sans donnée client. La livraison reste at-least-once ; le fournisseur réel doit appliquer l'idempotence.
 
 ## Seuils initiaux proposés (à calibrer)
 
@@ -23,7 +24,7 @@ Aucun user_id, email, id de message, contenu, jeton, erreur fournisseur ou secre
 | dead-letter | supérieur à 0 | inspection via outil opérateur restreint, sans afficher le payload |
 | provider error | taux d'échec soutenu | pause livraison, vérifier quota/provider, conserver l'idempotence |
 
-Ces seuils sont des valeurs initiales de runbook, pas des alertes actuellement déployées.
+Ces seuils sont des valeurs initiales de runbook, pas des alertes actuellement déployées. La CI [R120 #133](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46496806690) exécute les 3 tests E2 et passe à 136 tests au total ; PostgreSQL 16 valide en parallèle les migrations et la frontière RLS.
 
 ## Runbooks
 

@@ -9,9 +9,9 @@ PR : [#1 — R120 SaaS tenant isolation](https://github.com/ajajatg71-spec/trade
 
 Le projet a dépassé le stade de prototype local. Les fondations backend, PostgreSQL/Alembic, la PWA React/TypeScript, l'image Docker, les sauvegardes/restaurations en CI, les contrôles d'authentification et une première frontière SaaS multi-tenant sont documentés et testés dans des environnements isolés.
 
-**Les lots techniques R120 B1/C1/C2/B2-A à B2-G et D1 à D5 sont validés dans les environnements CI définis. E1 est validé par le run #127.** Cela ne représente pas le degré de préparation à une ouverture SaaS publique.
+**Les lots techniques R120 B1/C1/C2/B2-A à B2-G, D1 à D6 et E1 à E2 sont validés dans les environnements CI définis.** Les tests d'inscription/récupération et l'export interne sont validés en CI mais restent désactivés/non exposés en production. Cela ne représente pas le degré de préparation à une ouverture SaaS publique.
 
-Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier : les critères d'une mise en production SaaS, les opérations Paper réelles, les parcours de récupération/inscription, le monitoring hébergé, les revues sécurité/confidentialité et le déploiement effectif ne sont pas validés. Les déclarer terminés serait inexact.
+Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier : les critères d'une mise en production SaaS, les opérations Paper réelles, l'activation réelle des parcours de récupération/inscription, le monitoring hébergé, les revues sécurité/confidentialité et le déploiement effectif ne sont pas validés. Les déclarer terminés serait inexact.
 
 ## Tableau des 12 phases
 
@@ -32,7 +32,7 @@ Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier
 
 ## R120 — fondation SaaS multi-tenant
 
-<badge color="success">17 portes techniques validées</badge>
+<badge color="success">18 portes techniques validées</badge>
 
 | Sous-lot | Résultat |
 |---|---|
@@ -53,16 +53,17 @@ Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier
 | D5 transitions de compte | Suspension / deletion_pending, révocation, annulation outbox et audit transactionnel |
 | D6 export interne | Service JSON allowlisté, scope propriétaire, secrets exclus, limites de volume ; aucun endpoint public |
 | E1 readiness et logs sûrs | `/ready` fail-closed sur PostgreSQL ; compteurs worker sans PII |
+| E2 santé outbox | Pending dû, âge du plus ancien message dû, baux expirés, dead-letter ; alertes agrégées sans PII |
 
-**Preuve finale :** [GitHub Actions R120 run #128](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46493131725) — succès sur PostgreSQL 16, commit `663288c78e9e3548a4796387050b53ca1a43b957`.
+**Preuve finale :** [GitHub Actions R120 run #133](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46496806690) — succès sur PostgreSQL 16, commit `8f477a28bf3fbc368dd78f8d08853521743ed0e2`.
 
 - PostgreSQL 16 : chaîne Alembic jusqu'à `7d120d1a2026`, RLS FORCE, privilèges du rôle client et préservation des lignes legacy vérifiés.
-- Suite ciblée R120 : **133 passed, 1 warning non bloquant, 0 failed**.
+- Suite ciblée R120 : **136 passed, 1 warning non bloquant, 0 failed**.
 - Isolation HTTP : deux utilisateurs synthétiques, données privées séparées, accès inter-tenant par identifiant de compte/ordre masqué en 404.
-- Inventaire statique : **296 fichiers, 73 routes, 17 montages, 25 candidats modèles, 393 candidats de sorties externes, 0 erreur AST**.
-- Artefact source/inventaire #128 : ID `15413236658`, SHA-256 `0f37a5bd40669eedcda5916ac6a6957e237c504e97af81bdf51903c7442151ea`.
+- Inventaire statique : **298 fichiers, 73 routes, 17 montages, 25 candidats modèles, 400 candidats de sorties externes, 0 erreur AST**.
+- Artefact source/inventaire #133 : ID `15415271742`, SHA-256 `3f68b369ea0e06a870ca39b97410bec7f64a193592105c3f0288912039432bf8`.
 
-Les 393 sorties externes et les 73 routes restent des **candidats à revue**. Un inventaire AST sans erreur n'est pas un audit de sécurité exhaustif.
+Les 400 sorties externes et les 73 routes restent des **candidats à revue**. Un inventaire AST sans erreur n'est pas un audit de sécurité exhaustif.
 
 ## Preuves de référence des lots précédents
 
@@ -77,14 +78,14 @@ Les résultats de ces exécutions sont isolés CI. Ils ne constituent pas une pr
 ## Prochaines tâches — ordre professionnel sans refaire les précédentes
 
 1. **R120-D6 finalisation :** réauthentification, endpoint authentifié, export asynchrone chiffré, téléchargement éphémère, registre de rétention et approbations légales ; aucun endpoint ni purge physique n'est activé aujourd'hui.
-2. **R120-E2/E3 :** compteurs agrégés de l'outbox et runbooks initiaux ajoutés ; validation CI en cours. Dashboards, alertes réelles, métriques persistantes, heartbeat du worker, rôle DB dédié, supervision, rotation de secrets et restauration hébergée restent à faire.
+2. **R120-E3 :** dashboards, alertes réellement déployées, métriques persistantes, heartbeat du worker, rôle DB dédié, supervision, rotation des secrets et restauration hébergée restent à faire. E1/E2 (readiness, logs et compteurs agrégés) sont validés en CI.
 3. **R120-F :** revue manuelle des routes, modèles et sorties externes ; proxy/TLS réel ; tests d'abus, charge, rollback et approbations sécurité/confidentialité.
 4. **Paper opérationnel — après configuration des secrets :** test en lecture seule d'abord, rapprochement compte/données, puis seulement un éventuel cycle d'ordre Paper sous autorisation explicite. Aucun Live.
 
 ## Protection de l'état Git et du capital
 
 - `main` reste à `22e4c7ffc43fb0dd5d3277a4822fa17f710774f6` et n'a pas de règle de protection GitHub active ; activer des règles obligatoires avant toute fusion.
-- PR #1 reste brouillon, ouverte et non fusionnée (diff large : 324 commits / 209 fichiers).
+- PR #1 reste brouillon, ouverte et non fusionnée (diff large : 330 commits / 220 fichiers).
 - Aucun accès d'écriture à Neon Production pendant ce travail.
 - Aucun secret Alpaca, clé API ou ordre de broker utilisé par R120 #128.
 - `TRADER_CUSTOMER_API_ENABLED=false` et `TRADER_CUSTOMER_LIFECYCLE_ENABLED=false` par défaut.

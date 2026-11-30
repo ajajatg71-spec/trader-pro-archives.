@@ -227,7 +227,7 @@ La conception du périmètre d'export, des exclusions de secrets, des contrôles
 
 ### R120-E1 — readiness et logs sûrs
 
-Le contrôle `/health` reste la liveness ; `/ready` vérifie uniquement la disponibilité PostgreSQL et renvoie un statut générique fail-closed. Le worker email expose des compteurs de lot sans PII. La validation [R120 #127](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46492431428) est **PASS : 131 tests**, 1 avertissement non bloquant. Les compteurs agrégés et les runbooks initiaux E2 sont en cours de validation ; dashboards, alertes réelles, métriques persistantes et supervision hébergée restent ouverts.
+Le contrôle `/health` reste la liveness ; `/ready` vérifie uniquement la disponibilité PostgreSQL et renvoie un statut générique fail-closed. Le worker email expose des compteurs de lot sans PII. La validation [R120 #127](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46492431428) est **PASS : 131 tests**, 1 avertissement non bloquant. La validation [R120 #133](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46496806690) est **PASS : 136 tests**, 1 avertissement non bloquant. Le service mesure les messages dus (les retries planifiés dans le futur ne déclenchent pas le SLA), les baux expirés et les dead-letter sans exposer de PII. Dashboards, alertes réelles, métriques persistantes et supervision hébergée restent ouverts.
 
 ### Portes encore ouvertes avant un SaaS public
 
@@ -245,4 +245,4 @@ Le contrôle `/health` reste la liveness ; `/ready` vérifie uniquement la dispo
 - Aucune mise en production, ouverture DNS, facturation ou fusion vers `main`.
 - Le mode Live reste désactivé.
 
-Le prochain chantier n'est donc pas de refaire B1 à B2-G ni D1/D2/D3/D4/D5/E1 : il est de finaliser D6 (réauthentification, endpoint, export chiffré et rétention), puis R120-E2/E3 (observabilité et runbooks) et R120-F (revue de sortie indépendante).
+Le prochain chantier n'est donc pas de refaire B1 à B2-G ni D1/D2/D3/D4/D5/D6/E1/E2 : il est de finaliser D6 (réauthentification, endpoint, export chiffré et rétention), puis R120-E3 (observabilité hébergée, worker supervisé et restauration) et R120-F (revue de sortie indépendante).
