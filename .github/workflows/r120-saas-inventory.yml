@@ -144,10 +144,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          patch_file="$GITHUB_WORKSPACE/ci/patches/r120-c1-user-session-model.patch"
-          test -s "$patch_file"
-          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
-          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          model_fragment="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/user_session_model.pyfrag"
+          test -s "$model_fragment"
+          cat "$model_fragment" >> "$TRADER_PRO_SOURCE/db/models.py"
           install -D "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/1c120c1a2026_shared_user_sessions.py" \
             "$TRADER_PRO_SOURCE/alembic/versions/1c120c1a2026_shared_user_sessions.py"
           install -D "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/session_store.py" \
