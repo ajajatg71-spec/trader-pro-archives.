@@ -1,0 +1,214 @@
+--- a/routers/customer_auth.py
++++ b/routers/customer_auth.py
+@@ -6,13 +6,11 @@
+ from __future__ import annotations
+ 
+ import hashlib
+-import hmac
+ import re
+ import secrets
+ import uuid
+ from datetime import datetime, timezone
+ from typing import Callable
+-from urllib.parse import urlsplit
+ 
+ from argon2 import PasswordHasher
+ from argon2.exceptions import InvalidHashError, VerificationError
+@@ -20,19 +18,25 @@
+ from fastapi.responses import JSONResponse
+ from pydantic import BaseModel, Field
+ from sqlalchemy import select, update
+-from sqlalchemy.orm import Session
+ 
+ from db.models import UserRecord, UserSessionRecord
+-from security import is_https
++from customer_sessions import (
++    CUSTOMER_COOKIE,
++    CUSTOMER_COOKIE_PATH,
++    CUSTOMER_API_COOKIE,
++    CUSTOMER_API_COOKIE_PATH,
++    create_customer_principal_dependency,
++    normalize_customer_origin,
++    require_customer_csrf,
++    require_customer_origin,
++    require_customer_transport,
++)
+ from session_store import (
+-    authenticate_session,
+     create_session,
+     revoke_all_user_sessions,
+     revoke_session,
+ )
+ 
+-CUSTOMER_COOKIE = "trader_customer_session"
+-CUSTOMER_COOKIE_PATH = "/api/customer-auth"
+ IDLE_TTL_SECONDS = 30 * 60
+ ABSOLUTE_TTL_SECONDS = 12 * 60 * 60
+ 
+@@ -65,23 +69,6 @@
+     return hashlib.sha256(value.encode("utf-8")).hexdigest()
+ 
+ 
+-def _origin_matches(request: Request, configured_origin: str) -> bool:
+-    supplied = request.headers.get("origin", "")
+-    return bool(configured_origin) and hmac.compare_digest(supplied, configured_origin)
+-
+-
+-def _require_transport(request: Request) -> None:
+-    if not is_https(request):
+-        raise HTTPException(400, "HTTPS requis")
+-
+-
+-def _require_origin(request: Request, configured_origin: str) -> None:
+-    if not _origin_matches(request, configured_origin):
+-        raise HTTPException(403, "Origine refusée")
+-    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+-        raise HTTPException(415, "Content-Type application/json requis")
+-
+-
+ def _verify_password(encoded_hash: str, password: str) -> bool:
+     try:
+         return bool(PASSWORD_HASHER.verify(encoded_hash, password))
+@@ -98,49 +85,11 @@
+ ) -> APIRouter:
+     """Build customer-only login/session endpoints with fail-closed defaults."""
+     router = APIRouter(prefix="/api/customer-auth", tags=["customer-auth"])
+-    configured_origin = customer_origin.strip().rstrip("/") if customer_origin else ""
+-    if configured_origin:
+-        parsed_origin = urlsplit(configured_origin)
+-        if (parsed_origin.scheme != "https" or not parsed_origin.netloc
+-                or parsed_origin.username or parsed_origin.password
+-                or parsed_origin.path not in ("", "/")
+-                or parsed_origin.query or parsed_origin.fragment):
+-            configured_origin = ""
+-
+-    def principal_dependency(request: Request):
+-        if not configured_origin:
+-            raise HTTPException(503, "Origine client non configurée")
+-        _require_transport(request)
+-        token = request.cookies.get(CUSTOMER_COOKIE)
+-        if not token:
+-            raise HTTPException(401, "Connexion requise")
+-        try:
+-            with session_factory() as db:
+-                principal = authenticate_session(db, token)
+-                if principal is None:
+-                    db.rollback()
+-                    raise HTTPException(401, "Connexion requise")
+-                db.commit()  # Persist the shared idle-expiry touch.
+-                return principal
+-        except HTTPException:
+-            raise
+-        except Exception as exc:
+-            raise HTTPException(503, "Service de session indisponible") from exc
+-
+-    def require_csrf(request: Request, db: Session, user_id: str, session_id: str) -> None:
+-        _require_origin(request, configured_origin)
+-        presented = request.headers.get("x-csrf-token", "")
+-        if not presented or len(presented) > 256:
+-            raise HTTPException(403, "Protection CSRF refusée")
+-        row = db.scalar(select(UserSessionRecord).where(
+-            UserSessionRecord.id == uuid.UUID(session_id),
+-            UserSessionRecord.user_id == uuid.UUID(user_id),
+-            UserSessionRecord.revoked_at.is_(None),
+-        ))
+-        if row is None or not row.csrf_token_hash:
+-            raise HTTPException(403, "Protection CSRF refusée")
+-        if not hmac.compare_digest(row.csrf_token_hash, _digest(presented)):
+-            raise HTTPException(403, "Protection CSRF refusée")
++    configured_origin = normalize_customer_origin(customer_origin)
++    principal_dependency = create_customer_principal_dependency(
++        session_factory=session_factory,
++        customer_origin=configured_origin,
++    )
+ 
+     def clear_cookie(response: JSONResponse) -> None:
+         response.delete_cookie(
+@@ -150,13 +99,20 @@
+             httponly=True,
+             samesite="strict",
+         )
++        response.delete_cookie(
++            CUSTOMER_API_COOKIE,
++            path=CUSTOMER_API_COOKIE_PATH,
++            secure=True,
++            httponly=True,
++            samesite="strict",
++        )
+ 
+     @router.post("/login")
+     def login(body: CustomerLoginRequest, request: Request):
+         if not configured_origin:
+             raise HTTPException(503, "Origine client non configurée")
+-        _require_transport(request)
+-        _require_origin(request, configured_origin)
++        require_customer_transport(request)
++        require_customer_origin(request, configured_origin)
+         if reserve_login_attempt is None or session_factory is None:
+             raise HTTPException(503, "Service d'authentification indisponible")
+ 
+@@ -230,6 +186,17 @@
+             secure=True,
+             samesite="strict",
+         )
++        # Separate path-scoped alias for the customer v1 API. It contains the
++        # same opaque token and resolves to the same persisted C2 session row.
++        response.set_cookie(
++            CUSTOMER_API_COOKIE,
++            raw_session,
++            max_age=ABSOLUTE_TTL_SECONDS,
++            path=CUSTOMER_API_COOKIE_PATH,
++            httponly=True,
++            secure=True,
++            samesite="strict",
++        )
+         return response
+ 
+     @router.get("/me")
+@@ -267,7 +234,7 @@
+     def logout(request: Request, principal=Depends(principal_dependency)):
+         try:
+             with session_factory.begin() as db:
+-                require_csrf(request, db, principal.user_id, principal.session_id)
++                require_customer_csrf(request, db, user_id=principal.user_id, session_id=principal.session_id, customer_origin=configured_origin)
+                 revoke_session(
+                     db,
+                     user_id=uuid.UUID(principal.user_id),
+@@ -286,7 +253,7 @@
+     def logout_all(request: Request, principal=Depends(principal_dependency)):
+         try:
+             with session_factory.begin() as db:
+-                require_csrf(request, db, principal.user_id, principal.session_id)
++                require_customer_csrf(request, db, user_id=principal.user_id, session_id=principal.session_id, customer_origin=configured_origin)
+                 revoked = revoke_all_user_sessions(
+                     db,
+                     user_id=uuid.UUID(principal.user_id),
+--- a/tests/test_r120_customer_auth.py
++++ b/tests/test_r120_customer_auth.py
+@@ -14,6 +14,7 @@
+ from db.base import Base
+ from db.models import UserRecord, UserSessionRecord
+ from db.order_repository import OrderRepository
++from customer_sessions import CUSTOMER_API_COOKIE
+ from routers.customer_auth import (
+     CUSTOMER_COOKIE,
+     PASSWORD_HASHER,
+@@ -94,6 +95,10 @@
+     assert "Secure" in cookie and "HttpOnly" in cookie
+     assert "SameSite=strict" in cookie
+     assert "Path=/api/customer-auth" in cookie and "Max-Age=43200" in cookie
++    api_cookie = response.headers.get_list("set-cookie")[1]
++    assert "trader_customer_api_session=" in api_cookie
++    assert "Path=/api/customer" in api_cookie
++    assert "Secure" in api_cookie and "HttpOnly" in api_cookie and "SameSite=strict" in api_cookie
+     assert len(calls) == 3  # independent IP, account, and account+IP buckets
+     assert [call[1]["limit"] for call in calls] == [100, 10, 5]
+     with factory() as db:
+@@ -166,6 +171,7 @@
+     )
+     assert good.status_code == 200
+     assert client.cookies.get(CUSTOMER_COOKIE) is None
++    assert client.cookies.get(CUSTOMER_API_COOKIE) is None
+     assert client.get("/api/customer-auth/me").status_code == 401
+     with factory() as db:
+         session_row = db.scalar(select(UserSessionRecord))
