@@ -20,16 +20,13 @@
      lifespan=lifespan,
  )
  
-+from customer_host_boundary import customer_host_path_allowed
++from customer_host_boundary import customer_host_path_allowed, customer_host_requires_allowlist
 +
 +
 +@app.middleware("http")
 +async def enforce_customer_host_path_allowlist(request, call_next):
 +    # Read the feature flags at request time; they are validated during startup.
-+    customer_host_enabled = (
-+        os.getenv("TRADER_CUSTOMER_API_ENABLED", "").strip().lower() in {"1", "true", "yes"}
-+        or os.getenv("TRADER_CUSTOMER_LIFECYCLE_ENABLED", "false").strip().lower() in {"1", "true", "yes"}
-+    )
++    customer_host_enabled = customer_host_requires_allowlist(os.environ)
 +    if customer_host_enabled and not customer_host_path_allowed(request.url.path):
 +        return JSONResponse({"detail": "Not found"}, status_code=404, headers={"Cache-Control": "no-store"})
 +    return await call_next(request)
@@ -91,11 +88,21 @@
 +    if path in _ALLOWED_EXACT:
 +        return True
 +    return any(path.startswith(prefix) for prefix in _ALLOWED_PREFIXES)
+
++
++def customer_host_requires_allowlist(env) -> bool:
++    """Isolate paths when the customer host is selected, even before API activation."""
++    if not hasattr(env, "get"):
++        return False
++    host_mode = str(env.get("TRADER_CUSTOMER_HOST_MODE", "")).strip().lower()
++    api_enabled = str(env.get("TRADER_CUSTOMER_API_ENABLED", "")).strip().lower() in {"1", "true", "yes"}
++    lifecycle_enabled = str(env.get("TRADER_CUSTOMER_LIFECYCLE_ENABLED", "")).strip().lower() in {"1", "true", "yes"}
++    return host_mode == "isolated" or api_enabled or lifecycle_enabled
 --- /dev/null
 +++ b/tests/test_r120_customer_host_boundary.py
 @@ -0,0 +1,44 @@
 +from customer_deployment import get_customer_api_deployment_settings
-+from customer_host_boundary import customer_host_path_allowed
++from customer_host_boundary import customer_host_path_allowed, customer_host_requires_allowlist
 +
 +
 +def _valid_env():
@@ -138,3 +145,13 @@
 +        "/api/customer/v1/../orders", "/api/customer-auth\\login",
 +    ]
 +    assert not any(customer_host_path_allowed(path) for path in blocked)
+
++
++def test_isolated_host_blocks_legacy_surface_even_when_customer_features_are_off():
++    env = {
++        "TRADER_CUSTOMER_HOST_MODE": "isolated",
++        "TRADER_CUSTOMER_API_ENABLED": "false",
++        "TRADER_CUSTOMER_LIFECYCLE_ENABLED": "false",
++    }
++    assert customer_host_requires_allowlist(env) is True
++    assert customer_host_requires_allowlist({"TRADER_CUSTOMER_HOST_MODE": "shared"}) is False
