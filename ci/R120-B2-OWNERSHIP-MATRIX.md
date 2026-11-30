@@ -2,7 +2,7 @@
 
 Date: 2026-11-30
 Branch: `ci/r120-saas-readiness`
-Status: B2-A/B2-B/B2-C schema and B2-D isolated customer API foundation validated on PostgreSQL 16 (86 tests passed); B2-E RLS/least-privilege gate remains; no customer route switch performed
+Status: B2-A/B2-B/B2-C/B2-D/B2-E isolated schema, repository, API and RLS foundations validated on PostgreSQL 16 (90 tests passed); customer API remains unmounted pending production composition and release review
 
 ## 1. Purpose and security decision
 
@@ -88,7 +88,7 @@ B2-A adds nullable ownership keys and restrictive foreign keys for these records
 6. Child records such as fills, broker events and reconciliation details must be related to the same account by composite database constraints, not only Python checks.
 7. Customer responses must not serialize platform-level audit, broker credentials, raw provider payloads, other accounts, or hidden operational metadata.
 
-A PostgreSQL Row-Level Security layer should be evaluated as defence-in-depth for account-scoped tables. If adopted, use transaction-local tenant context, FORCE ROW LEVEL SECURITY, a non-superuser/non-BYPASSRLS runtime role, and tests proving pooled connections do not retain another request's tenant context. RLS does not replace explicit application-level ownership checks.
+B2-E now implements PostgreSQL Row-Level Security as defence-in-depth for 14 identity, account, trading and audit tables. It uses transaction-local `app.user_id` / `app.trading_account_id` context, FORCE ROW LEVEL SECURITY and a dedicated non-owner, non-superuser, non-BYPASSRLS, NOINHERIT customer runtime role. The restricted role receives only the columns and tables needed by the first customer read/research surface; it has no session, broker-credential, strategy, risk, execution, reconciliation, audit or operator-state grants. The CI suite proves context reset on pooled-connection reuse. RLS does not replace explicit application-level ownership checks.
 
 ## 5. Safe legacy-data migration
 
@@ -109,7 +109,7 @@ No destructive rewrite, automatic reassignment, live broker lookup, or Neon Prod
 - Strategy configuration rows with a non-null account key are not visible outside that account. The R119 global uniqueness of strategy names remains temporarily in force; a later migration must test and replace it before same-named per-account strategies are supported.
 - Two users can register the same canonical research family without reading or overwriting each other's private metadata/results.
 - Legacy NULL-account rows are not returned to any customer, but remain available to the controlled legacy/operator flow.
-- If RLS is enabled, verify denial using a non-owner runtime role, unset context, and pooled connection reuse across users.
+- B2-E RLS denial, non-owner/NOINHERIT/NOBYPASSRLS role attributes, column-level grants, owner-scoped research insert and pooled-connection context reset were validated on PostgreSQL 16 in run 46336854906.
 - Existing operator safety and legacy application login tests remain green; C2 remains a distinct customer trust domain.
 - No customer trading route is enabled until all above tests and route-specific service checks pass.
 
@@ -119,7 +119,7 @@ No destructive rewrite, automatic reassignment, live broker lookup, or Neon Prod
 - **B2-B — Scoped repositories:** account-context object, owned-account resolver, and scoped repository methods for orders, fills, snapshots, proposals, strategies, risks, reconciliation and audit.
 - **B2-C — User-owned research:** scope research families by owner and prove two-user isolation.
 - **B2-D — Customer API surface:** introduce separately prefixed customer/account routes only after B2-A/B/C tests pass; keep legacy endpoints operator-only.
-- **B2-E — Defence-in-depth and release gate:** evaluate RLS with a least-privilege app role, test isolation under worker concurrency, and only then consider a controlled private UI preview.
+- **B2-E — Defence-in-depth:** validated in isolation on PostgreSQL 16; 14 tables use FORCE RLS, a least-privilege customer runtime role is provisioned in CI, and two-user plus pooled-context-reset tests pass. Production role/connection composition and persistent rate-limit wiring remain release prerequisites.
 
 ## 8. Non-goals and release gates
 
@@ -137,3 +137,15 @@ Source evidence used for this review: the successful C2 PostgreSQL 16 run and it
 - The isolated route exposes only active Alpaca Paper account read views, scoped persisted orders/position/equity history, and private research family list/preregistration. No broker execution or process-global trading state is imported.
 - B2-E remains a hard release gate: PostgreSQL RLS/least-privilege role validation, pool context reset/leak testing, real persistent API limiter wiring, and customer-route end-to-end IDOR validation are still required.
 - No route was switched to customer authentication; legacy/operator trust domains remain unchanged.
+
+## B2-D/B2-E implementation and validation — 2026-11-30
+
+- B2-D isolated customer API: [run 46334988298](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46334988298), 86 passed. The router is implemented, but not imported or mounted by production `app.py`.
+- B2-E PostgreSQL RLS and least privilege: [run 46336854906](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46336854906), **90 passed, 1 non-failing warning, 0 failed**.
+- Validated commit: `9cb9bcb2525b012b884aa004a3393ebfc9fa155c`; migration head: `5e120b2e2026`.
+- The 14-table RLS migration preserves pre-existing legacy NULL-scoped rows and does not infer a customer owner.
+- `trader_customer_runtime` is a distinct, non-owner/non-superuser/non-BYPASSRLS/NOINHERIT role. Its customer-facing grants are column/table limited; it has no `user_sessions`, broker credential, global strategy/risk/execution or operator-control access.
+- `customer_rls.py` uses transaction-local PostgreSQL context. The tests prove cross-user denial, hidden legacy NULL rows, owner-only private research, failed forged-owner insert, and context reset on pooled connection reuse.
+- Inventory at B2-E: 276 source files, 67 route decorators, 13 router mounts, 23 SQLAlchemy model candidates, 315 external-sink candidates, 0 parse errors; artifact ID `15340251793`.
+- **No customer route has been mounted or enabled.** Production wiring of the separate authentication/data factories, persistent API limiter, trusted-origin/reverse-proxy path and final end-to-end IDOR review are still required.
+- `main` remains unchanged; no Neon Production, deployment, Alpaca key, broker call, paper execution or Live mode was involved.
