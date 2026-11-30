@@ -38,7 +38,7 @@ def upgrade() -> None:
     )
     # The worker may resolve only the address and eligibility state it needs.
     op.execute(
-        "GRANT SELECT (id, status, email_normalized) ON public.users TO trader_customer_email_worker"
+        "GRANT SELECT (id, status, email_normalized, email_verified_at) ON public.users TO trader_customer_email_worker"
     )
     # The outbox contains encrypted payloads only. Plaintext is decrypted in
     # process memory; action-token digests remain inaccessible to this role.
