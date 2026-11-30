@@ -9,7 +9,7 @@ Projet de refonte institutionnelle du moteur Trader Pro V1 vers une architecture
 - **Revue de routes :** [R120-C — classification et limites de sécurité](ci/R120-C-ROUTE-SECURITY-REVIEW.md).
 - **Prévol de déploiement client :** [R120-B2-G — rapport de validation](ci/R120-B2-G-DEPLOYMENT-PREFLIGHT.md).
 - **Cycle de vie client :** [R120-D — conception](ci/R120-D-ACCOUNT-LIFECYCLE-DESIGN.md), [D1/D2 — jetons et outbox chiffrée](ci/R120-D1-D2-IMPLEMENTATION.md), [D3/D4/D5 — routes, worker et transitions](ci/R120-D3-D4-D5-LIFECYCLE.md) et [D6 — export et suppression contrôlée](ci/R120-D6-EXPORT-AND-DELETION-DESIGN.md).
-- **Dernière mise à jour D6/E3 :** [export chiffré interne et heartbeat worker, validation #160](ci/R120-D6-E3-INCREMENT-2026-11-30.md).
+- **Dernière mise à jour D6/E3 :** [export chiffré interne et heartbeat worker, validation #164](ci/R120-D6-E3-INCREMENT-2026-11-30.md).
 - **Restauration et frontend :** [R120 #160 — PG16/18, sauvegarde/restauration complète, 23 tests React/PWA par version](ci/R120-R160-RESTORE-FRONTEND-VALIDATION-2026-11-30.md).
 - **Observabilité :** [R120-E1 — readiness et logs sûrs](ci/R120-E1-READINESS-AND-WORKER-LOGGING.md) et [R120-E2 — santé de l'outbox et runbooks](ci/R120-E2-OUTBOX-HEALTH-AND-RUNBOOKS.md).
 
@@ -25,8 +25,10 @@ Projet de refonte institutionnelle du moteur Trader Pro V1 vers une architecture
 - [R120 #128 — export interne D6, PostgreSQL 16 et 133 tests](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46493131725).
 - [R120 #133 — outbox health E2, due-retry SLA et 136 tests](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46496806690).
 - [R120 #140 — matrice PostgreSQL 16/18, migrations, RLS, isolation HTTP, template `.env.example` et archive assainie (136 tests par version)](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46523852839).
-- [R120 #141 — paquet développeur complet et archive de revue assainie](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46524599802).\n- [R120 #158 — restauration complète du schéma PG16/18 après correction du contrôle de tables](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46531037044).
-- [R120 #160 — 154 tests R120 et 23 tests frontend/PWA par version, restauration complète et inventaire assaini](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46531914394).\n- [R120 #164 — heartbeat périodique E3 pendant les appels fournisseur, 155 tests R120 et restauration complète PG16/18](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46534185764).
+- [R120 #141 — paquet développeur complet et archive de revue assainie](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46524599802).
+- [R120 #158 — restauration complète du schéma PG16/18 après correction du contrôle de tables](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46531037044).
+- [R120 #160 — 154 tests R120 et 23 tests frontend/PWA par version, restauration complète et inventaire assaini](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46531914394).
+- [R120 #164 — heartbeat périodique E3 pendant les appels fournisseur, 155 tests R120 et restauration complète PG16/18](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46534185764).
 
 Branche active : `ci/r120-saas-readiness`. Les travaux restent isolés dans la PR brouillon #1 vers `main`.
 
