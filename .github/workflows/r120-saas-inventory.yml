@@ -351,7 +351,7 @@ jobs:
           payload="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload"
           install -D "$payload/customer_deployment.py" "$TRADER_PRO_SOURCE/customer_deployment.py"
           install -D "$payload/customer_deployment_preflight.py" "$TRADER_PRO_SOURCE/scripts/customer_deployment_preflight.py"
-          install -D "$payload/test_r120_b2_g_deployment_preflight.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_g_deployment_preflight.py"
+          install -D "$payload/test_r120_b2_g_deployment_preflight.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_g_deployment_preflight.py tests/test_r120_customer_paper_scope.py"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload/r120-b2-g-app.patch"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload/r120-b2-g-router-doc.patch"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload/r120-b2-g-compose.patch"
@@ -368,6 +368,21 @@ jobs:
           python -m py_compile "$TRADER_PRO_SOURCE/customer_deployment.py" "$TRADER_PRO_SOURCE/scripts/customer_deployment_preflight.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_g_deployment_preflight.py" "$TRADER_PRO_SOURCE/app.py" "$TRADER_PRO_SOURCE/routers/customer_api_v1.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_d_customer_api.py"
           python -m pip install -r "$TRADER_PRO_SOURCE/requirements-dev.txt"
           python "$TRADER_PRO_SOURCE/scripts/customer_deployment_preflight.py"
+      - name: Apply R120 tenant-security hardening and expanded regression gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          payload="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload"
+          install -D "$payload/6f120b3a2026_legacy_operator_policy_inheritance.py" "$TRADER_PRO_SOURCE/alembic/versions/6f120b3a2026_legacy_operator_policy_inheritance.py"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload/r120-paper-scope.patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload/r120-paper-scope.patch"
+          install -D "$payload/test_r120_customer_paper_scope.py" "$TRADER_PRO_SOURCE/tests/test_r120_customer_paper_scope.py"
+          install -D "$payload/r120_legacy_operator_rls_probe.py" "$TRADER_PRO_SOURCE/scripts/r120_legacy_operator_rls_probe.py"
+          install -D "$payload/r120_customer_runtime_smoke.py" "$TRADER_PRO_SOURCE/scripts/r120_customer_runtime_smoke.py"
+          python -m py_compile "$TRADER_PRO_SOURCE/tenant_repositories.py" "$TRADER_PRO_SOURCE/routers/customer_api_v1.py" "$TRADER_PRO_SOURCE/alembic/versions/6f120b3a2026_legacy_operator_policy_inheritance.py" "$TRADER_PRO_SOURCE/tests/test_r120_customer_paper_scope.py" "$TRADER_PRO_SOURCE/scripts/r120_legacy_operator_rls_probe.py" "$TRADER_PRO_SOURCE/scripts/r120_customer_runtime_smoke.py"
+          cd "$TRADER_PRO_SOURCE"
+          python -m pytest -q tests/test_r120_customer_paper_scope.py
+
       - name: Validate full Alembic chain on isolated PostgreSQL 16
         shell: bash
         run: |
@@ -425,7 +440,7 @@ jobs:
           from sqlalchemy import create_engine, inspect, text
           cfg = Config("alembic.ini")
           script = ScriptDirectory.from_config(cfg)
-          assert script.get_current_head() == "5e120b2e2026", script.get_heads()
+          assert script.get_current_head() == "6f120b3a2026", script.get_heads()
           engine = create_engine(os.environ["DATABASE_URL"])
           inspector = inspect(engine)
           required = {"users", "trading_accounts", "broker_credentials", "user_sessions"}
@@ -466,7 +481,7 @@ jobs:
           session_columns = {c["name"] for c in inspector.get_columns("user_sessions")}
           assert {"user_id", "token_hash", "csrf_token_hash", "credential_version", "idle_expires_at", "absolute_expires_at", "revoked_at"} <= session_columns
           assert "token" not in session_columns
-          print("PostgreSQL 16 R120-B1/C1/C2/B2-A/B2-C/B2-E migrations, FORCE RLS and legacy-row preservation checks passed.")
+          print("PostgreSQL 16 R120 migrations through 6f120b3a2026, FORCE RLS and legacy-row preservation checks passed.")
           engine.dispose()
           PY
           export TRADER_CUSTOMER_DATABASE_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(36))')"
@@ -474,6 +489,17 @@ jobs:
           python "$RUNNER_TEMP/provision_customer_runtime_role.py"
           export TRADER_CUSTOMER_DATABASE_URL="$(python -c 'import os; from sqlalchemy.engine import make_url; print(make_url(os.environ["DATABASE_URL"]).set(username="trader_customer_runtime", password=os.environ["TRADER_CUSTOMER_DATABASE_PASSWORD"]).render_as_string(hide_password=False))')"
           echo "::add-mask::$TRADER_CUSTOMER_DATABASE_URL"
+          TRADER_CUSTOMER_API_ENABLED=true \
+          TRADER_CUSTOMER_ORIGIN="https://trader.example.test" \
+          TRUSTED_PROXY_IPS="10.44.0.8/32" \
+          TRADER_CUSTOMER_DATABASE_URL="$TRADER_CUSTOMER_DATABASE_URL" \
+          python scripts/customer_deployment_preflight.py
+          TRADER_CUSTOMER_API_ENABLED=true \
+          TRADER_CUSTOMER_ORIGIN="https://trader.example.test" \
+          TRUSTED_PROXY_IPS="10.44.0.8/32" \
+          TRADER_CUSTOMER_DATABASE_URL="$TRADER_CUSTOMER_DATABASE_URL" \
+          python scripts/r120_customer_runtime_smoke.py
+          python scripts/r120_legacy_operator_rls_probe.py
           python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py tests/test_r120_b2_account_ownership_schema.py tests/test_r120_b2_scoped_repositories.py tests/test_r120_b2_c_research_isolation.py tests/test_r120_b2_d_customer_api.py tests/test_hypothesis_registry.py tests/test_hypothesis_registry_persistence.py tests/test_research_registry_router.py tests/test_r120_b2_e_rls.py tests/test_r120_b2_f_customer_runtime.py tests/test_r120_b2_g_deployment_preflight.py
 
       - name: Generate static R120-A source inventory
@@ -501,6 +527,7 @@ jobs:
           assert any(f["path"] == "routers/customer_api_v1.py" for f in d["files"])
           assert any(f["path"] == "customer_rls.py" for f in d["files"])
           assert any(f["path"] == "alembic/versions/5e120b2e2026_customer_data_rls.py" for f in d["files"])
+          assert any(f["path"] == "alembic/versions/6f120b3a2026_legacy_operator_policy_inheritance.py" for f in d["files"])
           assert any(f["path"] == "customer_runtime.py" for f in d["files"])
           assert any(f["path"] == "customer_deployment.py" for f in d["files"])
           assert any(f["path"] == "scripts/customer_deployment_preflight.py" for f in d["files"])
