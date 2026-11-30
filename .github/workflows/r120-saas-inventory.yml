@@ -532,6 +532,18 @@ jobs:
           python "$extracted/install_r120_d6_e3.py" --source "$TRADER_PRO_SOURCE" --payload "$extracted"
           python -m py_compile "$TRADER_PRO_SOURCE/customer_export_archive.py" "$TRADER_PRO_SOURCE/customer_worker_heartbeat.py" "$TRADER_PRO_SOURCE/db/models.py" "$TRADER_PRO_SOURCE/customer_email_worker.py" "$TRADER_PRO_SOURCE/alembic/versions/8e120e3a2026_customer_worker_heartbeats.py" "$TRADER_PRO_SOURCE/tests/test_r120_d6_encrypted_export.py" "$TRADER_PRO_SOURCE/tests/test_r120_e3_worker_heartbeat.py"
 
+      - name: Keep worker heartbeat fresh during long provider calls
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch_file="$GITHUB_WORKSPACE/ci/patches/r120-e3-heartbeat-pulse.patch"
+          test -s "$patch_file"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          cd "$TRADER_PRO_SOURCE"
+          python -m py_compile customer_worker_heartbeat.py customer_email_worker.py tests/test_r120_e3_worker_heartbeat.py
+          python -m pytest -q tests/test_r120_e3_worker_heartbeat.py
+
       - name: R120-F review - assert control-plane tables remain inaccessible to customer role
         shell: bash
         run: |
