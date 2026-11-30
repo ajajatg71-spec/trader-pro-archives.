@@ -2,7 +2,7 @@
 
 Date: 2026-11-30
 Branch: `ci/r120-saas-readiness`
-Status: B2-A/B2-B/B2-C schema and scoped repository foundations validated on isolated PostgreSQL 16 (76 tests passed); B2-D customer APIs and B2-E RLS gate remain; no customer route switch performed
+Status: B2-A/B2-B/B2-C schema and B2-D isolated customer API foundation validated on PostgreSQL 16 (86 tests passed); B2-E RLS/least-privilege gate remains; no customer route switch performed
 
 ## 1. Purpose and security decision
 
@@ -126,3 +126,14 @@ No destructive rewrite, automatic reassignment, live broker lookup, or Neon Prod
 No public signup, no customer access to legacy global routes, no live trading, no live orders, no Alpaca credentials, no broker credential decryption endpoint, no Neon Production, no production deployment, and no change to `main`.
 
 Source evidence used for this review: the successful C2 PostgreSQL 16 run and its checksum-verified reconstructed source artifact, plus the 263-file static inventory. The inventory labels every route/model as requiring manual review; this document is the first manual policy layer, not a blanket claim that all code is tenant-safe.
+
+
+## B2-D implementation status — 2026-11-30
+
+- Isolated router `routers/customer_api_v1.py` and shared C2/customer API session helpers `customer_sessions.py` are installed in the reconstructed source package.
+- B2-D workflow run `46334988298` succeeded on commit `a6779d87e51a2bfdf309a3af18873e192b131994`: 86 passed, 1 non-failing Starlette/httpx deprecation warning, 0 failed.
+- Customer API router is deliberately not imported or mounted by production `app.py`; only 13 existing router mounts are reported in the inventory.
+- C2 auth cookie remains scoped to `/api/customer-auth`; a separate same-session alias is scoped to `/api/customer`. Both are Secure, HttpOnly and SameSite=Strict, and both are cleared on logout/logout-all.
+- The isolated route exposes only active Alpaca Paper account read views, scoped persisted orders/position/equity history, and private research family list/preregistration. No broker execution or process-global trading state is imported.
+- B2-E remains a hard release gate: PostgreSQL RLS/least-privilege role validation, pool context reset/leak testing, real persistent API limiter wiring, and customer-route end-to-end IDOR validation are still required.
+- No route was switched to customer authentication; legacy/operator trust domains remain unchanged.
