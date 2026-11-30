@@ -11,8 +11,8 @@ def valid_env():
         "TRADER_CUSTOMER_API_ENABLED": "true",
         "TRADER_CUSTOMER_ORIGIN": "https://trader.example.test",
         "TRUSTED_PROXY_IPS": "10.44.0.8/32,2001:db8:abcd::8/128",
-        "DATABASE_URL": "postgresql+psycopg://control:control-secret@db.example.test:5432/traderpro",
-        "TRADER_CUSTOMER_DATABASE_URL": "postgresql+psycopg://trader_customer_runtime:customer-secret@db.example.test:5432/traderpro",
+        "DATABASE_URL": "postgresql+psycopg://control:control-secret-strong-32-chars-at-least@db.example.test:5432/traderpro",
+        "TRADER_CUSTOMER_DATABASE_URL": "postgresql+psycopg://trader_customer_runtime:customer-secret-strong-32-chars-at-least@db.example.test:5432/traderpro",
     }
 
 
@@ -39,7 +39,7 @@ def test_valid_customer_configuration_returns_only_validated_settings():
     assert settings is not None
     assert settings.customer_origin == "https://trader.example.test"
     assert settings.trusted_proxy_networks == ("10.44.0.8/32", "2001:db8:abcd::8/128")
-    assert "customer-secret" in settings.database_url
+    assert "customer-secret-strong-32-chars-at-least" in settings.database_url
 
 
 @pytest.mark.parametrize(
@@ -68,11 +68,11 @@ def test_missing_or_unsafe_customer_deployment_settings_fail_closed(key, value, 
     "customer_dsn",
     [
         "postgresql+psycopg://control:other-secret@db.example.test:5432/traderpro",
-        "postgresql+psycopg://other_role:customer-secret@db.example.test:5432/traderpro",
-        "postgresql+psycopg://trader_customer_runtime:control-secret@db.example.test:5432/traderpro",
-        "postgresql+psycopg://trader_customer_runtime:customer-secret@other-db.example.test:5432/traderpro",
-        "postgresql+psycopg://trader_customer_runtime:customer-secret@db.example.test:5433/traderpro",
-        "postgresql+psycopg://trader_customer_runtime:customer-secret@db.example.test:5432/otherdb",
+        "postgresql+psycopg://other_role:customer-secret-strong-32-chars-at-least@db.example.test:5432/traderpro",
+        "postgresql+psycopg://trader_customer_runtime:control-secret-strong-32-chars-at-least@db.example.test:5432/traderpro",
+        "postgresql+psycopg://trader_customer_runtime:customer-secret-strong-32-chars-at-least@other-db.example.test:5432/traderpro",
+        "postgresql+psycopg://trader_customer_runtime:customer-secret-strong-32-chars-at-least@db.example.test:5433/traderpro",
+        "postgresql+psycopg://trader_customer_runtime:customer-secret-strong-32-chars-at-least@db.example.test:5432/otherdb",
     ],
 )
 def test_customer_dsn_requires_dedicated_role_distinct_secret_and_same_database(customer_dsn):
