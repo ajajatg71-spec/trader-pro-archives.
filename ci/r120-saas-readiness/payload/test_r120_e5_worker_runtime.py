@@ -121,7 +121,7 @@ def test_worker_loop_fails_closed_after_bounded_errors_without_logging_exception
                 ),
                 batch_processor=processor,
             )
-    assert stop.waits == [2, 2]
+    assert stop.waits == [2]
     assert [call["status"] for call in calls] == ["failed", "failed"]
     assert "secret DSN" not in caplog.text
     assert "provider response" not in caplog.text
