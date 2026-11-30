@@ -1,0 +1,84 @@
+# Trader Pro 2.0 — état global vérifié
+
+Date de référence : **30 novembre 2026**  
+Branche de travail : `ci/r120-saas-readiness`  
+HEAD de référence : `57bb2b4201c2254a0351ade86f4ec2a3c8585648`  
+PR : [#1 — R120 SaaS tenant isolation](https://github.com/ajajatg71-spec/trader-pro-archives./pull/1) — brouillon, ouvert, non fusionné.
+
+## Synthèse exécutive
+
+Le projet a dépassé le stade de prototype local. Les fondations backend, PostgreSQL/Alembic, la PWA React/TypeScript, l'image Docker, les sauvegardes/restaurations en CI, les contrôles d'authentification et une première frontière SaaS multi-tenant sont documentés et testés dans des environnements isolés.
+
+**Le lot technique R120 d'isolation et de composition client (B1, C1, C2 et B2-A à B2-G) est terminé à 100 % de son périmètre défini et validé en CI.** Ce chiffre ne représente pas le degré de préparation à une ouverture SaaS publique.
+
+Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier : les critères d'une mise en production SaaS, les opérations Paper réelles, les parcours de récupération/inscription, le monitoring hébergé, les revues sécurité/confidentialité et le déploiement effectif ne sont pas validés. Les déclarer terminés serait inexact.
+
+## Tableau des 12 phases
+
+| Phase | État vérifié au 30/11/2026 | Éléments acquis | Ce qui reste réellement ouvert |
+|---|---|---|---|
+| 1 — Audit, sauvegarde, sécurité, non-régression | **Avancé, revue initiale validée** | Comparaison V1 de six modules financiers, contrôles auth/risk, audits R115/R120, sauvegarde/restauration en CI | L'archive V1 originale n'est pas disponible pour refaire une comparaison exhaustive ; revue indépendante complète des flux/sinks restante |
+| 2 — Backend FastAPI modulaire | **Clos pour le périmètre défini** | Composition app, routers/services, dépendances injectées, six modules de calcul historiques conservés | Séparation complète des workers et exploitation distribuée relève de la phase 11 |
+| 3 — PostgreSQL, SQLAlchemy, Alembic | **Validé en CI isolée** | PostgreSQL 16 et 18, migrations, tests d'intégration, backup/restore et vérification de contenu ; R120 atteint `6f120b3a2026` sur PG16 | Aucun schéma de Neon Production n'a été modifié ; migration sur l'environnement hébergé reste une opération contrôlée à part |
+| 4 — Market Data Engine | **Implémenté, validation fournisseur incomplète** | Provider chain, pagination Alpaca, timestamps, calendrier XNYS, couverture de séances, contrôles de fraîcheur et diagnostics | Deuxième fournisseur réel/failover opérationnel, monitoring persistant et revue complète des données ajustées |
+| 5 — Quantitative Engine | **Implémenté, validation empirique ouverte** | Parité historique, diagnostics multi-actifs, métriques de risque et calculs de recherche | Validation indépendante sur données historiques réelles, provenance, biais et robustesse multi-univers/régimes |
+| 6 — Multi-strategy Engine | **Implémenté, exploitation Paper non certifiée** | Stratégies déterministes, registre, pipeline de propositions et garde-fous de sélection | Exécution multi-compte réelle, approbation et cycle complet Paper |
+| 7 — Risk Management institutionnel | **Socle implémenté et testé** | Pause durable, barrières d'approbation, contrôles liquidité, partial fills, idempotence et durcissements concurrence | Exercices opérationnels sur compte Paper réel et validation de politiques sous données de marché réelles |
+| 8 — Execution & reconciliation | **Socle logiciel avancé, cycle réel incomplet** | Ordres/fills persistés, inbox d'événements, retry/backoff, dead-letter, récupération ambiguë, réconciliation et protections Paper | Worker non déployé ; cycle authentifié d'ordre/fill/annulation/réconciliation Paper non exécuté dans le lot actuel |
+| 9 — Backtesting & OOS | **Méthodes avancées présentes, preuve marché ouverte** | 7 stratégies portefeuille et 43 règles mono-actif, walk-forward, Newey-West/HAC, Bonferroni, stress coûts et attribution de régimes | Résultats sur historiques réels ajustés, survivorship/look-ahead, spread, liquidité, concentration et validation indépendante |
+| 10 — Interface React/TypeScript/PWA | **Build de production validé** | `npm ci`, typecheck TypeScript, build Vite, artefact frontend, Docker et 8 espaces de travail | Tests utilisateurs, navigateurs mobiles/installabilité PWA et déploiement sur hébergement réel |
+| 11 — Docker, workers, monitoring, backups | **Runtime et sauvegarde validés en CI** | Conteneur non-root, filesystem root read-only, health check, volume persistant, image Docker, backup/restore PG16/18 | Déploiement worker, dashboards, alertes, runbooks, rotation des secrets et exercices de restauration hébergés |
+| 12 — Validation Paper puis autorisation Live séparée | **Non autorisé / incomplet** | Garde-fous Paper-only, scripts read-only et préparation d'intégration | Clés Alpaca Paper non configurées dans ce lot ; aucun ordre Paper ; Live désactivé et soumis à une autorisation séparée |
+
+## R120 — fondation SaaS multi-tenant
+
+<badge color="success">10 sous-portes techniques validées</badge>
+
+| Sous-lot | Résultat |
+|---|---|
+| B1 identité et comptes | PostgreSQL 16 / schéma et tests validés |
+| C1 sessions persistées | PostgreSQL 16 / sessions et révocation validées |
+| C2 authentification client | Auth séparée, Argon2id, cookies, CSRF et throttling validés |
+| B2-A propriété | Migrations additives, legacy NULL préservé |
+| B2-B dépôts scoped | Requêtes compte et contexte propriétaire validés |
+| B2-C recherche privée | Registre propriétaire et FK RESTRICT validés |
+| B2-D API client | Routeur et allowlist HTTP validés en isolation |
+| B2-E RLS | 14 tables FORCE RLS, rôle client non privilégié et grants étroits |
+| B2-F composition runtime | Fabriques auth/données séparées, limiteur persistant, smoke PostgreSQL |
+| B2-G prévol de déploiement | Origine HTTPS, DSN, rôle client et CIDR de proxy contrôlés |
+
+**Preuve finale :** [GitHub Actions R120 run #121](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46350103839) — succès sur le commit `57bb2b4201c2254a0351ade86f4ec2a3c8585648`.
+
+- PostgreSQL 16 : chaîne Alembic jusqu'à `6f120b3a2026`.
+- Suite ciblée R120 : **114 passed, 1 warning non bloquant, 0 failed**.
+- Isolation HTTP : deux utilisateurs synthétiques, données privées séparées, accès inter-tenant par identifiant de compte/ordre masqué en 404.
+- Inventaire statique : 286 fichiers, 67 routes, 16 montages, 23 candidats modèles, 317 candidats de sorties externes, 0 erreur AST.
+- SHA-256 de l'artefact source/inventaire : `024480cafa416d4a4f532e5f2dc66265aa1e2e292753fc1c3ebea1b916c3a157`.
+
+Les 317 sorties externes et les 67 routes restent des **candidats à revue**. Un inventaire AST sans erreur n'est pas un audit de sécurité exhaustif.
+
+## Preuves de référence des lots précédents
+
+- [R114 — validation complète PG16, Python, TypeScript/Vite, Docker](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46267512273).
+- [PostgreSQL 18 — migrations, 12 tests d'intégration, backup/restore](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46266913986).
+- [R115/R116 — durcissement sécurité et régression](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46269670415).
+- [R119 — Portfolio Lab, régression, build frontend et Docker runtime](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46308194586).
+- [R120 — isolation SaaS finale](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46350103839).
+
+Les résultats de ces exécutions sont isolés CI. Ils ne constituent pas une preuve de fonctionnement de Neon Production, d'un hébergeur réel ou d'une connexion broker actuelle.
+
+## Prochaines tâches — ordre professionnel sans refaire les précédentes
+
+1. **R120-D — cycle de vie client :** concevoir et tester des tokens à usage unique et à durée limitée, vérification email, récupération de mot de passe, révocation des sessions après changement d'identifiants, suspension, export et suppression ; ne pas exposer l'inscription avant le fournisseur transactionnel et la politique de conservation.
+2. **R120-E — observabilité et exploitation :** logs expurgés, métriques, alertes, runbooks, gestion/rotation de secrets et restauration depuis un environnement isolé hébergé.
+3. **R120-F — revue de sortie :** revue manuelle des routes, modèles et sorties externes ; proxy/TLS réel ; tests d'abus, charge, rollback et approbations sécurité/confidentialité.
+4. **Paper opérationnel — après configuration des secrets :** test en lecture seule d'abord, rapprochement compte/données, puis seulement un éventuel cycle d'ordre Paper sous autorisation explicite. Aucun Live.
+
+## Protection de l'état Git et du capital
+
+- `main` reste à `22e4c7ffc43fb0dd5d3277a4822fa17f710774f6`.
+- PR #1 reste brouillon, ouverte et non fusionnée.
+- Aucun accès d'écriture à Neon Production pendant ce travail.
+- Aucun secret Alpaca, clé API ou ordre de broker utilisé par R120 #121.
+- `TRADER_CUSTOMER_API_ENABLED=false` par défaut.
+- Aucun ordre Live ; le mode Live reste hors périmètre.

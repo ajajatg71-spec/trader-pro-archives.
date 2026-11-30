@@ -48,6 +48,10 @@ B2-F validates the isolated route composition and the distinct auth/data factory
 
 No public signup, email-verification issuance, password recovery, order execution, strategy mutation, broker credential management, reconciliation, production deployment, Neon Production access, Alpaca keys, broker calls, paper execution, Live mode or `main` change was performed.
 
-## Next gate
+## B2-G follow-up and current release boundary
 
-R120-B2-G will harden deployment configuration and operational release checks. Keep customer API opt-in disabled until that gate passes and deployment-specific secrets/origin/proxy settings are deliberately configured.
+B2-G has now been applied and validated in [R120 run #121](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46350103839). Its deployment preflight requires explicit opt-in, a canonical HTTPS origin, a PostgreSQL customer DSN using the exact `trader_customer_runtime` login, a separate password and narrowly specified trusted-proxy CIDRs. The CI smoke confirmed the configuration gate and real PostgreSQL role/RLS startup checks.
+
+The run also executed the standalone two-tenant HTTP probe successfully and completed the R120 suite with 114 passed, one non-blocking warning and zero failures. Full evidence and remaining gates are recorded in [the R120 architecture status](R120-SAAS-READINESS-ARCHITECTURE.md) and [the B2-G report](R120-B2-G-DEPLOYMENT-PREFLIGHT.md).
+
+B2-G validates code-level configuration and isolated PostgreSQL composition; it does not validate the actual hosted proxy, production secret delivery/rotation, DNS/TLS, monitoring, legal review or rollback. The customer API feature flag therefore remains disabled by default. The next engineering work is R120-D account lifecycle, followed by R120-E operational readiness and R120-F independent release review.

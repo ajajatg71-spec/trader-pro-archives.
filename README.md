@@ -1,1 +1,31 @@
-# trader-pro-archives.
+# Trader Pro 2.0
+
+Projet de refonte institutionnelle du moteur Trader Pro V1 vers une architecture modulaire, PostgreSQL, moteur de marché/quantitatif/stratégies/risque/exécution et interface React/PWA.
+
+## État de référence
+
+- **État consolidé au 30 novembre 2026 :** [rapport global des 12 phases](ci/TRADER-PRO-2.0-GLOBAL-STATUS-2026-11-30.md).
+- **Architecture SaaS et sécurité :** [R120 — architecture, décisions et portes de sortie](ci/R120-SAAS-READINESS-ARCHITECTURE.md).
+- **Revue de routes :** [R120-C — classification et limites de sécurité](ci/R120-C-ROUTE-SECURITY-REVIEW.md).
+- **Prévol de déploiement client :** [R120-B2-G — rapport de validation](ci/R120-B2-G-DEPLOYMENT-PREFLIGHT.md).
+
+## Preuves CI récentes
+
+- [R114 — intégration PostgreSQL, frontend et Docker](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46267512273).
+- [PostgreSQL 18 — compatibilité et sauvegarde/restauration](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46266913986).
+- [R119 — Portfolio Lab et runtime](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46308194586).
+- [R120 #121 — identité, sessions, séparation client, RLS, isolation HTTP et prévol](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46350103839).
+
+Branche active : `ci/r120-saas-readiness`. Les travaux restent isolés dans la PR brouillon #1 vers `main`.
+
+## Frontières de sécurité non négociables
+
+- Ne pas fusionner la PR ni modifier `main` sans décision explicite distincte.
+- Ne pas modifier Neon Production pendant les validations.
+- Garder `TRADER_CUSTOMER_API_ENABLED=false` tant que le déploiement réel, les secrets et le proxy de confiance n'ont pas été validés.
+- Alpaca Paper uniquement ; aucun ordre de trading n'est couvert par R120.
+- Le mode Live reste désactivé et hors du périmètre actuel.
+
+## Règle de reprise
+
+Lire le rapport global daté et les preuves CI avant toute intervention. Ne pas rejouer une phase déjà validée sans régression ou changement de code justifié. Les résultats d'un environnement CI jetable ne doivent jamais être présentés comme une validation de production.

@@ -364,6 +364,12 @@ jobs:
           fi
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload/r120-b2-g-compose.patch"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload/r120-b2-g-deploy.patch"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload/r120-deployment-guide-freshness.patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload/r120-deployment-guide-freshness.patch"
+          test -s "$TRADER_PRO_SOURCE/frontend/package-lock.json"
+          ! grep -Fq "Il n'est pas encore présent dans cette archive" "$TRADER_PRO_SOURCE/DEPLOY.md"
+          grep -Fq "46267512273" "$TRADER_PRO_SOURCE/DEPLOY.md"
+          grep -Fq "46350103839" "$TRADER_PRO_SOURCE/DEPLOY.md"
           python "$payload/r120-b2-f-update-b2d-test.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_d_customer_api.py"
           python -m py_compile "$TRADER_PRO_SOURCE/customer_deployment.py" "$TRADER_PRO_SOURCE/scripts/customer_deployment_preflight.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_g_deployment_preflight.py" "$TRADER_PRO_SOURCE/app.py" "$TRADER_PRO_SOURCE/routers/customer_api_v1.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_d_customer_api.py"
           python -m pip install -r "$TRADER_PRO_SOURCE/requirements-dev.txt"

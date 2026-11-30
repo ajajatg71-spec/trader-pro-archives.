@@ -174,24 +174,51 @@ Every sub-gate must have its own patch, targeted tests, full CI and immutable ev
 - No Live trading.
 - No claim that the system is currently production-ready or legally cleared.
 
-## 7. Current implementation evidence and next gate — 2026-11-30
+## 7. État d'implémentation vérifié — 30 novembre 2026
 
-The original R120-A inventory and B2 implementation sequence has been executed on the isolated branch `ci/r120-saas-readiness`. The current evidence is:
+La branche `ci/r120-saas-readiness` a maintenant franchi le contrôle R120 complet #121 sur PostgreSQL 16 isolé.
 
-- R120-B1 identity/account schema, C1 shared persisted sessions and C2 customer authentication were validated on PostgreSQL 16; the C2 trust domain remains separate from legacy/operator authentication.
-- B2-A/B2-B/B2-C schema ownership, scoped repositories and owner-scoped research registry were validated on PostgreSQL 16. Historical NULL-scoped legacy data remains unassigned.
-- B2-D isolated customer API was validated in [run 46334988298](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46334988298): 86 passed. The router includes bounded account/order/position/equity read views and owner-private research list/preregistration. It is not mounted in `app.py`.
-- B2-E RLS/least-privilege was validated in [run 46336854906](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46336854906): **90 passed, 1 non-failing warning, 0 failed** on isolated PostgreSQL 16. Migration head is `5e120b2e2026`; 14 tables use FORCE RLS, a separate non-owner/non-superuser/non-BYPASSRLS/NOINHERIT customer runtime role has narrow grants, and transaction-local tenant context reset passed under pooled connection reuse.
-- Latest B2-E validated commit: `9cb9bcb2525b012b884aa004a3393ebfc9fa155c`. The source inventory records 276 source files, 67 route decorators, 13 router mounts, 23 SQLAlchemy model candidates, 315 external-sink candidates and zero parse errors.
+### Socle multi-tenant R120 — terminé pour le périmètre technique B1 à B2-G
 
-### Next release engineering gate
+Les sous-lots suivants sont implémentés et leurs portes CI ont été franchies :
 
-Do not mount the customer router yet. The next increment is the real application composition and private-preview gate:
+1. **B1 — identité et comptes :** tables utilisateurs, comptes de trading Alpaca Paper et enveloppes de secrets chiffrés.
+2. **C1 — sessions persistées :** sessions opaques stockées sous forme d'empreinte, expirations inactive/absolue, révocation et version de credentials.
+3. **C2 — authentification client :** Argon2id, throttling persistant fail-closed, cookie Secure/HttpOnly/SameSite Strict, CSRF lié à la session et contrôle d'origine HTTPS.
+4. **B2-A/B — propriété et dépôts :** clés d'appartenance et opérations scoped par contexte de compte ; les lignes historiques NULL restent non attribuées.
+5. **B2-C — recherche privée :** registre par propriétaire avec identité de famille séparée et clé étrangère RESTRICT.
+6. **B2-D — API client :** liste blanche de lecture des comptes, ordres, positions et historique de valeur, plus pré-enregistrement privé de recherche ; aucune route d'ordre ou d'action opérateur.
+7. **B2-E — PostgreSQL :** FORCE RLS sur 14 tables, rôle client distinct non-superuser/non-BYPASSRLS/NOINHERIT, droits limités et contexte tenant transactionnel.
+8. **B2-F — composition FastAPI :** fabrique de session d'authentification distincte de la fabrique de données restreinte ; limiteur persistant ; routeur client opt-in.
+9. **B2-G — prévol de déploiement :** origine HTTPS canonique, DSN PostgreSQL, identifiants séparés et CIDR de proxy de confiance validés avant activation.
+10. **Contrôles HTTP multi-tenant :** deux utilisateurs synthétiques ; données privées séparées ; les identifiants de compte/ordres d'un autre tenant renvoient 404.
 
-1. Supply separate, explicitly named authentication/session and restricted customer-data session factories to the customer router.
-2. Wire the persistent PostgreSQL-backed IP and user API limiter; it must fail closed.
-3. Verify canonical HTTPS customer origin, trusted proxy handling and both narrowly scoped session-cookie paths through the actual reverse-proxy topology.
-4. Run all customer route, IDOR, CSRF, revocation and RLS checks end-to-end through the real FastAPI composition using the restricted role.
-5. Review observability, backup/restore, production role provisioning and rollback before any private preview.
+**Preuve consolidée :** [R120 run #121](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46350103839), commit `57bb2b4201c2254a0351ade86f4ec2a3c8585648`, conclusion `success`.
 
-Public signup, email-verification issuance, password recovery, billing, production deployment, Neon Production access, Alpaca keys, broker calls and Live trading remain disabled. No merge to `main` is authorized by these validation results.
+- Chaîne Alembic complète sur PostgreSQL 16 jusqu'à `6f120b3a2026`.
+- Tests ciblés R120 : **114 réussis, 1 avertissement de dépréciation non bloquant, 0 échec**.
+- Le script HTTP dédié confirme que chaque tenant ne voit que son compte Alpaca Paper et sa famille de recherche ; les identifiants de compte et d'ordres étrangers sont masqués par 404.
+- La suite B2-F couvre en complément les listes compte/ordres/positions/equity/recherche, le contexte RLS réutilisé, les lignes historiques NULL, les réponses filtrées et le CSRF.
+- Inventaire statique : **286 fichiers source, 67 routes, 16 montages de routeur, 23 candidats modèles SQLAlchemy, 317 candidats de sorties externes, 0 erreur d'analyse AST**.
+- Artefact de preuve : `trader-pro-r120-source-inventory`, ID `15346360188`, SHA-256 `024480cafa416d4a4f532e5f2dc66265aa1e2e292753fc1c3ebea1b916c3a157`.
+- Le paquet source de revue isolée a également été extrait et son SHA-256 vérifié contre son manifeste : `9f8e7abccaee86fcb9aa3f00d8f6203f70787aaf810cb7e287075a16b0764314`.
+
+Le périmètre technique R120 **B1/C1/C2/B2-A à B2-G est donc terminé et validé en CI**. Cela ne signifie pas que le produit SaaS complet est prêt à ouvrir au public.
+
+### Portes encore ouvertes avant un SaaS public
+
+**R120-D — cycle de vie client :** création contrôlée de comptes, émission et consommation de liens de vérification email, récupération/réinitialisation de mot de passe, révocation des sessions lors d'un changement d'identifiants, suspension, export et suppression avec politique de conservation. Aucune inscription publique n'est activée.
+
+**R120-E — exploitation :** logs structurés et expurgés, métriques, tableaux de bord, alertes, procédures d'incident, rotation réelle des secrets, vérification des sauvegardes et exercice de restauration depuis un environnement de déploiement.
+
+**R120-F — décision de mise en service :** revue indépendante des routes et flux de données, tests d'abus et de charge, vérification du reverse proxy réellement utilisé, revue sécurité/confidentialité/GDPR et conformité des communications financières, plan de rollback et approbation explicite.
+
+### Contraintes toujours actives
+
+- `TRADER_CUSTOMER_API_ENABLED` reste désactivé par défaut ; le prévol CI n'est pas un test du reverse proxy hébergé.
+- Les secrets et DSN de CI sont synthétiques/éphémères. Aucun secret de production ou accès Neon Production n'a été utilisé.
+- Aucune clé Alpaca réelle n'a été configurée dans ce lot ; aucun ordre, annulation ou modification d'ordre n'a été exécuté.
+- Aucune mise en production, ouverture DNS, facturation ou fusion vers `main`.
+- Le mode Live reste désactivé.
+
+Le prochain chantier n'est donc pas de refaire B1 à B2-G : il est de concevoir et valider R120-D (cycle de vie de compte), puis R120-E (exploitation) et R120-F (revue de sortie).
