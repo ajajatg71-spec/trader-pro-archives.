@@ -79,6 +79,15 @@ def main() -> int:
                     text("SELECT set_config('app.worker_id', :worker_id, true)"),
                     {"worker_id": worker_id},
                 )
+                visible_outbox_ids = set(conn.execute(
+                    text("""
+                        SELECT id FROM public.customer_email_outbox
+                        WHERE id IN (:id1, :id2)
+                    """),
+                    {"id1": owned_outbox_id, "id2": foreign_outbox_id},
+                ).scalars().all())
+                if visible_outbox_ids != {owned_outbox_id}:
+                    raise RuntimeError("Email worker RLS leaked another worker's active outbox lease")
                 rows = conn.execute(
                     text("""
                         SELECT id, email_normalized, status, email_verified_at
@@ -100,7 +109,7 @@ def main() -> int:
                 )) is not True:
                     raise RuntimeError("Email worker unexpectedly has action-token access")
 
-        print("Email worker RLS probe passed: only its own live outbox lease owner visible; password hashes and action tokens denied.")
+        print("Email worker RLS probe passed: only its own live outbox lease and owner row visible; password hashes and action tokens denied.")
         return 0
     finally:
         try:
