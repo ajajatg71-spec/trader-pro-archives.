@@ -59,10 +59,6 @@ def upgrade() -> None:
     op.execute(
         "REVOKE ALL PRIVILEGES ON TABLE public.customer_action_tokens FROM trader_customer_email_worker"
     )
-    op.execute(
-        "REVOKE ALL PRIVILEGES ON TABLE public.customer_export_jobs FROM trader_customer_email_worker"
-    )
-
     op.create_table(
         "customer_export_jobs",
         sa.Column("id", sa.Uuid(as_uuid=True), primary_key=True, nullable=False),
@@ -181,6 +177,9 @@ def upgrade() -> None:
         GRANT INSERT (id, user_id, schema_version)
         ON public.customer_export_jobs TO trader_customer_runtime
         """
+    )
+    op.execute(
+        "REVOKE ALL PRIVILEGES ON TABLE public.customer_export_jobs FROM trader_customer_email_worker"
     )
     op.execute(
         "REVOKE ALL PRIVILEGES ON TABLE public.customer_export_jobs FROM PUBLIC"
