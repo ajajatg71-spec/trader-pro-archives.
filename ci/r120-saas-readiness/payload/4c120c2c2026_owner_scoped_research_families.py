@@ -25,7 +25,9 @@ def upgrade():
     ids = bind.execute(sa.text(f"SELECT family_id FROM {TABLE}")).scalars().all()
     for family_id in ids:
         bind.execute(
-            sa.text(f"UPDATE {TABLE} SET id = :id WHERE family_id = :family_id"),
+            sa.text(f"UPDATE {TABLE} SET id = :id WHERE family_id = :family_id").bindparams(
+                sa.bindparam("id", type_=sa.Uuid(as_uuid=True))
+            ),
             {"id": uuid4(), "family_id": family_id},
         )
 
