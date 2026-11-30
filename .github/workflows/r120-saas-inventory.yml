@@ -313,6 +313,8 @@ jobs:
           family_indexes = {x["name"]: x for x in inspector.get_indexes("research_hypothesis_families")}
           assert family_indexes["uq_research_hypothesis_families_owner_family"]["unique"] is True
           assert family_indexes["uq_research_hypothesis_families_legacy_family"]["unique"] is True
+          owner_fk = next(x for x in inspector.get_foreign_keys("research_hypothesis_families") if x["constrained_columns"] == ["owner_user_id"])
+          assert owner_fk["options"].get("ondelete") == "RESTRICT"
           assert "uq_orders_trading_account_id" in {c["name"] for c in inspector.get_unique_constraints("orders")}
           assert "fk_fills_account_order" in {c["name"] for c in inspector.get_foreign_keys("fills")}
           with engine.connect() as conn:
@@ -330,7 +332,7 @@ jobs:
           print("PostgreSQL 16 R120-B1/C1/C2/B2-A/B2-C migrations, ownership and legacy-row preservation checks passed.")
           engine.dispose()
           PY
-          python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py tests/test_r120_b2_account_ownership_schema.py tests/test_r120_b2_scoped_repositories.py tests/test_r120_b2_c_research_isolation.py
+          python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py tests/test_r120_b2_account_ownership_schema.py tests/test_r120_b2_scoped_repositories.py tests/test_r120_b2_c_research_isolation.py tests/test_hypothesis_registry.py tests/test_hypothesis_registry_persistence.py tests/test_research_registry_router.py
 
       - name: Generate static R120-A source inventory
         shell: bash
