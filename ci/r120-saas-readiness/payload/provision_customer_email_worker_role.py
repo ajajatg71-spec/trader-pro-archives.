@@ -24,7 +24,7 @@ def main() -> int:
             if not exists:
                 raise RuntimeError("The R120 worker role migration has not run")
             ddl = conn.scalar(
-                text("SELECT format('ALTER ROLE %I WITH LOGIN PASSWORD %L', :role, :password)"),
+                text("SELECT format('ALTER ROLE %I WITH LOGIN PASSWORD %L', CAST(:role AS text), CAST(:password AS text))"),
                 {"role": ROLE, "password": password},
             )
             conn.exec_driver_sql(ddl)
