@@ -357,7 +357,11 @@ jobs:
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload/r120-b2-g-compose.patch"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload/r120-b2-g-deploy.patch"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload/r120-b2-g-app.patch"
-          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload/r120-b2-g-router-doc.patch"
+          if grep -Fq "Customer API v1 boundary for R120-B2-D/B2-F." "$TRADER_PRO_SOURCE/routers/customer_api_v1.py"; then
+            echo "Customer API router documentation is already at the B2-F mounted opt-in boundary."
+          else
+            patch --batch --forward --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload/r120-b2-g-router-doc.patch"
+          fi
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload/r120-b2-g-compose.patch"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload/r120-b2-g-deploy.patch"
           python "$payload/r120-b2-f-update-b2d-test.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_d_customer_api.py"
