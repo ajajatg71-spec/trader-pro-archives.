@@ -693,7 +693,8 @@ jobs:
           set -euo pipefail
           cid="$(docker ps --format '{{.ID}} {{.Image}}' | awk '$2 ~ /^postgres:/ {print $1; exit}')"
           test -n "$cid"
-          docker exec "$cid" psql -U postgres -d traderpro -Atqc "SHOW server_version" | grep -Eq "^\${POSTGRES_EXPECTED_MAJOR}\\."
+          server_major="$(docker exec "$cid" psql -U postgres -d traderpro -Atqc "SELECT current_setting('server_version_num')::integer / 10000")"
+          test "$server_major" = "$POSTGRES_EXPECTED_MAJOR"
           docker exec -u postgres "$cid" pg_dump -U postgres -d traderpro --format=custom --file=/tmp/trader-pro-r120.dump
           docker exec "$cid" test -s /tmp/trader-pro-r120.dump
           docker exec -u postgres "$cid" createdb -U postgres traderpro_r120_restore
