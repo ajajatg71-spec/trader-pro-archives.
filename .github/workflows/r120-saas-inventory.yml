@@ -620,6 +620,9 @@ jobs:
           assert "ck_customer_worker_heartbeat_status" in heartbeat_checks
           assert "ck_customer_worker_heartbeat_counts_nonnegative" in heartbeat_checks
           assert "ck_customer_worker_heartbeat_error_code" in heartbeat_checks
+          heartbeat_indexes = {x["name"]: x for x in inspector.get_indexes("customer_worker_heartbeats")}
+          assert heartbeat_indexes["ix_customer_worker_heartbeats_status_time"]["column_names"] == ["status", "last_heartbeat_at"]
+          assert "ix_customer_worker_heartbeats_last_heartbeat_at" not in heartbeat_indexes
           token_indexes = {x["name"] for x in inspector.get_indexes("customer_action_tokens")}
           assert "uq_customer_action_tokens_one_active" in token_indexes
           with engine.connect() as conn:
