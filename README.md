@@ -15,7 +15,7 @@ Projet de refonte institutionnelle du moteur Trader Pro V1 vers une architecture
 
 - [R114 — intégration PostgreSQL, frontend et Docker](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46267512273).
 - [PostgreSQL 18 — compatibilité et sauvegarde/restauration](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46266913986).
-- [R119 — Portfolio Lab et runtime](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46308194586).
+- [R119 #2 — 1 081 tests de régression, PostgreSQL, npm typecheck/build, Docker et Portfolio Lab](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46308194586).
 - [R120 #121 — identité, sessions, séparation client, RLS, isolation HTTP et prévol](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46350103839).
 - [R120 #125 — jetons HMAC, outbox chiffrée, PostgreSQL 16 et 123 tests](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46437587892).
 - [R120 #126 — cycle de vie client, worker email, transitions et 129 tests](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46490983770).
@@ -23,7 +23,8 @@ Projet de refonte institutionnelle du moteur Trader Pro V1 vers une architecture
 - [R120 #128 — export interne D6, PostgreSQL 16 et 133 tests](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46493131725).
 - [R120 #133 — outbox health E2, due-retry SLA et 136 tests](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46496806690).
 - [R120 #140 — matrice PostgreSQL 16/18, migrations, RLS, isolation HTTP, template `.env.example` et archive assainie (136 tests par version)](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46523852839).
-- [R120 #141 — mêmes portes PG16/18 avec paquet développeur complet (565 entrées, 124 modules de tests) et archive de revue assainie](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46524599802).
+- [R120 #141 — paquet développeur complet et archive de revue assainie](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46524599802).\n- [R120 #158 — restauration complète du schéma PG16/18 après correction du contrôle de tables](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46531037044).
+- [R120 #160 — dernière matrice PG16/18, 154 tests R120 et 23 tests frontend/PWA par version, restauration complète et inventaire assaini](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46531914394).
 
 Branche active : `ci/r120-saas-readiness`. Les travaux restent isolés dans la PR brouillon #1 vers `main`.
 
