@@ -397,7 +397,8 @@ jobs:
           payload="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload"
           bundle="$RUNNER_TEMP/r120-d1-d2-source.tar.gz"
           source_dir="$RUNNER_TEMP/r120-d1-d2-source"
-          base64 --decode "$payload/r120-d1-d2-source.tar.gz.b64" > "$bundle"
+          cat "$payload/r120-d1-d2-source"/part-*.b64 > "$RUNNER_TEMP/r120-d1-d2-source.tar.gz.b64"
+          base64 --decode "$RUNNER_TEMP/r120-d1-d2-source.tar.gz.b64" > "$bundle"
           printf "67f577184c581b93b2362b6f4f36b9dbc990de7a1a049e440c15c834686a1f35  %s\\n" "$bundle" | sha256sum --check -
           tar -tzf "$bundle" >/dev/null
           mkdir -p "$source_dir"
