@@ -88,7 +88,7 @@
 +    if path in _ALLOWED_EXACT:
 +        return True
 +    return any(path.startswith(prefix) for prefix in _ALLOWED_PREFIXES)
-
++
 +
 +def customer_host_requires_allowlist(env) -> bool:
 +    """Isolate paths when the customer host is selected, even before API activation."""
@@ -145,7 +145,7 @@
 +        "/api/customer/v1/../orders", "/api/customer-auth\\login",
 +    ]
 +    assert not any(customer_host_path_allowed(path) for path in blocked)
-
++
 +
 +def test_isolated_host_blocks_legacy_surface_even_when_customer_features_are_off():
 +    env = {
@@ -155,3 +155,4 @@
 +    }
 +    assert customer_host_requires_allowlist(env) is True
 +    assert customer_host_requires_allowlist({"TRADER_CUSTOMER_HOST_MODE": "shared"}) is False
++
