@@ -1,0 +1,203 @@
+"""Provision least-privilege email worker role and owner-scoped D6 export job ledger."""
+from alembic import op
+import sqlalchemy as sa
+
+revision = "9f120e3a2026"
+down_revision = "8e120e3a2026"
+branch_labels = None
+depends_on = None
+
+EMAIL_WORKER_ROLE = "trader_customer_email_worker"
+CUSTOMER_ROLE = "trader_customer_runtime"
+
+
+def upgrade() -> None:
+    op.execute(
+        """
+        DO $r120$
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM pg_roles WHERE rolname = 'trader_customer_email_worker'
+          ) THEN
+            CREATE ROLE trader_customer_email_worker
+              NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+          END IF;
+        END
+        $r120$
+        """
+    )
+    op.execute(
+        "ALTER ROLE trader_customer_email_worker NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS"
+    )
+    op.execute("GRANT USAGE ON SCHEMA public TO trader_customer_email_worker")
+    op.execute(
+        """
+        CREATE POLICY r120_customer_email_worker_user_read ON public.users
+          FOR SELECT TO trader_customer_email_worker USING (true)
+        """
+    )
+    # The worker may resolve only the address and eligibility state it needs.
+    op.execute(
+        "GRANT SELECT (id, status, email_normalized) ON public.users TO trader_customer_email_worker"
+    )
+    # The outbox contains encrypted payloads only. Plaintext is decrypted in
+    # process memory; action-token digests remain inaccessible to this role.
+    op.execute(
+        "GRANT SELECT ON public.customer_email_outbox TO trader_customer_email_worker"
+    )
+    op.execute(
+        """
+        GRANT UPDATE (
+          status, attempt_count, available_at, updated_at, sent_at,
+          lease_owner, lease_token, lease_expires_at, last_error_code
+        ) ON public.customer_email_outbox TO trader_customer_email_worker
+        """
+    )
+    op.execute(
+        "GRANT SELECT, INSERT, UPDATE ON public.customer_worker_heartbeats TO trader_customer_email_worker"
+    )
+    op.execute(
+        "REVOKE ALL PRIVILEGES ON TABLE public.customer_action_tokens FROM trader_customer_email_worker"
+    )
+    op.execute(
+        "REVOKE ALL PRIVILEGES ON TABLE public.customer_export_jobs FROM trader_customer_email_worker"
+    )
+
+    op.create_table(
+        "customer_export_jobs",
+        sa.Column("id", sa.Uuid(as_uuid=True), primary_key=True, nullable=False),
+        sa.Column("user_id", sa.Uuid(as_uuid=True), nullable=False),
+        sa.Column("status", sa.String(length=16), nullable=False, server_default="queued"),
+        sa.Column("schema_version", sa.String(length=64), nullable=False),
+        sa.Column("requested_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("object_id", sa.Uuid(as_uuid=True), nullable=True),
+        sa.Column("encryption_key_version", sa.String(length=64), nullable=True),
+        sa.Column("ciphertext_sha256", sa.String(length=64), nullable=True),
+        sa.Column("ciphertext_size_bytes", sa.BigInteger(), nullable=True),
+        sa.Column("download_token_digest", sa.String(length=64), nullable=True),
+        sa.Column("download_token_expires_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("download_token_consumed_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("attempt_count", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("failure_code", sa.String(length=48), nullable=True),
+        sa.ForeignKeyConstraint(
+            ["user_id"], ["users.id"], name="fk_customer_export_jobs_user_id_users", ondelete="RESTRICT"
+        ),
+        sa.CheckConstraint(
+            "status IN ('queued','running','ready','failed','revoked','expired')",
+            name="ck_customer_export_jobs_status",
+        ),
+        sa.CheckConstraint("attempt_count BETWEEN 0 AND 20", name="ck_customer_export_jobs_attempt_count"),
+        sa.CheckConstraint("length(schema_version) BETWEEN 1 AND 64", name="ck_customer_export_jobs_schema_version"),
+        sa.CheckConstraint(
+            "encryption_key_version IS NULL OR length(encryption_key_version) BETWEEN 1 AND 64",
+            name="ck_customer_export_jobs_key_version",
+        ),
+        sa.CheckConstraint(
+            "ciphertext_sha256 IS NULL OR length(ciphertext_sha256) = 64",
+            name="ck_customer_export_jobs_ciphertext_hash",
+        ),
+        sa.CheckConstraint(
+            "ciphertext_size_bytes IS NULL OR ciphertext_size_bytes > 0",
+            name="ck_customer_export_jobs_ciphertext_size",
+        ),
+        sa.CheckConstraint(
+            "download_token_digest IS NULL OR length(download_token_digest) = 64",
+            name="ck_customer_export_jobs_download_digest",
+        ),
+        sa.CheckConstraint(
+            "(download_token_digest IS NULL AND download_token_expires_at IS NULL AND download_token_consumed_at IS NULL) "
+            "OR (download_token_digest IS NOT NULL AND download_token_expires_at IS NOT NULL)",
+            name="ck_customer_export_jobs_download_token_pair",
+        ),
+        sa.CheckConstraint(
+            "status <> 'ready' OR (object_id IS NOT NULL AND encryption_key_version IS NOT NULL "
+            "AND ciphertext_sha256 IS NOT NULL AND ciphertext_size_bytes > 0 "
+            "AND completed_at IS NOT NULL AND expires_at IS NOT NULL)",
+            name="ck_customer_export_jobs_ready_artifact",
+        ),
+        sa.CheckConstraint(
+            "failure_code IS NULL OR (status = 'failed' AND failure_code IN "
+            "('source_unavailable','export_too_large','encryption_failed','storage_unavailable','worker_failed'))",
+            name="ck_customer_export_jobs_failure_code",
+        ),
+        sa.CheckConstraint(
+            "revoked_at IS NULL OR status = 'revoked'",
+            name="ck_customer_export_jobs_revoked_state",
+        ),
+    )
+    op.create_index(
+        "ix_customer_export_jobs_user_status_requested",
+        "customer_export_jobs", ["user_id", "status", "requested_at"],
+    )
+    op.create_index(
+        "ix_customer_export_jobs_queue",
+        "customer_export_jobs", ["status", "requested_at"],
+    )
+
+    op.execute("ALTER TABLE public.customer_export_jobs ENABLE ROW LEVEL SECURITY")
+    op.execute("ALTER TABLE public.customer_export_jobs FORCE ROW LEVEL SECURITY")
+    op.execute(
+        """
+        CREATE POLICY r120_legacy_operator_compat ON public.customer_export_jobs
+          FOR ALL TO trader_legacy_operator_runtime USING (true) WITH CHECK (true)
+        """
+    )
+    op.execute(
+        """
+        CREATE POLICY r120_customer_export_job_select ON public.customer_export_jobs
+          FOR SELECT TO trader_customer_runtime
+          USING (user_id = NULLIF(current_setting('app.user_id', true), '')::uuid)
+        """
+    )
+    op.execute(
+        """
+        CREATE POLICY r120_customer_export_job_insert ON public.customer_export_jobs
+          FOR INSERT TO trader_customer_runtime
+          WITH CHECK (
+            user_id = NULLIF(current_setting('app.user_id', true), '')::uuid
+            AND status = 'queued'
+            AND object_id IS NULL
+            AND encryption_key_version IS NULL
+            AND ciphertext_sha256 IS NULL
+            AND download_token_digest IS NULL
+          )
+        """
+    )
+    op.execute(
+        """
+        GRANT SELECT (
+          id, status, schema_version, requested_at, updated_at,
+          completed_at, expires_at, failure_code
+        ) ON public.customer_export_jobs TO trader_customer_runtime
+        """
+    )
+    op.execute(
+        """
+        GRANT INSERT (id, user_id, schema_version)
+        ON public.customer_export_jobs TO trader_customer_runtime
+        """
+    )
+    op.execute(
+        "REVOKE ALL PRIVILEGES ON TABLE public.customer_export_jobs FROM PUBLIC"
+    )
+
+
+def downgrade() -> None:
+    op.execute(
+        "REVOKE ALL PRIVILEGES ON TABLE public.customer_export_jobs FROM trader_customer_runtime"
+    )
+    op.execute(
+        "REVOKE ALL PRIVILEGES ON TABLE public.customer_email_outbox, public.customer_worker_heartbeats, public.users FROM trader_customer_email_worker"
+    )
+    op.execute("DROP POLICY IF EXISTS r120_customer_email_worker_user_read ON public.users")
+    op.execute("ALTER TABLE public.customer_export_jobs NO FORCE ROW LEVEL SECURITY")
+    op.execute("ALTER TABLE public.customer_export_jobs DISABLE ROW LEVEL SECURITY")
+    op.drop_index("ix_customer_export_jobs_queue", table_name="customer_export_jobs")
+    op.drop_index("ix_customer_export_jobs_user_status_requested", table_name="customer_export_jobs")
+    op.drop_table("customer_export_jobs")
+    op.execute("ALTER ROLE trader_customer_email_worker NOLOGIN")
