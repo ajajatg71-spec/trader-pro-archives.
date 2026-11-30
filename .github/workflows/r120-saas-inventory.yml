@@ -379,9 +379,8 @@ jobs:
           install -D "$payload/test_r120_customer_paper_scope.py" "$TRADER_PRO_SOURCE/tests/test_r120_customer_paper_scope.py"
           install -D "$payload/r120_legacy_operator_rls_probe.py" "$TRADER_PRO_SOURCE/scripts/r120_legacy_operator_rls_probe.py"
           install -D "$payload/r120_customer_runtime_smoke.py" "$TRADER_PRO_SOURCE/scripts/r120_customer_runtime_smoke.py"
-          "$TRADER_PRO_SOURCE/scripts/r120_customer_tenant_isolation.py"
           install -D "$payload/r120_customer_tenant_isolation.py" "$TRADER_PRO_SOURCE/scripts/r120_customer_tenant_isolation.py"
-          python -m py_compile "$TRADER_PRO_SOURCE/tenant_repositories.py" "$TRADER_PRO_SOURCE/routers/customer_api_v1.py" "$TRADER_PRO_SOURCE/alembic/versions/6f120b3a2026_legacy_operator_policy_inheritance.py" "$TRADER_PRO_SOURCE/tests/test_r120_customer_paper_scope.py" "$TRADER_PRO_SOURCE/scripts/r120_legacy_operator_rls_probe.py" "$TRADER_PRO_SOURCE/scripts/r120_customer_runtime_smoke.py"
+          python -m py_compile "$TRADER_PRO_SOURCE/tenant_repositories.py" "$TRADER_PRO_SOURCE/routers/customer_api_v1.py" "$TRADER_PRO_SOURCE/alembic/versions/6f120b3a2026_legacy_operator_policy_inheritance.py" "$TRADER_PRO_SOURCE/tests/test_r120_customer_paper_scope.py" "$TRADER_PRO_SOURCE/scripts/r120_legacy_operator_rls_probe.py" "$TRADER_PRO_SOURCE/scripts/r120_customer_runtime_smoke.py" "$TRADER_PRO_SOURCE/scripts/r120_customer_tenant_isolation.py"
           cd "$TRADER_PRO_SOURCE"
           python -m pytest -q tests/test_r120_customer_paper_scope.py
 
@@ -503,6 +502,7 @@ jobs:
           python scripts/r120_customer_runtime_smoke.py
           python scripts/r120_customer_tenant_isolation.py
           python scripts/r120_legacy_operator_rls_probe.py
+          python scripts/r120_customer_tenant_isolation.py
           python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py tests/test_r120_b2_account_ownership_schema.py tests/test_r120_b2_scoped_repositories.py tests/test_r120_b2_c_research_isolation.py tests/test_r120_b2_d_customer_api.py tests/test_hypothesis_registry.py tests/test_hypothesis_registry_persistence.py tests/test_research_registry_router.py tests/test_r120_b2_e_rls.py tests/test_r120_b2_f_customer_runtime.py tests/test_r120_b2_g_deployment_preflight.py
 
       - name: Generate static R120-A source inventory
