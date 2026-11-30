@@ -497,18 +497,11 @@ jobs:
           bundle="$RUNNER_TEMP/r120-d6-e3-source.tar.gz"
           extracted="$RUNNER_TEMP/r120-d6-e3-source"
           base64 --decode "$payload_dir/r120-d6-e3-source.tar.gz.b64" > "$bundle"
-          printf "a72f9e49d83b173e1a6af1abc669fea655b3e037d4dcb8fb8e6462b571e77955  %s\\n" "$bundle" | sha256sum --check -
+          printf "16a8747959802a98967a5feb5bab0339b8bfd085dd6f9754fc2a0d8c145edf5f  %s\\n" "$bundle" | sha256sum --check -
           tar -tzf "$bundle" >/dev/null
           mkdir -p "$extracted"
           tar -xzf "$bundle" -C "$extracted"
-          installer="$(find "$extracted" -type f -name install_r120_d6_e3.py -print -quit)"
-          if [ -z "$installer" ]; then
-            echo "D6/E3 installer missing from verified payload" >&2
-            find "$extracted" -maxdepth 3 -type f -print >&2
-            exit 1
-          fi
-          payload_root="$(dirname "$installer")"
-          python "$installer" --source "$TRADER_PRO_SOURCE" --payload "$payload_root"
+          python "$extracted/install_r120_d6_e3.py" --source "$TRADER_PRO_SOURCE" --payload "$extracted"
           python -m py_compile "$TRADER_PRO_SOURCE/customer_export_archive.py" "$TRADER_PRO_SOURCE/customer_worker_heartbeat.py" "$TRADER_PRO_SOURCE/db/models.py" "$TRADER_PRO_SOURCE/customer_email_worker.py" "$TRADER_PRO_SOURCE/alembic/versions/8e120e3a2026_customer_worker_heartbeats.py" "$TRADER_PRO_SOURCE/tests/test_r120_d6_encrypted_export.py" "$TRADER_PRO_SOURCE/tests/test_r120_e3_worker_heartbeat.py"
 
       - name: R120-F review - assert control-plane tables remain inaccessible to customer role
