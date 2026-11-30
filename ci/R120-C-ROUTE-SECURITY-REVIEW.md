@@ -43,3 +43,75 @@ Counts are a coarse route classification from the discovered paths and source wi
 R120 run #121 is green: full Alembic chain to `6f120b3a2026`, the runtime and deployment preflights, the two-tenant HTTP probe and 114 targeted tests passed (one non-blocking Starlette/httpx deprecation warning). The source inventory still marks 67 route candidates, 23 model candidates and 317 external-sink candidates for manual review; zero AST parse errors is not a security certification. The two-tenant proof applies to the dedicated customer API scope, not to the legacy shared-password surface.
 
 This review does **not** authorize production deployment, public signup, customer API activation, Neon changes, or any broker order. Remaining gates are account lifecycle (verification/recovery/export/deletion), deployed observability and secret rotation, a real hosted reverse-proxy/cookie/origin test, independent review of routes/models/sinks, privacy/legal review and rollback approval. Keep the feature flag off by default.
+
+
+## R120 #160 — actualisation de l'inventaire et revue ciblée du code
+
+Date : 30 novembre 2026  
+Source : artefact PG16 reconstruit par [R120 #160](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46531914394). Les comptes historiques ci-dessus (67 routes, 15 montages, 23 modèles candidats et 317 sorties candidates) décrivent le périmètre du run #121 ; ils ne décrivent plus le paquet R120 courant.
+
+### Inventaire courant
+
+- **73 routes candidates**, 17 montages de routeur ;
+- **26 candidats de modèles SQLAlchemy** (classes candidates, dont la classe déclarative de base ; ce chiffre ne signifie pas 26 tables persistantes supplémentaires) ;
+- **423 points de sortie externes candidats** ;
+- zéro erreur de parsing AST.
+  
+La classification de premier niveau, d'après les fichiers, décorateurs et chemins statiques, est :
+
+| Périmètre | Routes | Frontière constatée dans le code |
+|---|---:|---|
+| API SaaS client v1 | 7 | 6 GET de comptes/ordres/positions/historique/recherche et 1 POST de pré-enregistrement de recherche |
+| Authentification client | 5 | Connexion, session courante, CSRF, logout et révocation globale |
+| Cycle de vie client | 5 | Inscription, vérification email, demande de récupération et changement de mot de passe |
+| Opérateur | 2 | Lecture et transition de l'état de sécurité système |
+| Public, health et assets | 11 | Health/readiness, page de connexion, Portfolio Lab public et assets PWA |
+| API historique / recherche / dashboard | 43 | Endpoints de l'installation existante, à ne pas considérer comme API SaaS tenant |
+
+Ces groupes totalisent les 73 entrées inventoriées ; ils constituent une classification de triage, pas une validation route par route.
+
+### Contrôles vérifiés dans la source reconstruite
+
+**API SaaS client v1 — 7 routes**
+
+- Les routes sont sous `/api/customer/v1` et le routeur n'est monté qu'après opt-in `TRADER_CUSTOMER_API_ENABLED` et validation de la configuration de données client.
+- La dépendance récupère une session persistée ; les sessions d'authentification utilisent la fabrique de contrôle distincte de la fabrique de données.
+- La limite persistante est double : bucket réseau et bucket par utilisateur ; l'indisponibilité du limiteur bloque l'accès.
+- La résolution de compte impose le propriétaire, l'état actif, `broker=alpaca` et `environment=paper` avant d'installer le contexte RLS transactionnel.
+- Les réponses ordres/positions/historique utilisent des colonnes et payloads allowlistés ; les identifiants fournisseur et payloads broker opaques ne sont pas sérialisés.
+- Les seuls endpoints de mutation de cette API concernent le pré-enregistrement de recherche, protégé par CSRF lié à la session ; aucun endpoint de placement, approbation, annulation ou modification d'ordre n'est exposé par cet allowlist.
+
+**Authentification et cycle de vie client**
+
+- L'authentification client utilise des sessions persistées, cookies Secure/HttpOnly/SameSite strict et chemins de cookies distincts ; les requêtes mutantes exigent l'origine HTTPS canonique et un jeton CSRF lié à la session.
+- La connexion utilise des quotas persistants IP, compte et paire IP/compte ; les échecs de connexion ne doivent pas distinguer l'existence d'un compte.
+- Les routes lifecycle ne sont montées qu'avec `TRADER_CUSTOMER_LIFECYCLE_ENABLED`, une origine canonique HTTPS, des keyrings HMAC/AES-GCM valides, une limitation persistante et un drapeau explicite de livraison email.
+- Les demandes d'inscription et de récupération utilisent une réponse générique ; les jetons d'action sont à usage unique et l'outbox stocke un payload chiffré.
+- Deux réponses de succès de lifecycle renvoient actuellement l'UUID interne `user_id` après consommation d'un jeton valide. Le jeton est nécessaire pour atteindre ce chemin ; ce n'est pas à lui seul une prise de compte, mais cet identifiant n'est pas nécessaire au client à première vue. À décider avant ouverture publique : conserver une réponse `{ok:true}` sans UUID si aucune dépendance fonctionnelle ne l'exige.
+- Aucun fournisseur email réel n'est raccordé par cette validation et ces routes restent désactivées par défaut.
+
+**Surface historique et publique**
+
+- Les routes historiques partagent une identité d'installation fondée sur `APP_PASSWORD` ; elle n'est pas une identité utilisateur/tenant et ne doit pas servir de barrière SaaS.
+- Ne pas exposer les 43 routes historiques sur le même hôte public que l'API SaaS sans séparation réseau ou mode de déploiement qui ne les monte pas.
+- Les deux probes publiques `/health` et `/ready` renvoient seulement un âge de heartbeat/état binaire ; elles ne renvoient pas de détails de base de données.
+- Les deux routes opérateur restent un périmètre distinct ; elles ne doivent pas être accessibles depuis le réseau client.
+
+### Résultat de validation et limites
+
+Le run #160 teste l'isolation tenant du périmètre customer API, le rôle PostgreSQL restreint, FORCE RLS et le refus de lecture des tables de contrôle. Les tests de contrat frontend ne remplacent pas une revue des réponses et autorisations de chacune des 73 routes.
+
+Les **423 sorties externes candidates** incluent des usages hétérogènes (appels broker, opérations fichiers, traitements DB et autres appels). Elles ne sont pas 423 vulnérabilités ; chacune doit être classée par flux, entrée, trust boundary, donnée et contrôle. Les 26 classes de modèle candidates nécessitent de même une revue des relations, ownership et chemins de lecture/écriture.
+
+Le scan AST n'est ni une analyse taint complète ni un test d'intrusion. Les 73 routes, les 26 candidats de modèles et les 423 sorties restent `MANUAL_REVIEW_REQUIRED`.
+
+### Portes de sortie impératives
+
+1. Vérifier que le déploiement client n'expose pas les routes historiques partagées ni les routes opérateur ; séparer les hôtes ou réduire les routes montées.
+2. Tester sur reverse proxy réel le TLS, `X-Forwarded-Proto`, CIDR de confiance, cookies, origine, CORS et CSRF.
+3. Vérifier chaque route historique et chaque réponse publique pour l'authentification, les données retournées, les erreurs, les limites et l'accès indirect.
+4. Classer les 423 sorties par sensibilité et source d'entrée ; vérifier secrets/logs, SSRF, fichiers, commandes, broker et effets persistants.
+5. Compléter la revue des modèles d'identité, trading, audit, research et contrôle avec des tests tenant négatifs.
+6. Fermer la question de l'UUID `user_id` dans les réponses lifecycle et obtenir les approbations sécurité/confidentialité avant activation.
+
+Cette actualisation **ne lève pas** le blocage de revue manuelle et n'autorise ni ouverture SaaS, ni migration Neon, ni action de trading.
