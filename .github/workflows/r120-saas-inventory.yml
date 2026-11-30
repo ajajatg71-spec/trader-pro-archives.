@@ -511,6 +511,37 @@ jobs:
           python "$installer" --source "$TRADER_PRO_SOURCE" --payload "$payload_root"
           python -m py_compile "$TRADER_PRO_SOURCE/customer_export_archive.py" "$TRADER_PRO_SOURCE/customer_worker_heartbeat.py" "$TRADER_PRO_SOURCE/db/models.py" "$TRADER_PRO_SOURCE/customer_email_worker.py" "$TRADER_PRO_SOURCE/alembic/versions/8e120e3a2026_customer_worker_heartbeats.py" "$TRADER_PRO_SOURCE/tests/test_r120_d6_encrypted_export.py" "$TRADER_PRO_SOURCE/tests/test_r120_e3_worker_heartbeat.py"
 
+      - name: R120-F review - assert control-plane tables remain inaccessible to customer role
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - "$TRADER_PRO_SOURCE/customer_runtime.py" <<'PY'
+          from pathlib import Path
+          import sys
+          path = Path(sys.argv[1])
+          source = path.read_text()
+          old = '    "user_sessions", "broker_credentials", "strategy_configs", "fills",\n'
+          new = old + '    "customer_action_tokens", "customer_email_outbox", "customer_worker_heartbeats",\n'
+          if source.count(old) != 1:
+              raise SystemExit("F review could not find the exact denied-table policy block")
+          path.write_text(source.replace(old, new))
+          PY
+          python -m py_compile "$TRADER_PRO_SOURCE/customer_runtime.py"
+          python - "$TRADER_PRO_SOURCE/customer_runtime.py" <<'PY'
+          import ast
+          import sys
+          tree = ast.parse(open(sys.argv[1], encoding="utf-8").read())
+          values = {}
+          for node in tree.body:
+              if isinstance(node, ast.Assign):
+                  for target in node.targets:
+                      if isinstance(target, ast.Name) and target.id == "DENIED_TABLE_READS":
+                          values[target.id] = ast.literal_eval(node.value)
+          required = {"customer_action_tokens", "customer_email_outbox", "customer_worker_heartbeats"}
+          assert required <= set(values["DENIED_TABLE_READS"])
+          print("R120-F control-plane denial assertions installed.")
+          PY
+
       - name: Validate full Alembic chain on isolated PostgreSQL ${{ matrix.postgres_version }}
         shell: bash
         run: |
