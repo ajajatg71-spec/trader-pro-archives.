@@ -275,6 +275,53 @@ jobs:
           install -D "$payload_dir/test_r120_b2_e_rls.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_e_rls.py"
           install -D "$payload_dir/provision_customer_runtime_role.py" "$RUNNER_TEMP/provision_customer_runtime_role.py"
           python -m py_compile "$TRADER_PRO_SOURCE/customer_rls.py" "$TRADER_PRO_SOURCE/tenant_repositories.py" "$TRADER_PRO_SOURCE/db/owned_hypothesis_registry.py" "$TRADER_PRO_SOURCE/routers/customer_api_v1.py" "$TRADER_PRO_SOURCE/alembic/versions/5e120b2e2026_customer_data_rls.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_e_rls.py" "$RUNNER_TEMP/provision_customer_runtime_role.py"
+      - name: Use explicitly typed SQL for restricted customer role provisioning
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/provision_customer_runtime_role.py" <<'PY'
+          """Provision the restricted R120 customer data role safely."""
+          from __future__ import annotations
+          import os
+          import sys
+          from sqlalchemy import create_engine, text
+          ROLE = "trader_customer_runtime"
+          def main() -> int:
+              admin_url = os.getenv("DATABASE_URL", "").strip()
+              password = os.getenv("TRADER_CUSTOMER_DATABASE_PASSWORD", "")
+              if not admin_url or len(password) < 24:
+                  raise SystemExit("DATABASE_URL and a 24+ character password are required")
+              engine = create_engine(admin_url, pool_pre_ping=True)
+              try:
+                  with engine.begin() as conn:
+                      exists = conn.scalar(text("SELECT 1 FROM pg_roles WHERE rolname = :role"), {"role": ROLE})
+                      if not exists:
+                          raise RuntimeError("RLS migration has not created the customer role")
+                      ddl = conn.scalar(text("""
+                          SELECT 'ALTER ROLE ' || quote_ident(CAST(:role AS text)) ||
+                                 ' WITH LOGIN PASSWORD ' || quote_literal(CAST(:password AS text)) ||
+                                 ' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS'
+                      """), {"role": ROLE, "password": password})
+                      conn.exec_driver_sql(ddl)
+                      db_name = conn.scalar(text("SELECT current_database()"))
+                      grant_sql = conn.scalar(text("""
+                          SELECT 'GRANT CONNECT ON DATABASE ' || quote_ident(CAST(:db AS text)) ||
+                                 ' TO ' || quote_ident(CAST(:role AS text))
+                      """), {"db": db_name, "role": ROLE})
+                      conn.exec_driver_sql(grant_sql)
+                      conn.exec_driver_sql("ALTER ROLE trader_customer_runtime SET statement_timeout = '8s'")
+                      conn.exec_driver_sql("ALTER ROLE trader_customer_runtime SET idle_in_transaction_session_timeout = '10s'")
+                      flags = conn.execute(text("SELECT rolsuper, rolbypassrls, rolinherit, rolcanlogin FROM pg_roles WHERE rolname = :role"), {"role": ROLE}).one()
+                      if flags.rolsuper or flags.rolbypassrls or flags.rolinherit or not flags.rolcanlogin:
+                          raise RuntimeError("Customer role attributes are not least-privilege")
+                  print("R120 customer runtime role provisioned: LOGIN, NOSUPERUSER, NOBYPASSRLS, NOINHERIT.")
+                  return 0
+              finally:
+                  engine.dispose()
+          if __name__ == "__main__":
+              sys.exit(main())
+          PY
+          python -m py_compile "$RUNNER_TEMP/provision_customer_runtime_role.py"
       - name: Validate full Alembic chain on isolated PostgreSQL 16
         shell: bash
         run: |
