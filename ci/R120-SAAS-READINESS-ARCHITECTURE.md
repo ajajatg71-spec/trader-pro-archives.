@@ -3,7 +3,7 @@
 Date: 2026-11-29
 Branch: `ci/r120-saas-readiness`
 Base: R119 validated branch, commit `3288433bb7e80e851e4b41d223914e201d0795d6`
-Status: **DESIGN BASELINE RECORDED — NOT IMPLEMENTED — NOT DEPLOYED**
+Status: **ARCHITECTURE BASELINE RECORDED — R120 IDENTITY, TENANT ISOLATION AND RLS FOUNDATIONS IMPLEMENTED AND CI-VALIDATED IN ISOLATION — NOT DEPLOYED**
 
 ## 0. Executive decision
 
@@ -174,14 +174,24 @@ Every sub-gate must have its own patch, targeted tests, full CI and immutable ev
 - No Live trading.
 - No claim that the system is currently production-ready or legally cleared.
 
-## 7. Immediate next engineering action
+## 7. Current implementation evidence and next gate — 2026-11-30
 
-Start R120-A: reconstruct R119 from the exact pinned archive, overlay and patch chain in a disposable CI runner, then emit:
-- source tree manifest and SHA-256;
-- route inventory with auth dependency and resource ownership;
-- SQLAlchemy model/table inventory and foreign-key map;
-- session/auth flow map;
-- file/object/cache/job external-sink inventory;
-- identified gaps with source file and line references.
+The original R120-A inventory and B2 implementation sequence has been executed on the isolated branch `ci/r120-saas-readiness`. The current evidence is:
 
-Only after that evidence is reviewed should R120-B or R120-C modify application code.
+- R120-B1 identity/account schema, C1 shared persisted sessions and C2 customer authentication were validated on PostgreSQL 16; the C2 trust domain remains separate from legacy/operator authentication.
+- B2-A/B2-B/B2-C schema ownership, scoped repositories and owner-scoped research registry were validated on PostgreSQL 16. Historical NULL-scoped legacy data remains unassigned.
+- B2-D isolated customer API was validated in [run 46334988298](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46334988298): 86 passed. The router includes bounded account/order/position/equity read views and owner-private research list/preregistration. It is not mounted in `app.py`.
+- B2-E RLS/least-privilege was validated in [run 46336854906](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46336854906): **90 passed, 1 non-failing warning, 0 failed** on isolated PostgreSQL 16. Migration head is `5e120b2e2026`; 14 tables use FORCE RLS, a separate non-owner/non-superuser/non-BYPASSRLS/NOINHERIT customer runtime role has narrow grants, and transaction-local tenant context reset passed under pooled connection reuse.
+- Latest B2-E validated commit: `9cb9bcb2525b012b884aa004a3393ebfc9fa155c`. The source inventory records 276 source files, 67 route decorators, 13 router mounts, 23 SQLAlchemy model candidates, 315 external-sink candidates and zero parse errors.
+
+### Next release engineering gate
+
+Do not mount the customer router yet. The next increment is the real application composition and private-preview gate:
+
+1. Supply separate, explicitly named authentication/session and restricted customer-data session factories to the customer router.
+2. Wire the persistent PostgreSQL-backed IP and user API limiter; it must fail closed.
+3. Verify canonical HTTPS customer origin, trusted proxy handling and both narrowly scoped session-cookie paths through the actual reverse-proxy topology.
+4. Run all customer route, IDOR, CSRF, revocation and RLS checks end-to-end through the real FastAPI composition using the restricted role.
+5. Review observability, backup/restore, production role provisioning and rollback before any private preview.
+
+Public signup, email-verification issuance, password recovery, billing, production deployment, Neon Production access, Alpaca keys, broker calls and Live trading remain disabled. No merge to `main` is authorized by these validation results.
