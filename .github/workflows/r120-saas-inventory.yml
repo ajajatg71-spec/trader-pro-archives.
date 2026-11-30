@@ -366,12 +366,12 @@ jobs:
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload/r120-b2-g-deploy.patch"
           python "$payload/r120-b2-f-update-b2d-test.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_d_customer_api.py"
           python -m py_compile "$TRADER_PRO_SOURCE/customer_deployment.py" "$TRADER_PRO_SOURCE/scripts/customer_deployment_preflight.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_g_deployment_preflight.py" "$TRADER_PRO_SOURCE/app.py" "$TRADER_PRO_SOURCE/routers/customer_api_v1.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_d_customer_api.py"
+          python -m pip install -r "$TRADER_PRO_SOURCE/requirements-dev.txt"
           python "$TRADER_PRO_SOURCE/scripts/customer_deployment_preflight.py"
       - name: Validate full Alembic chain on isolated PostgreSQL 16
         shell: bash
         run: |
           set -euo pipefail
-          python -m pip install -r "$TRADER_PRO_SOURCE/requirements-dev.txt"
           cd "$TRADER_PRO_SOURCE"
           # Seed representative pre-B2 legacy rows at the last pre-ownership
           # revision. The additive B2 migration must preserve them as NULL
