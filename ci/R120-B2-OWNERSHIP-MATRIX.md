@@ -149,3 +149,14 @@ Source evidence used for this review: the successful C2 PostgreSQL 16 run and it
 - Inventory at B2-E: 276 source files, 67 route decorators, 13 router mounts, 23 SQLAlchemy model candidates, 315 external-sink candidates, 0 parse errors; artifact ID `15340251793`.
 - **No customer route has been mounted or enabled.** Production wiring of the separate authentication/data factories, persistent API limiter, trusted-origin/reverse-proxy path and final end-to-end IDOR review are still required.
 - `main` remains unchanged; no Neon Production, deployment, Alpaca key, broker call, paper execution or Live mode was involved.
+
+
+## B2-F runtime composition — 2026-11-30
+
+- B2-F: [run 46338952016](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46338952016), **91 passed, 1 non-failing warning, 0 failed**.
+- Validated commit: `6f1c3bcc35b39af994ead46c80fce899b843c5d8`.
+- FastAPI uses separate privileged authentication/session and restricted customer-data session factories. The customer router is included only through the explicit `TRADER_CUSTOMER_API_ENABLED` gate (default false) and requires a distinct `TRADER_CUSTOMER_DATABASE_URL` plus canonical HTTPS origin.
+- Persistent customer IP+user throttling is injected from the control-plane repository; restricted runtime preflight checks actual DB role, membership/attributes, FORCE RLS, policy set and table/column grants.
+- Synthetic PostgreSQL HTTP tests confirm owner isolation for accounts, orders, positions, equity and research, generic 404, CSRF, legacy-row hiding, and transaction-local context reset on pooled reuse.
+- Inventory: 278 source files, 67 routes, 14 mount statements (one conditional), 23 model candidates, 315 external sinks and 0 parse errors; artifact ID `15341073647`.
+- **No customer route has been enabled in a hosted environment.** Real restricted-role secret lifecycle, reverse-proxy and cookie/origin behavior, deployment smoke tests, monitoring/rollback and independent final IDOR review are still required. `main` remains unchanged; no Neon Production, deployment, Alpaca keys, broker calls or Live mode.
