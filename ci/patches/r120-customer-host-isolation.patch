@@ -15,7 +15,28 @@
      if not origin:
 --- a/app.py
 +++ b/app.py
-@@ -875,6 +875,8 @@
+@@ -96,6 +96,18 @@
+     openapi_url=None,
+     lifespan=lifespan,
+ )
+ 
++from customer_host_boundary import customer_host_path_allowed
++
++
++@app.middleware("http")
++async def enforce_customer_host_path_allowlist(request, call_next):
++    # Read the feature flags at request time; they are validated during startup.
++    customer_host_enabled = (
++        os.getenv("TRADER_CUSTOMER_API_ENABLED", "").strip().lower() in {"1", "true", "yes"}
++        or os.getenv("TRADER_CUSTOMER_LIFECYCLE_ENABLED", "false").strip().lower() in {"1", "true", "yes"}
++    )
++    if customer_host_enabled and not customer_host_path_allowed(request.url.path):
++        return JSONResponse({"detail": "Not found"}, status_code=404, headers={"Cache-Control": "no-store"})
++    return await call_next(request)
++
+ 
+ class CandleResearchRequest(BaseModel):
+@@ -875,6 +887,8 @@
  # R120-D3: public customer lifecycle routes are separately gated and fail closed.
  # No key material or email provider is configured by this repository by default.
  CUSTOMER_LIFECYCLE_ENABLED = os.getenv("TRADER_CUSTOMER_LIFECYCLE_ENABLED", "false").strip().lower() in {"1", "true", "yes"}
@@ -24,45 +45,6 @@
  if CUSTOMER_LIFECYCLE_ENABLED:
      if DB_SESSION_FACTORY is None or DB_ORDER_REPOSITORY is None:
          raise RuntimeError("Customer lifecycle requires the PostgreSQL control-plane session and persistent throttle")
-@@ -907,6 +909,18 @@
- from customer_deployment import get_customer_api_deployment_settings
- CUSTOMER_API_SETTINGS = get_customer_api_deployment_settings(os.environ)
- CUSTOMER_API_ENABLED = CUSTOMER_API_SETTINGS is not None
-+CUSTOMER_HOST_ISOLATION_ENABLED = CUSTOMER_API_ENABLED or CUSTOMER_LIFECYCLE_ENABLED
-+if CUSTOMER_HOST_ISOLATION_ENABLED:
-+    from customer_host_boundary import customer_host_path_allowed
-+
-+    @app.middleware("http")
-+    async def enforce_customer_host_path_allowlist(request, call_next):
-+        # Fail closed: the customer host must not expose legacy shared-password
-+        # APIs, the dashboard, public demos or operator controls.
-+        if not customer_host_path_allowed(request.url.path):
-+            return JSONResponse({"detail": "Not found"}, status_code=404)
-+        return await call_next(request)
-+
- CUSTOMER_RUNTIME_ENGINE = None
- if CUSTOMER_API_ENABLED:
---- a/tests/test_r120_b2_g_deployment_preflight.py
-+++ b/tests/test_r120_b2_g_deployment_preflight.py
-@@ -10,6 +10,7 @@
-     return {
-         "TRADER_CUSTOMER_API_ENABLED": "true",
-         "TRADER_CUSTOMER_ORIGIN": "https://trader.example.test",
-+        "TRADER_CUSTOMER_HOST_MODE": "isolated",
-         "TRUSTED_PROXY_IPS": "10.44.0.8/32,2001:db8:abcd::8/128",
-         "DATABASE_URL": "postgresql+psycopg://control:control-secret-strong-32-chars-at-least@db.example.test:5432/traderpro",
-         "TRADER_CUSTOMER_DATABASE_URL": "postgresql+psycopg://trader_customer_runtime:customer-secret-strong-32-chars-at-least@db.example.test:5432/traderpro",
-@@ -89,3 +90,10 @@
-     env["TRUSTED_PROXY_IPS"] = "10.44.0.8/32,10.44.0.8/32"
-     with pytest.raises(ValueError, match="doublons"):
-         get_customer_api_deployment_settings(env)
-+
-+
-+def test_customer_api_requires_explicit_isolated_host_mode():
-+    env = valid_env()
-+    env.pop("TRADER_CUSTOMER_HOST_MODE")
-+    with pytest.raises(ValueError, match="HOST_MODE=isolated"):
-+        get_customer_api_deployment_settings(env)
 --- /dev/null
 +++ b/customer_host_boundary.py
 @@ -0,0 +1,27 @@
@@ -95,8 +77,31 @@
 +    return any(path.startswith(prefix) for prefix in _ALLOWED_PREFIXES)
 --- /dev/null
 +++ b/tests/test_r120_customer_host_boundary.py
-@@ -0,0 +1,21 @@
+@@ -0,0 +1,42 @@
++from customer_deployment import get_customer_api_deployment_settings
 +from customer_host_boundary import customer_host_path_allowed
++
++
++def _valid_env():
++    return {
++        "TRADER_CUSTOMER_API_ENABLED": "true",
++        "TRADER_CUSTOMER_HOST_MODE": "isolated",
++        "TRADER_CUSTOMER_ORIGIN": "https://trader.example.test",
++        "TRUSTED_PROXY_IPS": "10.44.0.8/32",
++        "DATABASE_URL": "postgresql+psycopg://control:control-secret-strong-32-chars-at-least@db.example.test:5432/traderpro",
++        "TRADER_CUSTOMER_DATABASE_URL": "postgresql+psycopg://trader_customer_runtime:customer-secret-strong-32-chars-at-least@db.example.test:5432/traderpro",
++    }
++
++
++def test_customer_api_requires_explicit_isolated_host_mode():
++    env = _valid_env()
++    env.pop("TRADER_CUSTOMER_HOST_MODE")
++    try:
++        get_customer_api_deployment_settings(env)
++    except ValueError as exc:
++        assert "HOST_MODE=isolated" in str(exc)
++    else:
++        raise AssertionError("customer API must reject a shared legacy host")
 +
 +
 +def test_customer_host_allows_only_customer_and_health_surfaces():
