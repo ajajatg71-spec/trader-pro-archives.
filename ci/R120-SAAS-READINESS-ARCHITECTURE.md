@@ -223,7 +223,7 @@ Le service interne `customer_lifecycle_admin.py` permet, après autorisation inj
 
 ### R120-D6 — export et suppression contrôlée
 
-La conception du périmètre d'export, des exclusions de secrets, des contrôles d'accès, du gel de conservation et de la suppression physique est détaillée dans [R120-D6](R120-D6-EXPORT-AND-DELETION-DESIGN.md). Un service interne allowlisté est ajouté, testé localement sur deux scénarios et intégré au prochain workflow CI. Aucune route d'export et aucune purge physique ne sont exposées ; les durées et exceptions attendent une validation juridique.
+La conception du périmètre d'export, des exclusions de secrets, des contrôles d'accès, du gel de conservation et de la suppression physique est détaillée dans [R120-D6](R120-D6-EXPORT-AND-DELETION-DESIGN.md). Le service interne allowlisté `customer_data_export.py` est validé dans [R120 #128](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46493131725) : 2 tests de propriété/exclusion des secrets réussis, intégré à une suite globale de 133 tests. Aucune route d'export et aucune purge physique ne sont exposées ; les durées et exceptions attendent une validation juridique.
 
 ### R120-E1 — readiness et logs sûrs
 
@@ -245,4 +245,4 @@ Le contrôle `/health` reste la liveness ; `/ready` vérifie uniquement la dispo
 - Aucune mise en production, ouverture DNS, facturation ou fusion vers `main`.
 - Le mode Live reste désactivé.
 
-Le prochain chantier n'est donc pas de refaire B1 à B2-G ni D1/D2/D3/D4/D5 : il est de concevoir D6 (export et suppression contrôlée), puis R120-E (observabilité, runbooks et workers supervisés) et R120-F (revue de sortie indépendante).
+Le prochain chantier n'est donc pas de refaire B1 à B2-G ni D1/D2/D3/D4/D5/E1 : il est de finaliser D6 (réauthentification, endpoint, export chiffré et rétention), puis R120-E2/E3 (observabilité et runbooks) et R120-F (revue de sortie indépendante).
