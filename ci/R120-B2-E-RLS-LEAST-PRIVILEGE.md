@@ -63,14 +63,26 @@ Application-level account resolution and SQL account predicates remain required.
 
 ## Scope limits — not a production release
 
-- `routers/customer_api_v1.py` remains deliberately unmounted from `app.py`.
+- `routers/customer_api_v1.py` is conditionally included by the B2-F composition in `app.py`; the feature flag remains disabled by default.
 - No production database URL, migration or role was changed. The run used an ephemeral GitHub Actions PostgreSQL 16 service only.
 - The RLS role password generated in CI is ephemeral and masked; it is not a production secret.
-- Production persistent API-rate-limit dependency wiring, the distinct authentication/data session-factory composition, reverse-proxy cookie/origin checks and final end-to-end IDOR review are still release tasks.
+- The separate authentication/data session-factory composition and persistent IP+user limiter wiring have been added and exercised in B2-F CI. Deployment-specific reverse-proxy cookie/origin checks, real secret delivery/rotation, hosted runtime smoke tests, monitoring/rollback and independent final IDOR review remain release tasks.
 - No public signup, email-verification issuance, password recovery, order placement, broker credential access, broker call, Alpaca key, paper execution, Live mode, deployment, Neon Production or `main` change was performed.
 
 ## Follow-on gate
 
 B2-E's isolated PostgreSQL RLS and least-privilege validation is complete. Before any private UI preview or route mount, complete the production composition review: inject the authenticated session factory and the restricted customer data factory separately; wire a persistent fail-closed limiter; verify the configured customer origin and reverse-proxy path behavior; then run the full customer API IDOR/CSRF tests using the restricted role through the real FastAPI app composition.
 
-The customer API stays disabled until that follow-on gate passes.
+The customer API stays disabled by default until the deployment-specific follow-on gate passes.
+
+
+## B2-F runtime composition result — 2026-11-30
+
+- GitHub Actions: [run 46338952016](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46338952016).
+- Validated commit: `6f1c3bcc35b39af994ead46c80fce899b843c5d8`.
+- Result: **91 passed, 1 non-failing warning, 0 failed** on isolated PostgreSQL 16.
+- The FastAPI composition is opt-in via `TRADER_CUSTOMER_API_ENABLED` (default off) and requires a distinct `TRADER_CUSTOMER_DATABASE_URL`; it refuses legacy-pool fallback and requires canonical HTTPS origin.
+- The router receives the restricted customer data factory separately from the privileged authentication/session factory and persistent API limiter. Startup preflight verifies the runtime DB identity, forbidden role capabilities/memberships, FORCE RLS, expected policies and the restricted grant allowlist.
+- HTTP tests exercised two synthetic owners, account/order/position/equity/research isolation, 404 IDOR behavior, CSRF, legacy NULL rows and pooled context reset.
+- Inventory: 278 source files, 67 routes, 14 mount statements (customer API conditional), 23 model candidates, 315 external-sink candidates, 0 parse errors; artifact ID `15341073647`.
+- This is not a production enablement: real secret provisioning, proxy/origin topology, monitoring, rollback and independent hosted IDOR review remain required. No deployment, Neon, broker or Live action occurred.
