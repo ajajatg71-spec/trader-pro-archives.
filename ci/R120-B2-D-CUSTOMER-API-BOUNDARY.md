@@ -1,6 +1,6 @@
 # R120-B2-D — Customer API boundary and release gate
 
-Status: design specification only. No customer-facing route is mounted by this document.
+Status: design and isolation contract; B2-D API and B2-E RLS foundations are validated in isolation. No customer-facing route is mounted.
 
 ## Validation baseline
 
@@ -44,8 +44,19 @@ Do not expose account balances, positions, fills, orders, strategy state, broker
 
 ## Release gate
 
-B2-D is not complete until the route allowlist, dependency wiring, OpenAPI exposure, reverse-proxy path handling and all negative IDOR tests are validated in isolated PostgreSQL CI. B2-E must then evaluate FORCE ROW LEVEL SECURITY and least-privilege runtime roles as defence in depth, including pooled-connection context reset/leak tests.
+B2-D is not complete until the route allowlist, dependency wiring, OpenAPI exposure, reverse-proxy path handling and all negative IDOR tests are validated in isolated PostgreSQL CI. B2-E has now validated FORCE ROW LEVEL SECURITY, a least-privilege customer runtime role, and pooled-connection transaction-context reset on PostgreSQL 16. The remaining release gate is production wiring and end-to-end testing through the real application composition.
 
 ## Explicit non-goals
 
 No public signup, email verification issuance, password recovery, public trading, broker calls, Alpaca API keys, paper execution, live mode, deployment, Neon production changes or `main` changes.
+
+
+## B2-D/B2-E validation addendum — 2026-11-30
+
+- B2-D customer API implementation: [PostgreSQL 16 run 46334988298](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46334988298), 86 passed.
+- B2-E RLS/least-privilege validation: [PostgreSQL 16 run 46336854906](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46336854906), **90 passed, 1 warning, 0 failed**.
+- Validated B2-E commit: `9cb9bcb2525b012b884aa004a3393ebfc9fa155c`; Alembic head `5e120b2e2026`.
+- The isolated router includes the bounded account/research read views and CSRF-protected private preregistration. The router is not mounted in the production FastAPI application.
+- The restricted database role is not a table owner, superuser, RLS bypass role or member of the legacy operator group. Sensitive identity, broker, session, order and operational columns/tables remain outside its grants.
+- The customer data RLS context is transaction-local. Two-user and pooled-connection tests pass.
+- Production persistent API limiter wiring, separate auth/data session-factory composition, origin/proxy path verification and real app-composition IDOR testing remain release gates. No customer route may be mounted before they pass.
