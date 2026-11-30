@@ -32,18 +32,21 @@ def main() -> int:
             client_ip=lambda request: request.client.host if request.client else "127.0.0.1",
         )
         routes = {
-            (route.path, tuple(sorted(route.methods or ())))
+            route.path: frozenset(route.methods or ())
             for route in router.routes
         }
-        if not any(path == "/api/customer/v1/accounts" and "GET" in methods for path, methods in routes):
-            raise RuntimeError("Customer accounts read route is not mounted in the opt-in router")
-        if not any(path == "/api/customer/v1/research/families" and "POST" in methods for path, methods in routes):
-            raise RuntimeError("Private research preregistration route is not mounted")
-        if any(
-            path.startswith("/api/customer/v1/accounts") and methods & {"POST", "PUT", "PATCH", "DELETE"}
-            for path, methods in routes
-        ):
-            raise RuntimeError("Customer account routes must remain read-only")
+        expected_routes = {
+            "/api/customer/v1/accounts": frozenset({"GET"}),
+            "/api/customer/v1/accounts/{account_id}": frozenset({"GET"}),
+            "/api/customer/v1/accounts/{account_id}/orders": frozenset({"GET"}),
+            "/api/customer/v1/accounts/{account_id}/positions": frozenset({"GET"}),
+            "/api/customer/v1/accounts/{account_id}/equity-history": frozenset({"GET"}),
+            "/api/customer/v1/research/families": frozenset({"GET", "POST"}),
+        }
+        if routes != expected_routes:
+            raise RuntimeError(
+                "Customer API routes differ from the read-only Paper + private research allowlist"
+            )
         app = FastAPI()
         app.include_router(router)
         with TestClient(app, base_url=settings.customer_origin) as client:
