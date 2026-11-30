@@ -17,6 +17,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: r120-saas-readiness-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   inventory:
     name: Reconstruct source, validate R120-B1/C1 schemas and inventory
@@ -42,7 +46,7 @@ jobs:
       - name: Checkout isolated R120 branch
         uses: actions/checkout@v4
         with:
-          ref: ci/r120-saas-readiness
+          ref: ${{ github.sha }}
 
       - name: Reconstruct the verified R114–R118 source and frontend
         shell: bash
