@@ -9,7 +9,7 @@ Projet de refonte institutionnelle du moteur Trader Pro V1 vers une architecture
 - **Revue de routes :** [R120-C — classification et limites de sécurité](ci/R120-C-ROUTE-SECURITY-REVIEW.md).
 - **Prévol de déploiement client :** [R120-B2-G — rapport de validation](ci/R120-B2-G-DEPLOYMENT-PREFLIGHT.md).
 - **Cycle de vie client :** [R120-D — conception](ci/R120-D-ACCOUNT-LIFECYCLE-DESIGN.md), [D1/D2 — jetons et outbox chiffrée](ci/R120-D1-D2-IMPLEMENTATION.md), [D3/D4/D5 — routes, worker et transitions](ci/R120-D3-D4-D5-LIFECYCLE.md) et [D6 — export et suppression contrôlée](ci/R120-D6-EXPORT-AND-DELETION-DESIGN.md).
-- **Observabilité :** [R120-E1 — readiness et logs sûrs](ci/R120-E1-READINESS-AND-WORKER-LOGGING.md) et [R120-E2 — santé de l'outbox et runbooks](ci/R120-E2-OUTBOX-HEALTH-AND-RUNBOOKS.md).
+- **Dernière mise à jour D6/E3 :** [export chiffré interne et heartbeat worker, validation #153](ci/R120-D6-E3-INCREMENT-2026-11-30.md).\n- **Observabilité :** [R120-E1 — readiness et logs sûrs](ci/R120-E1-READINESS-AND-WORKER-LOGGING.md) et [R120-E2 — santé de l'outbox et runbooks](ci/R120-E2-OUTBOX-HEALTH-AND-RUNBOOKS.md).
 
 ## Preuves CI récentes
 
