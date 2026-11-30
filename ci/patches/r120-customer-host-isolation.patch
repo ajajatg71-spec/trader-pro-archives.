@@ -36,6 +36,15 @@
 +
  
  class CandleResearchRequest(BaseModel):
+@@ -756,2 +756,8 @@
+ def _start():
++    # A dedicated customer-only process must not restore legacy strategy state
++    # or start the trading scheduler; its routes are separately allowlisted.
++    if os.getenv("TRADER_CUSTOMER_HOST_MODE", "").strip().lower() == "isolated":
++        if DB_ENGINE is None or not check_database(DB_ENGINE)["reachable"]:
++            raise RuntimeError("Customer host requires a reachable PostgreSQL control plane")
++        return
+     if DB_ENGINE is not None:
 @@ -875,6 +875,8 @@
  # R120-D3: public customer lifecycle routes are separately gated and fail closed.
  # No key material or email provider is configured by this repository by default.
