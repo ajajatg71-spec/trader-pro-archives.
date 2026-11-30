@@ -9,7 +9,7 @@ PR : [#1 — R120 SaaS tenant isolation](https://github.com/ajajatg71-spec/trade
 
 Le projet a dépassé le stade de prototype local. Les fondations backend, PostgreSQL/Alembic, la PWA React/TypeScript, l'image Docker, les sauvegardes/restaurations en CI, les contrôles d'authentification et une première frontière SaaS multi-tenant sont documentés et testés dans des environnements isolés.
 
-**Les lots techniques R120 B1/C1/C2/B2-A à B2-G et D1 à D5 sont validés dans les environnements CI définis. E1 est en cours de validation CI.** Cela ne représente pas le degré de préparation à une ouverture SaaS publique.
+**Les lots techniques R120 B1/C1/C2/B2-A à B2-G et D1 à D5 sont validés dans les environnements CI définis. E1 est validé par le run #127.** Cela ne représente pas le degré de préparation à une ouverture SaaS publique.
 
 Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier : les critères d'une mise en production SaaS, les opérations Paper réelles, les parcours de récupération/inscription, le monitoring hébergé, les revues sécurité/confidentialité et le déploiement effectif ne sont pas validés. Les déclarer terminés serait inexact.
 
@@ -47,7 +47,7 @@ Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier
 | B2-F composition runtime | Fabriques auth/données séparées, limiteur persistant, smoke PostgreSQL |
 | B2-G prévol de déploiement | Origine HTTPS, DSN, rôle client et CIDR de proxy contrôlés |
 | D1 jetons d'action | HMAC, consommation atomique, rotation de versions et invalidation |
-| D2 outbox email | AES-256-GCM, idempotence, baux et fencing ; rôle client sans privilèges |\n| D3 parcours client | 5 routes séparées, anti-énumération, HTTPS/Origin, Argon2id, limites persistantes |\n| D4 worker email | Déchiffrement mémoire, clé d'idempotence fournisseur, retries et erreurs expurgées |\n| D5 transitions de compte | Suspension / deletion_pending, révocation, annulation outbox et audit transactionnel |
+| D2 outbox email | AES-256-GCM, idempotence, baux et fencing ; rôle client sans privilèges |\n| D3 parcours client | 5 routes séparées, anti-énumération, HTTPS/Origin, Argon2id, limites persistantes |\n| D4 worker email | Déchiffrement mémoire, clé d'idempotence fournisseur, retries et erreurs expurgées |\n| D5 transitions de compte | Suspension / deletion_pending, révocation, annulation outbox et audit transactionnel |\n| E1 readiness et logs sûrs | `/ready` fail-closed sur PostgreSQL ; compteurs worker sans PII |
 
 **Preuve finale :** [GitHub Actions R120 run #126](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46490983770) — succès sur PostgreSQL 16, commit `98b51782bfdeb88e62e371b2fb296e17a8c9a013`.
 

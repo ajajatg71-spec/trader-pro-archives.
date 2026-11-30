@@ -1,7 +1,7 @@
 # R120-E1 — readiness HTTP et télémétrie sûre du worker email
 
 Date : 30 novembre 2026  
-Statut : **implémentation locale et intégration au workflow ; validation CI en attente du run déclenché par ce commit**.
+Statut : **validé dans le workflow R120 #127 — 131 tests réussis, 1 avertissement non bloquant, 0 échec**.
 
 ## Changements
 
@@ -12,7 +12,7 @@ Statut : **implémentation locale et intégration au workflow ; validation CI en
 
 ## Tests locaux
 
-Le module `tests/test_r120_d3_d5_lifecycle.py` passe désormais **8 tests** : les 6 tests D3/D4/D5, plus readiness fail-closed et absence de PII dans les compteurs du worker.
+Le module `tests/test_r120_d3_d5_lifecycle.py` passe **8 tests** : les 6 tests D3/D4/D5, plus readiness fail-closed et absence de PII dans les compteurs du worker. La CI [R120 #127](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46492431428) est verte ; l'inventaire indique 294 fichiers, 73 routes, 17 montages et 0 erreur AST.
 
 ## Limites
 

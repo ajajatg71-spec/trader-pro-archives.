@@ -456,6 +456,23 @@ jobs:
           install -D "$source_dir/tests/test_r120_d3_d5_lifecycle.py" "$TRADER_PRO_SOURCE/tests/test_r120_d3_d5_lifecycle.py"
           python -m py_compile "$TRADER_PRO_SOURCE/app.py" "$TRADER_PRO_SOURCE/routers/health.py" "$TRADER_PRO_SOURCE/customer_email_worker.py" "$TRADER_PRO_SOURCE/tests/test_r120_d3_d5_lifecycle.py"
 
+      - name: Apply R120-D6 owner-scoped export builder (no public endpoint)
+        shell: bash
+        run: |
+          set -euo pipefail
+          payload="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload"
+          bundle="$RUNNER_TEMP/r120-d6-source.tar.gz"
+          source_dir="$RUNNER_TEMP/r120-d6-source"
+          cat "$payload/r120-d6-source"/part-*.b64 > "$RUNNER_TEMP/r120-d6-source.tar.gz.b64"
+          base64 --decode "$RUNNER_TEMP/r120-d6-source.tar.gz.b64" > "$bundle"
+          printf "d9a88412302397ef027b6863a1beb95e1d66de10d4c3326c23a4885da72289e1  %s\\n" "$bundle" | sha256sum --check -
+          tar -tzf "$bundle" >/dev/null
+          mkdir -p "$source_dir" "$TRADER_PRO_SOURCE/tests"
+          tar -xzf "$bundle" -C "$source_dir"
+          install -D "$source_dir/customer_data_export.py" "$TRADER_PRO_SOURCE/customer_data_export.py"
+          install -D "$source_dir/tests/test_r120_d6_export.py" "$TRADER_PRO_SOURCE/tests/test_r120_d6_export.py"
+          python -m py_compile "$TRADER_PRO_SOURCE/customer_data_export.py" "$TRADER_PRO_SOURCE/tests/test_r120_d6_export.py"
+
       - name: Validate full Alembic chain on isolated PostgreSQL 16
         shell: bash
         run: |
@@ -587,7 +604,7 @@ jobs:
           python scripts/r120_customer_runtime_smoke.py
           python scripts/r120_legacy_operator_rls_probe.py
           python scripts/r120_customer_tenant_isolation.py
-          python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py tests/test_r120_b2_account_ownership_schema.py tests/test_r120_b2_scoped_repositories.py tests/test_r120_b2_c_research_isolation.py tests/test_r120_b2_d_customer_api.py tests/test_hypothesis_registry.py tests/test_hypothesis_registry_persistence.py tests/test_research_registry_router.py tests/test_r120_b2_e_rls.py tests/test_r120_b2_f_customer_runtime.py tests/test_r120_b2_g_deployment_preflight.py tests/test_r120_d_account_lifecycle.py tests/test_r120_d3_d5_lifecycle.py
+          python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py tests/test_r120_b2_account_ownership_schema.py tests/test_r120_b2_scoped_repositories.py tests/test_r120_b2_c_research_isolation.py tests/test_r120_b2_d_customer_api.py tests/test_hypothesis_registry.py tests/test_hypothesis_registry_persistence.py tests/test_research_registry_router.py tests/test_r120_b2_e_rls.py tests/test_r120_b2_f_customer_runtime.py tests/test_r120_b2_g_deployment_preflight.py tests/test_r120_d_account_lifecycle.py tests/test_r120_d3_d5_lifecycle.py tests/test_r120_d6_export.py
 
       - name: Generate static R120-A source inventory
         shell: bash
@@ -602,7 +619,7 @@ jobs:
           assert d["parse_error_count"] == 0, d["parse_errors"]
           assert d["production_route_count"] >= 73
           assert d["router_mount_count"] >= 17
-          assert d["source_file_count"] >= 293
+          assert d["source_file_count"] >= 295
           assert d["sqlalchemy_model_candidate_count"] >= 25
           assert any(m["table_name"] == "users" for m in d["models"])
           assert any(m["table_name"] == "trading_accounts" for m in d["models"])
@@ -628,7 +645,8 @@ jobs:
           assert any(f["path"] == "customer_lifecycle.py" for f in d["files"])
           assert any(f["path"] == "customer_email_worker.py" for f in d["files"])
           assert any(f["path"] == "customer_lifecycle_admin.py" for f in d["files"])
-          print("R120-A/B1/C1/C2/B2-A/B2-B/B2-C/B2-D/B2-E/B2-F/B2-G/D1/D2/D3/D4/D5/E1 inventory integrity checks passed.")
+          assert any(f["path"] == "customer_data_export.py" for f in d["files"])
+          print("R120-A/B1/C1/C2/B2-A/B2-B/B2-C/B2-D/B2-E/B2-F/B2-G/D1/D2/D3/D4/D5/D6/E1 inventory integrity checks passed.")
           PY
 
       - name: Package reconstructed source for isolated security review

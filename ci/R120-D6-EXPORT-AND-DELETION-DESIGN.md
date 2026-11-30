@@ -1,7 +1,7 @@
 # R120-D6 — conception de l'export et de la suppression contrôlée des données client
 
 Date : 30 novembre 2026  
-Statut : **conception et périmètre de données définis ; aucune route d'export ni suppression physique implémentée**.
+Statut : **service interne d'export allowlisté implémenté et testé localement ; aucune route publique ni suppression physique**.
 
 ## 1. Objectifs et limites
 
@@ -62,6 +62,10 @@ Aucune durée fixe n'est codée avant validation juridique. Une demande de suppr
 - Test obligatoire de non-divulgation inter-tenant, de conservation des données sous gel légal, d'export exhaustif et d'impossibilité d'exporter des secrets.
 - La suppression physique doit rester désactivée par défaut jusqu'à l'approbation des politiques, au runbook et au test de restauration.
 
-## 7. Décision actuelle
+## 7. Implémentation interne initiale
 
-D5 fournit uniquement la transition `deletion_pending`, la révocation et l'audit. D6 reste un chantier de conception/implémentation distinct. Aucun export client n'est actuellement exposé et aucune donnée n'est physiquement supprimée par ces services.
+`customer_data_export.py` fournit `build_customer_data_export(db, user_id=...)`, sans route HTTP. Le service dérive les comptes depuis `owner_user_id`, filtre tous les datasets par ces comptes, filtre les familles de recherche par propriétaire direct, applique une allowlist explicite de colonnes, exclut credentials/sessions/tokens/outbox et `strategy_proposals.pending_payload`, convertit UUID/Decimal/datetime en JSON et impose une limite par dataset.
+
+Tests locaux : **2 passed** (isolation de deux propriétaires, exclusion des secrets et payloads d'exécution, sérialisation JSON, utilisateur inconnu et limite de volume). Le test utilise SQLite ; la validation CI du lot doit encore s'exécuter. Le service reste interne : aucune route, archive, URL de téléchargement, politique de conservation ou suppression physique n'est activée.
+
+D5 fournit la transition `deletion_pending`, la révocation et l'audit. La suite D6 (réauthentification, export asynchrone chiffré, téléchargement éphémère, registre de rétention, approbation et purge légale) reste distincte.

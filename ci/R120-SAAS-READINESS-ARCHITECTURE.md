@@ -223,11 +223,11 @@ Le service interne `customer_lifecycle_admin.py` permet, après autorisation inj
 
 ### R120-D6 — export et suppression contrôlée
 
-La conception du périmètre d'export, des exclusions de secrets, des contrôles d'accès, du gel de conservation et de la suppression physique est détaillée dans [R120-D6](R120-D6-EXPORT-AND-DELETION-DESIGN.md). Aucune route d'export et aucune purge physique ne sont implémentées ; les durées et exceptions attendent une validation juridique.
+La conception du périmètre d'export, des exclusions de secrets, des contrôles d'accès, du gel de conservation et de la suppression physique est détaillée dans [R120-D6](R120-D6-EXPORT-AND-DELETION-DESIGN.md). Un service interne allowlisté est ajouté, testé localement sur deux scénarios et intégré au prochain workflow CI. Aucune route d'export et aucune purge physique ne sont exposées ; les durées et exceptions attendent une validation juridique.
 
 ### R120-E1 — readiness et logs sûrs
 
-Le contrôle `/health` reste la liveness ; `/ready` vérifie uniquement la disponibilité PostgreSQL et renvoie un statut générique fail-closed. Le worker email expose des compteurs de lot sans PII. La validation CI de ce lot est en attente. Dashboards, alertes, métriques persistantes et runbooks restent ouverts.
+Le contrôle `/health` reste la liveness ; `/ready` vérifie uniquement la disponibilité PostgreSQL et renvoie un statut générique fail-closed. Le worker email expose des compteurs de lot sans PII. La validation [R120 #127](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46492431428) est **PASS : 131 tests**, 1 avertissement non bloquant. Dashboards, alertes, métriques persistantes et runbooks restent ouverts.
 
 ### Portes encore ouvertes avant un SaaS public
 
