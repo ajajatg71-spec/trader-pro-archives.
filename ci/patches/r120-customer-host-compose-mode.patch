@@ -1,0 +1,19 @@
+--- a/compose.yaml
++++ b/compose.yaml
+@@ -39,6 +39,7 @@
+       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to the internal postgres service in .env}
+       TRADER_CUSTOMER_ORIGIN: ${TRADER_CUSTOMER_ORIGIN:-}
++      TRADER_CUSTOMER_HOST_MODE: ${TRADER_CUSTOMER_HOST_MODE:-shared}
+       TRADER_CUSTOMER_API_ENABLED: ${TRADER_CUSTOMER_API_ENABLED:-false}
+       TRADER_CUSTOMER_DATABASE_URL: ${TRADER_CUSTOMER_DATABASE_URL:-}
+--- a/.env.example
++++ b/.env.example
+@@ -28,6 +28,9 @@
+ # API client : désactivée tant que déploiement, KMS et revue de sécurité ne sont pas validés.
++#
++# Le mode shared ne permet pas l'activation SaaS. Utiliser isolated uniquement
++# pour un déploiement client distinct, avec un hôte/réseau dédié.
++TRADER_CUSTOMER_HOST_MODE=shared
+ TRADER_CUSTOMER_API_ENABLED=false
+ TRADER_CUSTOMER_ORIGIN=
+ TRADER_CUSTOMER_DATABASE_URL=
