@@ -732,6 +732,22 @@ jobs:
           outbox_columns = {c["name"] for c in inspector.get_columns("customer_email_outbox")}
           assert {"payload_ciphertext", "payload_nonce", "payload_key_version", "payload_fingerprint", "idempotency_key", "lease_token", "lease_expires_at"} <= outbox_columns
           assert not ({"recipient", "email_body", "raw_token", "payload_plaintext"} & outbox_columns)
+          with engine.connect() as conn:
+              outbox_rls = conn.execute(text("""
+                  SELECT relrowsecurity, relforcerowsecurity
+                  FROM pg_class WHERE oid = 'public.customer_email_outbox'::regclass
+              """)).one()
+              assert tuple(outbox_rls) == (True, True), outbox_rls
+              outbox_policies = set(conn.execute(text("""
+                  SELECT policyname FROM pg_policies
+                  WHERE schemaname='public' AND tablename='customer_email_outbox'
+              """)).scalars().all())
+              assert {"r120_legacy_operator_compat", "r120_customer_email_worker_select", "r120_customer_email_worker_update"} <= outbox_policies, outbox_policies
+              user_policies = set(conn.execute(text("""
+                  SELECT policyname FROM pg_policies
+                  WHERE schemaname='public' AND tablename='users'
+              """)).scalars().all())
+              assert "r120_customer_email_worker_user_read" in user_policies, user_policies
           heartbeat_columns = {c["name"] for c in inspector.get_columns("customer_worker_heartbeats")}
           assert {"worker_id", "worker_name", "status", "last_started_at", "last_heartbeat_at", "last_completed_at", "last_batch_claimed", "last_batch_sent", "last_batch_retry", "last_batch_dead_letter", "last_batch_lease_lost", "last_error_code"} <= heartbeat_columns
           assert not ({"user_id", "owner_user_id", "email", "recipient", "payload", "raw_payload", "token", "provider_response", "raw_exception"} & heartbeat_columns)
@@ -876,6 +892,17 @@ jobs:
                   assert conn.scalar(text("SELECT count(*) FROM fills WHERE broker_fill_id='r120-b2-legacy-fill'")) == 1
                   assert conn.scalar(text("SELECT count(*) FROM strategy_configs WHERE name='r120-b2-legacy-strategy'")) == 1
                   assert conn.scalar(text("SELECT count(*) FROM customer_worker_heartbeats")) == 0
+                  assert conn.scalar(text("SELECT count(*) FROM customer_email_outbox")) == 0
+                  outbox_rls = conn.execute(text("""
+                      SELECT relrowsecurity, relforcerowsecurity
+                      FROM pg_class WHERE oid = 'public.customer_email_outbox'::regclass
+                  """)).one()
+                  assert tuple(outbox_rls) == (True, True), outbox_rls
+                  outbox_policies = set(conn.execute(text("""
+                      SELECT policyname FROM pg_policies
+                      WHERE schemaname='public' AND tablename='customer_email_outbox'
+                  """)).scalars().all())
+                  assert {"r120_legacy_operator_compat", "r120_customer_email_worker_select", "r120_customer_email_worker_update"} <= outbox_policies, outbox_policies
                   assert conn.scalar(text("SELECT count(*) FROM customer_export_jobs")) == 0
                   export_rls = conn.execute(text("""
                       SELECT relrowsecurity, relforcerowsecurity
@@ -925,11 +952,11 @@ jobs:
                         ('orders','fills','strategy_configs','account_snapshots',
                          'audit_events','risk_events','strategy_proposals',
                          'position_snapshots','broker_event_inbox','reconciliation_runs',
-                         'customer_export_jobs')
+                         'customer_export_jobs','customer_email_outbox')
                         AND c.relrowsecurity AND c.relforcerowsecurity
                   """))
-                  assert forced_rls == 11, forced_rls
-              print(f"PostgreSQL {restored_major}: R120/R165 backup/restore passed; Alembic head 9f120e3a2026, legacy rows, heartbeat and export-job indexes, RLS and role grants verified.")
+                  assert forced_rls == 12, forced_rls
+              print(f"PostgreSQL {restored_major}: R120/R165 backup/restore passed; Alembic head 9f120e3a2026, legacy rows, heartbeat/outbox/export-job RLS and indexes, and role grants verified.")
           finally:
               engine.dispose()
           PY
