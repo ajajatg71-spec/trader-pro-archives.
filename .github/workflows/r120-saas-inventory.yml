@@ -743,12 +743,12 @@ jobs:
           assert heartbeat_indexes["ix_customer_worker_heartbeats_status_time"]["column_names"] == ["status", "last_heartbeat_at"]
           assert "ix_customer_worker_heartbeats_last_heartbeat_at" not in heartbeat_indexes
           export_job_columns = {c["name"] for c in inspector.get_columns("customer_export_jobs")}
-          assert {"id", "user_id", "status", "schema_version", "requested_at", "updated_at", "object_id", "encryption_key_version", "ciphertext_sha256", "ciphertext_size_bytes", "download_token_digest", "download_token_expires_at", "download_token_consumed_at", "attempt_count", "failure_code"} <= export_job_columns
+          assert {"id", "user_id", "status", "schema_version", "requested_at", "updated_at", "object_id", "encryption_key_version", "ciphertext_sha256", "ciphertext_size_bytes", "download_token_digest", "download_token_expires_at", "download_token_consumed_at", "attempt_count", "failure_code", "lease_owner", "lease_token", "lease_expires_at"} <= export_job_columns
           assert not ({"plaintext", "payload", "file_path", "storage_path", "download_url", "raw_error"} & export_job_columns)
           export_checks = {c["name"] for c in inspector.get_check_constraints("customer_export_jobs")}
-          assert {"ck_customer_export_jobs_status", "ck_customer_export_jobs_ready_artifact", "ck_customer_export_jobs_download_token_pair", "ck_customer_export_jobs_failure_code"} <= export_checks
+          assert {"ck_customer_export_jobs_status", "ck_customer_export_jobs_ready_artifact", "ck_customer_export_jobs_download_token_pair", "ck_customer_export_jobs_failure_code", "ck_customer_export_jobs_lease_state", "ck_customer_export_jobs_revoked_state"} <= export_checks
           export_indexes = {x["name"] for x in inspector.get_indexes("customer_export_jobs")}
-          assert {"ix_customer_export_jobs_user_status_requested", "ix_customer_export_jobs_queue"} <= export_indexes
+          assert {"ix_customer_export_jobs_user_status_requested", "ix_customer_export_jobs_queue", "ix_customer_export_jobs_lease", "uq_customer_export_jobs_one_active_per_owner"} <= export_indexes
           with engine.connect() as conn:
               export_rls = conn.execute(text("""
                   SELECT relrowsecurity, relforcerowsecurity
@@ -886,7 +886,7 @@ jobs:
                       SELECT indexname FROM pg_indexes
                       WHERE schemaname='public' AND tablename='customer_export_jobs'
                   """)).scalars().all()
-                  assert {"ix_customer_export_jobs_user_status_requested", "ix_customer_export_jobs_queue"} <= set(export_indexes)
+                  assert {"ix_customer_export_jobs_user_status_requested", "ix_customer_export_jobs_queue", "ix_customer_export_jobs_lease", "uq_customer_export_jobs_one_active_per_owner"} <= set(export_indexes)
                   allowed = conn.scalar(text("""
                       SELECT has_table_privilege(
                           'trader_customer_runtime',
