@@ -322,6 +322,25 @@ jobs:
               sys.exit(main())
           PY
           python -m py_compile "$RUNNER_TEMP/provision_customer_runtime_role.py"
+      - name: Apply R120-B2-F dedicated customer runtime composition and HTTP integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          payload_b64="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/r120-b2-f-source.tar.xz.b64"
+          payload_xz="$RUNNER_TEMP/r120-b2-f-source.tar.xz"
+          payload_dir="$RUNNER_TEMP/r120-b2-f-source"
+          test -s "$payload_b64"
+          test "$(wc -c < "$payload_b64")" -eq 7280
+          base64 --decode "$payload_b64" > "$payload_xz"
+          printf "79a42c44c7c8d0823d4fc8991b880f4551a5b818adfe13fbdc081dea21929ac5  %s\\n" "$payload_xz" | sha256sum --check -
+          xz --test "$payload_xz"
+          mkdir -p "$payload_dir"
+          tar -xJf "$payload_xz" -C "$payload_dir"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/r120-b2-f-app.patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/r120-b2-f-app.patch"
+          install -D "$payload_dir/customer_runtime.py" "$TRADER_PRO_SOURCE/customer_runtime.py"
+          install -D "$payload_dir/tests/test_r120_b2_f_customer_runtime.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_f_customer_runtime.py"
+          python -m py_compile "$TRADER_PRO_SOURCE/customer_runtime.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_f_customer_runtime.py" "$TRADER_PRO_SOURCE/app.py"
       - name: Validate full Alembic chain on isolated PostgreSQL 16
         shell: bash
         run: |
@@ -427,7 +446,9 @@ jobs:
           export TRADER_CUSTOMER_DATABASE_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(36))')"
           echo "::add-mask::$TRADER_CUSTOMER_DATABASE_PASSWORD"
           python "$RUNNER_TEMP/provision_customer_runtime_role.py"
-          python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py tests/test_r120_b2_account_ownership_schema.py tests/test_r120_b2_scoped_repositories.py tests/test_r120_b2_c_research_isolation.py tests/test_r120_b2_d_customer_api.py tests/test_hypothesis_registry.py tests/test_hypothesis_registry_persistence.py tests/test_research_registry_router.py tests/test_r120_b2_e_rls.py
+          export TRADER_CUSTOMER_DATABASE_URL="$(python -c 'import os; from sqlalchemy.engine import make_url; print(make_url(os.environ["DATABASE_URL"]).set(username="trader_customer_runtime", password=os.environ["TRADER_CUSTOMER_DATABASE_PASSWORD"]).render_as_string(hide_password=False))')"
+          echo "::add-mask::$TRADER_CUSTOMER_DATABASE_URL"
+          python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py tests/test_r120_b2_account_ownership_schema.py tests/test_r120_b2_scoped_repositories.py tests/test_r120_b2_c_research_isolation.py tests/test_r120_b2_d_customer_api.py tests/test_hypothesis_registry.py tests/test_hypothesis_registry_persistence.py tests/test_research_registry_router.py tests/test_r120_b2_e_rls.py tests/test_r120_b2_f_customer_runtime.py
 
       - name: Generate static R120-A source inventory
         shell: bash
@@ -454,7 +475,8 @@ jobs:
           assert any(f["path"] == "routers/customer_api_v1.py" for f in d["files"])
           assert any(f["path"] == "customer_rls.py" for f in d["files"])
           assert any(f["path"] == "alembic/versions/5e120b2e2026_customer_data_rls.py" for f in d["files"])
-          print("R120-A/B1/C1/C2/B2-A/B2-B/B2-C/B2-D/B2-E inventory integrity checks passed.")
+          assert any(f["path"] == "customer_runtime.py" for f in d["files"])
+          print("R120-A/B1/C1/C2/B2-A/B2-B/B2-C/B2-D/B2-E/B2-F inventory integrity checks passed.")
           PY
 
       - name: Package reconstructed source for isolated security review
