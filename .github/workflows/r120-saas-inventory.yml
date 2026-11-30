@@ -452,6 +452,18 @@ jobs:
           install -D "$source_dir/test_r120_d3_d5_lifecycle.py" "$TRADER_PRO_SOURCE/tests/test_r120_d3_d5_lifecycle.py"
           python -m py_compile "$TRADER_PRO_SOURCE/app.py" "$TRADER_PRO_SOURCE/customer_lifecycle.py" "$TRADER_PRO_SOURCE/customer_email_worker.py" "$TRADER_PRO_SOURCE/customer_lifecycle_admin.py" "$TRADER_PRO_SOURCE/tests/test_r120_d3_d5_lifecycle.py"
 
+      - name: Minimize customer lifecycle response data
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch_file="$GITHUB_WORKSPACE/ci/patches/r120-lifecycle-response-minimization.patch"
+          test -s "$patch_file"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          cd "$TRADER_PRO_SOURCE"
+          python -m py_compile customer_lifecycle.py tests/test_r120_d3_d5_lifecycle.py
+          python -m pytest -q tests/test_r120_d3_d5_lifecycle.py
+
       - name: Apply R120-E1 readiness endpoint and safe worker telemetry
         shell: bash
         run: |
