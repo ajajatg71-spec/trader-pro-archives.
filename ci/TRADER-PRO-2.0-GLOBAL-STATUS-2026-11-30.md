@@ -4,7 +4,7 @@ Date de référence : **30 novembre 2026**
 Branche de travail : `ci/r120-saas-readiness`  
 HEAD de référence : suivre le HEAD live de `ci/r120-saas-readiness` (actualisé à chaque lot)  
 SHA du lot de code vérifié par R120 #160 : `c0ae5d19590fe93d79d65c12065765a7867d075b`  
-PR : [#1 — R120 SaaS tenant isolation](https://github.com/ajajatg71-spec/trader-pro-archives./pull/1) — brouillon, ouvert, non fusionné ; PR #1 toujours ouverte, en brouillon et non fusionnée.
+PR : [#1 — R120 SaaS tenant isolation](https://github.com/ajajatg71-spec/trader-pro-archives./pull/1) — brouillon, ouvert et non fusionné.
 
 ## Synthèse exécutive
 
@@ -56,7 +56,7 @@ Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier
 | E1 readiness et logs sûrs | `/ready` fail-closed sur PostgreSQL ; compteurs worker sans PII |
 | E2 santé outbox | Pending dû, âge du plus ancien message dû, baux expirés, dead-letter ; alertes agrégées sans PII |
 | E3 heartbeat worker | Migration `8e120e3a2026`, index composite vérifié sur PG16/18, compteurs PII-free, détection stale et refus d'accès du rôle client ; run #160 vert |
-| E3 heartbeat worker | Table/migration `8e120e3a2026`, index composite vérifié, compteurs PII-free, détection stale et refus d'accès du rôle client ; validé PG16/18 au run #153 |
+
 
 **Preuve de validation PostgreSQL :** [GitHub Actions R120 run #140](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46523852839) — succès sur PostgreSQL 16 et 18, commit `c32f5a75ed476a6ef147516b8a6f41c3d4f9d8f5`.
 
@@ -131,12 +131,12 @@ Vérification en lecture seule du 30 novembre 2026 sur le projet `Trader pro` (P
 
 Cet addendum remplace les chiffres R120 précédents pour l'état courant ; les runs #140 et #141 restent des preuves historiques valides de leurs versions alors livrées.
 
-- HEAD actuel de `ci/r120-saas-readiness` : `ba626d94fac2ff66713e57359f7f2c5128738df5`.
+- Commit historique validé par le run #153 : `ba626d94fac2ff66713e57359f7f2c5128738df5`.
 - [GitHub Actions R120 #153](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46529554312) : jobs PostgreSQL 16 et 18 **tous deux SUCCESS**.
 - Suite ciblée R120 : **154 passed, 0 failed, 1 avertissement de dépréciation non bloquant par version**.
 - Chaîne Alembic validée jusqu'à `8e120e3a2026`, dont la migration E3 `customer_worker_heartbeats`.
 - Assertions R120-F sur l'absence de privilèges du rôle client sur `customer_action_tokens`, `customer_email_outbox` et `customer_worker_heartbeats`.
-- L'artefact développeur PG16 contient 303 fichiers Python et 126 modules de tests Python. L'archive est assainie ; seul `.env.example` est présent parmi les fichiers d'environnement. Aucun vrai secret, fichier de base locale, fichier de clé privée, sauvegarde ou cache interdit n'a été trouvé dans les noms de fichiers de l'archive.
+- L'artefact développeur PG16 contient 303 fichiers Python et 126 fichiers de tests Python. L'archive est assainie ; seul `.env.example` est présent parmi les fichiers d'environnement. Aucun vrai secret, fichier de base locale, fichier de clé privée, sauvegarde ou cache interdit n'a été trouvé dans les noms de fichiers de l'archive.
 - Une vérification locale complémentaire du paquet a exécuté les tests D6/E3 : **18 passed**. Cette vérification ne remplace pas la matrice CI PG16/18.
 - Limites inchangées : pas de migration Neon, pas de déploiement hébergé, pas de fournisseur email réel, pas de connexion Alpaca configurée, aucun ordre Paper/Live envoyé et Live désactivé.
 
