@@ -2,7 +2,7 @@
 
 Date de référence : **30 novembre 2026**  
 Branche de travail : `ci/r120-saas-readiness`  
-HEAD de référence : `57bb2b4201c2254a0351ade86f4ec2a3c8585648`  
+HEAD de référence : suivre le HEAD live de `ci/r120-saas-readiness` (actualisé à chaque lot)  
 PR : [#1 — R120 SaaS tenant isolation](https://github.com/ajajatg71-spec/trader-pro-archives./pull/1) — brouillon, ouvert, non fusionné.
 
 ## Synthèse exécutive
@@ -19,7 +19,7 @@ Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier
 |---|---|---|---|
 | 1 — Audit, sauvegarde, sécurité, non-régression | **Avancé, revue initiale validée** | Comparaison V1 de six modules financiers, contrôles auth/risk, audits R115/R120, sauvegarde/restauration en CI | L'archive V1 originale n'est pas disponible pour refaire une comparaison exhaustive ; revue indépendante complète des flux/sinks restante |
 | 2 — Backend FastAPI modulaire | **Clos pour le périmètre défini** | Composition app, routers/services, dépendances injectées, six modules de calcul historiques conservés | Séparation complète des workers et exploitation distribuée relève de la phase 11 |
-| 3 — PostgreSQL, SQLAlchemy, Alembic | **Validé en CI isolée** | PostgreSQL 16 et 18, migrations, tests d'intégration, backup/restore et vérification de contenu ; R120 atteint `6f120b3a2026` sur PG16 | Aucun schéma de Neon Production n'a été modifié ; migration sur l'environnement hébergé reste une opération contrôlée à part |
+| 3 — PostgreSQL, SQLAlchemy, Alembic | **Validé en CI isolée** | PostgreSQL 16 et 18, migrations, tests d'intégration, backup/restore et vérification de contenu ; R120 atteint `7d120d1a2026` sur PG16 | Aucun schéma de Neon Production n'a été modifié ; migration sur l'environnement hébergé reste une opération contrôlée à part |
 | 4 — Market Data Engine | **Implémenté, validation fournisseur incomplète** | Provider chain, pagination Alpaca, timestamps, calendrier XNYS, couverture de séances, contrôles de fraîcheur et diagnostics | Deuxième fournisseur réel/failover opérationnel, monitoring persistant et revue complète des données ajustées |
 | 5 — Quantitative Engine | **Implémenté, validation empirique ouverte** | Parité historique, diagnostics multi-actifs, métriques de risque et calculs de recherche | Validation indépendante sur données historiques réelles, provenance, biais et robustesse multi-univers/régimes |
 | 6 — Multi-strategy Engine | **Implémenté, exploitation Paper non certifiée** | Stratégies déterministes, registre, pipeline de propositions et garde-fous de sélection | Exécution multi-compte réelle, approbation et cycle complet Paper |
@@ -46,13 +46,15 @@ Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier
 | B2-E RLS | 14 tables FORCE RLS, rôle client non privilégié et grants étroits |
 | B2-F composition runtime | Fabriques auth/données séparées, limiteur persistant, smoke PostgreSQL |
 | B2-G prévol de déploiement | Origine HTTPS, DSN, rôle client et CIDR de proxy contrôlés |
+| D1 jetons d'action | HMAC, consommation atomique, rotation de versions et invalidation |
+| D2 outbox email | AES-256-GCM, idempotence, baux et fencing ; rôle client sans privilèges |
 
-**Preuve finale :** [GitHub Actions R120 run #121](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46350103839) — succès sur le commit `57bb2b4201c2254a0351ade86f4ec2a3c8585648`.
+**Preuve finale :** [GitHub Actions R120 run #125](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46437587892) — succès sur PostgreSQL 16, commit `083eebdd549e9144e31e36fdf21addd72dc95b67`.
 
-- PostgreSQL 16 : chaîne Alembic jusqu'à `6f120b3a2026`.
-- Suite ciblée R120 : **114 passed, 1 warning non bloquant, 0 failed**.
+- PostgreSQL 16 : chaîne Alembic jusqu'à `7d120d1a2026`.
+- Suite ciblée R120 : **123 passed, 1 warning non bloquant, 0 failed**.
 - Isolation HTTP : deux utilisateurs synthétiques, données privées séparées, accès inter-tenant par identifiant de compte/ordre masqué en 404.
-- Inventaire statique : 286 fichiers, 67 routes, 16 montages, 23 candidats modèles, 317 candidats de sorties externes, 0 erreur AST.
+- Inventaire statique : 290 fichiers, 67 routes, 16 montages, 25 candidats modèles, 355 candidats de sorties externes, 0 erreur AST.
 - SHA-256 de l'artefact source/inventaire : `024480cafa416d4a4f532e5f2dc66265aa1e2e292753fc1c3ebea1b916c3a157`.
 
 Les 317 sorties externes et les 67 routes restent des **candidats à revue**. Un inventaire AST sans erreur n'est pas un audit de sécurité exhaustif.
@@ -69,18 +71,17 @@ Les résultats de ces exécutions sont isolés CI. Ils ne constituent pas une pr
 
 ## Prochaines tâches — ordre professionnel sans refaire les précédentes
 
-1. **R120-D1/D2 — jetons et outbox chiffrée :** code ajouté dans le lot actuel ; attente de la validation PostgreSQL CI, incluant la migration `7d120d1a2026` et le test concurrent de consommation.
-2. **R120-D3/D4 — parcours client et livraison email :** routeur signup/vérification/récupération et worker séparés ; activation bloquée jusqu'au provisionnement du fournisseur email et du gestionnaire de secrets.
-3. **R120-D5 — suspension, export et suppression :** transitions d'état, révocation des sessions et politique de conservation validée ; aucune suppression physique sans revue préalable.
-4. **R120-E — observabilité et exploitation :** logs expurgés, métriques, alertes, runbooks, gestion/rotation de secrets et restauration depuis un environnement hébergé.
-5. **R120-F — revue de sortie :** revue manuelle des routes, modèles et sorties externes ; proxy/TLS réel ; tests d'abus, charge, rollback et approbations sécurité/confidentialité.
-6. **Paper opérationnel — après configuration des secrets :** test en lecture seule d'abord, rapprochement compte/données, puis seulement un éventuel cycle d'ordre Paper sous autorisation explicite. Aucun Live.
+1. **R120-D3/D4/D5 — cycle de vie client :** routes et worker implémentés, 6 tests locaux réussis ; validation PostgreSQL CI en attente. Activation interdite par défaut jusqu'au fournisseur email réel, au gestionnaire de secrets et à l'hébergement sécurisé.
+2. **R120-D6 — export et suppression physique :** politique de conservation, export, délais et obligations RGPD à concevoir et faire approuver ; aucune purge physique dans D5.
+3. **R120-E — observabilité et exploitation :** logs expurgés, métriques, alertes, runbooks, gestion/rotation de secrets et restauration depuis un environnement hébergé.
+4. **R120-F — revue de sortie :** revue manuelle des routes, modèles et sorties externes ; proxy/TLS réel ; tests d'abus, charge, rollback et approbations sécurité/confidentialité.
+5. **Paper opérationnel — après configuration des secrets :** test en lecture seule d'abord, rapprochement compte/données, puis seulement un éventuel cycle d'ordre Paper sous autorisation explicite. Aucun Live.
 
 ## Protection de l'état Git et du capital
 
 - `main` reste à `22e4c7ffc43fb0dd5d3277a4822fa17f710774f6`.
 - PR #1 reste brouillon, ouverte et non fusionnée.
 - Aucun accès d'écriture à Neon Production pendant ce travail.
-- Aucun secret Alpaca, clé API ou ordre de broker utilisé par R120 #121.
+- Aucun secret Alpaca, clé API ou ordre de broker utilisé par R120 #125.
 - `TRADER_CUSTOMER_API_ENABLED=false` par défaut.
 - Aucun ordre Live ; le mode Live reste hors périmètre.

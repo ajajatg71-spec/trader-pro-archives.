@@ -209,7 +209,17 @@ Le périmètre technique R120 **B1/C1/C2/B2-A à B2-G est donc terminé et valid
 
 Le code ajoute le registre de jetons HMAC et la boîte d'envoi chiffrée décrits dans [R120-D1/D2](R120-D1-D2-IMPLEMENTATION.md), avec migration additive `7d120d1a2026`. Les tables sont réservées au plan de contrôle et explicitement inaccessibles au rôle `trader_customer_runtime`.
 
-La validation PostgreSQL CI doit confirmer le nouveau head Alembic, les privilèges, la concurrence de consommation et les tests d'outbox. Aucune route d'inscription/récupération ni livraison email n'est activée ; aucun fournisseur ni secret de production n'est configuré.
+La validation PostgreSQL CI [run #125](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46437587892) est **PASS** : head Alembic `7d120d1a2026`, 123 tests réussis, un avertissement non bloquant, rôle client privé de ces tables et concurrence de consommation vérifiée. Aucune livraison par fournisseur réel ni activation publique n'a été effectuée.
+
+### R120-D3/D4/D5 — routes, worker email et transitions de compte — 30 novembre 2026
+
+Le routeur optionnel `customer_lifecycle.py` ajoute cinq parcours : inscription, renvoi de vérification, vérification à usage unique, demande de récupération et changement de mot de passe. Il exige une origine HTTPS exacte, JSON, un limiteur persistant fail-closed, des keyrings HMAC/AES-GCM versionnés et un signal explicite de préparation du service email. Les réponses d'inscription/récupération sont génériques pour limiter l'énumération. Les liens portent le jeton dans le fragment URL, pas dans la query string.
+
+Le worker `customer_email_worker.py` est indépendant du routeur et du fournisseur. Il déchiffre en mémoire, vérifie l'état de compte, transmet une clé d'idempotence et ne persiste que des codes d'erreur expurgés. La livraison reste **at-least-once** ; le fournisseur futur doit garantir l'idempotence. Aucun adaptateur ni secret de fournisseur n'est inclus.
+
+Le service interne `customer_lifecycle_admin.py` permet, après autorisation injectée par l'appelant, les transitions vers `suspended` ou `deletion_pending`, avec révocation des sessions/jetons, annulation des emails en attente et audit transactionnel. Aucune route publique d'administration et aucune suppression physique.
+
+**Validation locale : 6 tests réussis** sur SQLite. La validation CI PostgreSQL 16 de cette extension est déclenchée par le commit qui ajoute ce lot. Les routes ne sont pas montées par défaut : `TRADER_CUSTOMER_LIFECYCLE_ENABLED=false`, absence de keyrings et aucun fournisseur email configuré.
 
 ### Portes encore ouvertes avant un SaaS public
 
@@ -227,4 +237,4 @@ La validation PostgreSQL CI doit confirmer le nouveau head Alembic, les privilè
 - Aucune mise en production, ouverture DNS, facturation ou fusion vers `main`.
 - Le mode Live reste désactivé.
 
-Le prochain chantier n'est donc pas de refaire B1 à B2-G : il est de concevoir et valider R120-D (cycle de vie de compte), puis R120-E (exploitation) et R120-F (revue de sortie).
+Le prochain chantier n'est donc pas de refaire B1 à B2-G ni D1/D2 : il est de valider D3/D4/D5 sur PostgreSQL, puis de provisionner un fournisseur email/KMS et un worker supervisé avant toute activation, avant R120-D6, R120-E et R120-F.

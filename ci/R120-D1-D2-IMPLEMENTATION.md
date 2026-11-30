@@ -2,7 +2,7 @@
 
 Date : 30 novembre 2026  
 Branche : `ci/r120-saas-readiness`  
-État : **implémentation additive ; validation PostgreSQL CI déclenchée par le commit**  
+État : **validé en CI PostgreSQL 16 — run #125, 123 passed, 1 warning non bloquant**  
 Migration : `7d120d1a2026`, enfant de `6f120b3a2026`.
 
 ## D1 — registre de jetons d'action
@@ -51,7 +51,7 @@ Le nouveau module `tests/test_r120_d_account_lifecycle.py` couvre neuf scénario
 8. reprise après expiration du bail et rejet de l'ancien worker ;
 9. concurrence de consommation d'un jeton — exécutée sur PostgreSQL CI (ignorée localement sous SQLite).
 
-Résultat local : **8 réussis, 1 ignoré**. Le test ignoré localement est volontairement réservé à PostgreSQL ; il doit s'exécuter dans le workflow isolé.
+Résultat CI #125 : la suite complète R120 a réussi avec **123 passed, 1 warning non bloquant, 0 failed**. La chaîne Alembic atteint `7d120d1a2026`, le rôle client n'a aucun privilège sur les deux tables de contrôle, et la concurrence de consommation du jeton a été exécutée dans le workflow PostgreSQL.
 
 ## Limites importantes
 
@@ -62,8 +62,6 @@ Résultat local : **8 réussis, 1 ignoré**. Le test ignoré localement est volo
 - Aucun changement sur Neon Production, aucune clé Alpaca, aucun appel broker, aucun ordre, aucun déploiement.
 - `TRADER_CUSTOMER_API_ENABLED` reste désactivé par défaut.
 
-## Étapes suivantes après validation CI
+## Étapes suivantes
 
-- D3 : injecter les services de jetons/outbox dans un routeur de cycle de vie séparé, avec réponses anti-énumération, CSRF, limites persistantes, et désactivé tant que le fournisseur et les clés runtime ne sont pas provisionnés.
-- D4 : worker email séparé, fournisseur réel, idempotence de livraison, redaction et alertes.
-- D5 : suspension, demande de suppression, export et politique de conservation validée avant toute suppression physique.
+D3/D4/D5 sont maintenant implémentés dans `customer_lifecycle.py`, `customer_email_worker.py` et `customer_lifecycle_admin.py`. Leur validation locale et leur intégration dans la reconstruction PostgreSQL sont suivies dans [R120-D3/D4/D5](R120-D3-D4-D5-LIFECYCLE.md). Aucun fournisseur réel ni keyring de production n'est configuré ; le drapeau de montage reste désactivé par défaut.

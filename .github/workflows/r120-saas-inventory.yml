@@ -414,6 +414,27 @@ jobs:
           python -m pip install -r "$TRADER_PRO_SOURCE/requirements-dev.txt"
           python -m py_compile "$TRADER_PRO_SOURCE/db/models.py" "$TRADER_PRO_SOURCE/customer_action_tokens.py" "$TRADER_PRO_SOURCE/customer_email_outbox.py" "$TRADER_PRO_SOURCE/alembic/versions/7d120d1a2026_customer_lifecycle_tokens_and_email_outbox.py" "$TRADER_PRO_SOURCE/tests/test_r120_d_account_lifecycle.py"
 
+      - name: Apply R120-D3/D4/D5 lifecycle router, email worker and account transitions
+        shell: bash
+        run: |
+          set -euo pipefail
+          payload="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload"
+          bundle="$RUNNER_TEMP/r120-d3-d5-source.tar.gz"
+          source_dir="$RUNNER_TEMP/r120-d3-d5-source"
+          cat "$payload/r120-d3-d5-source"/part-*.b64 > "$RUNNER_TEMP/r120-d3-d5-source.tar.gz.b64"
+          base64 --decode "$RUNNER_TEMP/r120-d3-d5-source.tar.gz.b64" > "$bundle"
+          printf "19b1926be097c8be12be2f3f828df8a0c741278e286f7e735fa85b3f26754285  %s\\n" "$bundle" | sha256sum --check -
+          tar -tzf "$bundle" >/dev/null
+          mkdir -p "$source_dir" "$TRADER_PRO_SOURCE/tests"
+          tar -xzf "$bundle" -C "$source_dir"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$source_dir/app-r120d3.patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$source_dir/app-r120d3.patch"
+          install -D "$source_dir/customer_lifecycle.py" "$TRADER_PRO_SOURCE/customer_lifecycle.py"
+          install -D "$source_dir/customer_email_worker.py" "$TRADER_PRO_SOURCE/customer_email_worker.py"
+          install -D "$source_dir/customer_lifecycle_admin.py" "$TRADER_PRO_SOURCE/customer_lifecycle_admin.py"
+          install -D "$source_dir/test_r120_d3_d5_lifecycle.py" "$TRADER_PRO_SOURCE/tests/test_r120_d3_d5_lifecycle.py"
+          python -m py_compile "$TRADER_PRO_SOURCE/app.py" "$TRADER_PRO_SOURCE/customer_lifecycle.py" "$TRADER_PRO_SOURCE/customer_email_worker.py" "$TRADER_PRO_SOURCE/customer_lifecycle_admin.py" "$TRADER_PRO_SOURCE/tests/test_r120_d3_d5_lifecycle.py"
+
       - name: Validate full Alembic chain on isolated PostgreSQL 16
         shell: bash
         run: |
@@ -545,7 +566,7 @@ jobs:
           python scripts/r120_customer_runtime_smoke.py
           python scripts/r120_legacy_operator_rls_probe.py
           python scripts/r120_customer_tenant_isolation.py
-          python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py tests/test_r120_b2_account_ownership_schema.py tests/test_r120_b2_scoped_repositories.py tests/test_r120_b2_c_research_isolation.py tests/test_r120_b2_d_customer_api.py tests/test_hypothesis_registry.py tests/test_hypothesis_registry_persistence.py tests/test_research_registry_router.py tests/test_r120_b2_e_rls.py tests/test_r120_b2_f_customer_runtime.py tests/test_r120_b2_g_deployment_preflight.py tests/test_r120_d_account_lifecycle.py
+          python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py tests/test_r120_b2_account_ownership_schema.py tests/test_r120_b2_scoped_repositories.py tests/test_r120_b2_c_research_isolation.py tests/test_r120_b2_d_customer_api.py tests/test_hypothesis_registry.py tests/test_hypothesis_registry_persistence.py tests/test_research_registry_router.py tests/test_r120_b2_e_rls.py tests/test_r120_b2_f_customer_runtime.py tests/test_r120_b2_g_deployment_preflight.py tests/test_r120_d_account_lifecycle.py tests/test_r120_d3_d5_lifecycle.py
 
       - name: Generate static R120-A source inventory
         shell: bash
@@ -558,7 +579,9 @@ jobs:
           d = json.load(open(p, encoding="utf-8"))
           assert d["source_file_count"] > 0
           assert d["parse_error_count"] == 0, d["parse_errors"]
-          assert d["production_route_count"] > 0
+          assert d["production_route_count"] >= 72
+          assert d["router_mount_count"] >= 17
+          assert d["source_file_count"] >= 293
           assert d["sqlalchemy_model_candidate_count"] >= 25
           assert any(m["table_name"] == "users" for m in d["models"])
           assert any(m["table_name"] == "trading_accounts" for m in d["models"])
@@ -581,7 +604,10 @@ jobs:
           assert any(f["path"] == "customer_action_tokens.py" for f in d["files"])
           assert any(f["path"] == "customer_email_outbox.py" for f in d["files"])
           assert any(f["path"] == "alembic/versions/7d120d1a2026_customer_lifecycle_tokens_and_email_outbox.py" for f in d["files"])
-          print("R120-A/B1/C1/C2/B2-A/B2-B/B2-C/B2-D/B2-E/B2-F/B2-G/D1/D2 inventory integrity checks passed.")
+          assert any(f["path"] == "customer_lifecycle.py" for f in d["files"])
+          assert any(f["path"] == "customer_email_worker.py" for f in d["files"])
+          assert any(f["path"] == "customer_lifecycle_admin.py" for f in d["files"])
+          print("R120-A/B1/C1/C2/B2-A/B2-B/B2-C/B2-D/B2-E/B2-F/B2-G/D1/D2/D3/D4/D5 inventory integrity checks passed.")
           PY
 
       - name: Package reconstructed source for isolated security review

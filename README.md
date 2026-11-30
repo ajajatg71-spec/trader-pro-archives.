@@ -8,7 +8,7 @@ Projet de refonte institutionnelle du moteur Trader Pro V1 vers une architecture
 - **Architecture SaaS et sécurité :** [R120 — architecture, décisions et portes de sortie](ci/R120-SAAS-READINESS-ARCHITECTURE.md).
 - **Revue de routes :** [R120-C — classification et limites de sécurité](ci/R120-C-ROUTE-SECURITY-REVIEW.md).
 - **Prévol de déploiement client :** [R120-B2-G — rapport de validation](ci/R120-B2-G-DEPLOYMENT-PREFLIGHT.md).
-- **Cycle de vie client :** [R120-D — conception](ci/R120-D-ACCOUNT-LIFECYCLE-DESIGN.md) et [D1/D2 — jetons et outbox chiffrée](ci/R120-D1-D2-IMPLEMENTATION.md).
+- **Cycle de vie client :** [R120-D — conception](ci/R120-D-ACCOUNT-LIFECYCLE-DESIGN.md) [D1/D2 — jetons et outbox chiffrée](ci/R120-D1-D2-IMPLEMENTATION.md) et [D3/D4/D5 — routes, worker et transitions](ci/R120-D3-D4-D5-LIFECYCLE.md).
 
 ## Preuves CI récentes
 
@@ -16,6 +16,7 @@ Projet de refonte institutionnelle du moteur Trader Pro V1 vers une architecture
 - [PostgreSQL 18 — compatibilité et sauvegarde/restauration](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46266913986).
 - [R119 — Portfolio Lab et runtime](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46308194586).
 - [R120 #121 — identité, sessions, séparation client, RLS, isolation HTTP et prévol](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46350103839).
+- [R120 #125 — jetons HMAC, outbox chiffrée, PostgreSQL 16 et 123 tests](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46437587892).
 
 Branche active : `ci/r120-saas-readiness`. Les travaux restent isolés dans la PR brouillon #1 vers `main`.
 
