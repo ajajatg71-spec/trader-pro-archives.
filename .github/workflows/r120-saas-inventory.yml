@@ -702,7 +702,7 @@ jobs:
               if not anchor:
                   raise SystemExit("Compose app environment insertion anchor not found")
               offset = anchor.start()
-               source = source[:offset] + "\n".join(missing) + "\n" + source[offset:]
+              source = source[:offset] + "\n".join(missing) + "\n" + source[offset:]
               compose_path.write_text(source, encoding="utf-8")
           print(f"Compose customer lifecycle defaults verified; added {len(missing)} missing variables.")
           PY
