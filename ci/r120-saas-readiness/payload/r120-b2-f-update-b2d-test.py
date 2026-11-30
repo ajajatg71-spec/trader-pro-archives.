@@ -27,6 +27,7 @@ first_line = min([target.lineno, *(item.lineno for item in target.decorator_list
 lines = source.splitlines()
 replacement = [
     "def test_customer_api_router_is_opt_in_and_uses_separate_runtime_factories():",
+    "    from pathlib import Path",
     "    app_source = (Path(__file__).resolve().parents[1] / 'app.py').read_text(encoding='utf-8')",
     "    assert 'TRADER_CUSTOMER_API_ENABLED' in app_source",
     "    assert 'CUSTOMER_API_ENABLED = CUSTOMER_API_ENABLED_VALUE in {"1", "true", "yes"}' in app_source",
