@@ -477,18 +477,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          payload="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload"
-          bundle="$RUNNER_TEMP/r120-e2-source.tar.gz"
-          source_dir="$RUNNER_TEMP/r120-e2-source"
-          cat "$payload/r120-e2-source"/part-*.b64 > "$RUNNER_TEMP/r120-e2-source.tar.gz.b64"
-          base64 --decode "$RUNNER_TEMP/r120-e2-source.tar.gz.b64" > "$bundle"
-          printf "9f720c31cca9df474173de85f66fc38bb73df850e93b47fa6707ba95a682e62b  %s\\n" "$bundle" | sha256sum --check -
-          tar -tzf "$bundle" >/dev/null
-          mkdir -p "$source_dir" "$TRADER_PRO_SOURCE/tests"
-          tar -xzf "$bundle" -C "$source_dir"
-          install -D "$source_dir/customer_email_worker.py" "$TRADER_PRO_SOURCE/customer_email_worker.py"
-          install -D "$source_dir/customer_email_outbox_health.py" "$TRADER_PRO_SOURCE/customer_email_outbox_health.py"
-          install -D "$source_dir/tests/test_r120_e2_outbox_health.py" "$TRADER_PRO_SOURCE/tests/test_r120_e2_outbox_health.py"
+          payload="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/r120-e2-source"
+          mkdir -p "$TRADER_PRO_SOURCE/tests"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload/worker-log.patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload/worker-log.patch"
+          install -D "$payload/customer_email_outbox_health.py" "$TRADER_PRO_SOURCE/customer_email_outbox_health.py"
+          install -D "$payload/tests/test_r120_e2_outbox_health.py" "$TRADER_PRO_SOURCE/tests/test_r120_e2_outbox_health.py"
           python -m py_compile "$TRADER_PRO_SOURCE/customer_email_worker.py" "$TRADER_PRO_SOURCE/customer_email_outbox_health.py" "$TRADER_PRO_SOURCE/tests/test_r120_e2_outbox_health.py"
 
       - name: Validate full Alembic chain on isolated PostgreSQL 16

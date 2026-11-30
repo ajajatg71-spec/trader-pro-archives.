@@ -1,0 +1,12 @@
+--- a/customer_email_worker.py
++++ b/customer_email_worker.py
+@@ -119,7 +119,11 @@
+     # Structured fields are safe counters only; no recipient, message, token,
+     # provider response, exception text or credential enters operational logs.
+-    _LOGGER.info("customer_email_batch_complete", extra={"event_name": "customer_email_batch_complete", **counts})
++    _LOGGER.info(
++        "customer_email_batch_complete claimed=%d sent=%d retry=%d dead_letter=%d lease_lost=%d",
++        counts["claimed"], counts["sent"], counts["retry"], counts["dead_letter"], counts["lease_lost"],
++        extra={"event_name": "customer_email_batch_complete", **counts},
++    )
+     return counts
