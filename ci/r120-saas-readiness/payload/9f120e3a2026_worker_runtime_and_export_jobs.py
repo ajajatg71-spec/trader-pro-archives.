@@ -38,6 +38,7 @@ def upgrade() -> None:
               SELECT 1 FROM public.customer_email_outbox AS worker_outbox
               WHERE worker_outbox.user_id = users.id
                 AND worker_outbox.status = 'in_progress'
+                AND worker_outbox.lease_owner = NULLIF(current_setting('app.worker_id', true), '')
             )
           )
         """
