@@ -2,7 +2,7 @@
 
 Date: 2026-11-30
 Branch: `ci/r120-saas-readiness`
-Status: design gate only; no customer trading-data routes mounted
+Status: isolated API and B2-E database isolation foundations validated; customer trading-data routes remain intentionally unmounted
 
 ## Goal
 
@@ -27,7 +27,7 @@ Unsafe methods must share the same Origin + JSON content type + session-bound CS
 
 Prefix: `/api/customer/v1`.
 
-Initial read-only surface (after B2-E release gate):
+Validated isolated API surface (still unmounted pending production composition and release review):
 - `GET /accounts`: only accounts where `owner_user_id = principal.user_id` and status is active; return Paper accounts only.
 - `GET /accounts/{account_id}`: resolve through `resolve_account_context`; generic 404 for nonexistent, inactive, or another user's account.
 - `GET /accounts/{account_id}/orders`: only account-scoped non-secret fields; bounded pagination; no raw broker payload or execution credentials.
@@ -49,7 +49,7 @@ The first customer release must not include order placement, approval, rejection
 7. Explicit response schemas with field allowlists. Never serialize password hashes, session tokens, CSRF digests, encrypted credential envelopes, raw provider payloads, operator diagnostics, or other tenants' audit data.
 8. Reads must not mutate strategy, risk, account, execution, or global safety state. Writes in the first release are limited to research preregistration.
 9. Customer research family retrieval and preregistration use `OwnedHypothesisRegistry` only. The legacy registry remains `owner_user_id IS NULL` and operator/legacy only.
-10. No browser-facing API route is added to `app.py` until B2-E has passed. A router may be built and tested in isolation, but it stays unmounted and feature-disabled.
+10. No browser-facing API route is added to `app.py` until the post-B2-E production composition and release review has passed. The router is built and validated in isolation, but stays unmounted and feature-disabled.
 
 ## B2-D test gate
 
@@ -65,7 +65,7 @@ The first customer release must not include order placement, approval, rejection
 
 ## Release boundary
 
-B2-D produces a separate route/service layer, but all customer data routes remain unmounted until B2-E verifies PostgreSQL row-level security or equivalent least-privilege enforcement, pool/session context isolation, and end-to-end IDOR tests. No public signup, production deploy, Neon Production access, Alpaca keys, broker calls, or Live mode are part of B2-D.
+B2-D produces a separate route/service layer. B2-E RLS and least-privilege enforcement, transaction-local context reset and the synthetic two-user PostgreSQL test gate are now validated in isolation. All customer data routes nevertheless remain unmounted until production composition injects separate authentication and restricted data factories, wires the persistent fail-closed limiter, verifies reverse-proxy/origin behavior, and completes end-to-end IDOR review. No public signup, production deploy, Neon Production access, Alpaca keys, broker calls, or Live mode are part of this increment.
 
 
 ## Implementation and validation result — 2026-11-30
@@ -98,3 +98,23 @@ No customer write route for orders, strategies, execution, reconciliation, broke
 ### Remaining warning
 
 The one non-failing test warning is the existing Starlette TestClient deprecation about using `httpx`; it does not affect the 86 passing assertions. It should be addressed during dependency-stack maintenance.
+
+## B2-E database isolation result — 2026-11-30
+
+- GitHub Actions: [run 46336854906](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46336854906)
+- Commit: `9cb9bcb2525b012b884aa004a3393ebfc9fa155c`; migration head: `5e120b2e2026`.
+- Result: **90 passed, 1 non-failing warning, 0 failed** on isolated PostgreSQL 16.
+- FORCE RLS is enabled on 14 identity/account/trading/audit tables.
+- A dedicated non-owner, non-superuser, non-BYPASSRLS, NOINHERIT customer runtime role has only column/table grants required by the isolated API. It has no user-session, broker credential, global strategy/risk/execution or operator-state privileges.
+- Tests verify owner-only account visibility, denial for a forged account context, exclusion of legacy NULL-account rows, private research owner checks, denied cross-owner inserts and transaction-local context reset across pooled-connection reuse.
+- Migration preserves historical NULL-scoped legacy data; no guessed customer assignment is performed.
+
+### Remaining before route mount
+
+The API router is still not imported or mounted by production `app.py`. Do not enable it until:
+1. the real FastAPI composition supplies the privileged authentication/session factory and restricted customer data factory separately;
+2. the persistent IP+user API limiter is wired and fails closed;
+3. canonical HTTPS customer-origin and reverse-proxy cookie paths are checked in the actual deployment topology;
+4. end-to-end customer API/IDOR/CSRF tests run through that composition using the restricted runtime role.
+
+No production, Neon, broker or Live action was performed.
