@@ -47,9 +47,7 @@
          raise RuntimeError("Customer lifecycle requires the PostgreSQL control-plane session and persistent throttle")
 --- a/tests/test_r120_b2_g_deployment_preflight.py
 +++ b/tests/test_r120_b2_g_deployment_preflight.py
-@@ -8,5 +8,6 @@
- def valid_env():
-     return {
+@@ -11,3 +11,4 @@
          "TRADER_CUSTOMER_API_ENABLED": "true",
          "TRADER_CUSTOMER_ORIGIN": "https://trader.example.test",
 +        "TRADER_CUSTOMER_HOST_MODE": "isolated",
