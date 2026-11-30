@@ -23,12 +23,16 @@ concurrency:
 
 jobs:
   inventory:
-    name: Reconstruct source, validate R120-B1/C1 schemas and inventory
+    name: Reconstruct source, validate R120-B1/C1 schemas and PostgreSQL ${{ matrix.postgres_version }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres_version: ['16', '18']
     services:
       postgres:
-        image: postgres:16
+        image: postgres:${{ matrix.postgres_version }}
         env:
           POSTGRES_DB: traderpro
           POSTGRES_USER: postgres
@@ -70,7 +74,8 @@ jobs:
             ci/patches/postgres-restore-check-constraint-canonicalization.patch \
             ci/patches/r114-backend.patch \
             ci/patches/r115-operator-auth-atomic-throttle.patch \
-            ci/patches/r115-deployment-preflight-hardening.patch
+            ci/patches/r115-deployment-preflight-hardening.patch \
+            ci/patches/r120-compose-customer-flags.patch
           do
             test -s "$GITHUB_WORKSPACE/$patch_file"
             patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$GITHUB_WORKSPACE/$patch_file"
@@ -661,17 +666,104 @@ jobs:
           print("R120-A/B1/C1/C2/B2-A/B2-B/B2-C/B2-D/B2-E/B2-F/B2-G/D1/D2/D3/D4/D5/D6/E1/E2 inventory integrity checks passed.")
           PY
 
-      - name: Package reconstructed source for isolated security review
+      - name: Install and validate the safe deployment environment template
         shell: bash
         run: |
           set -euo pipefail
+          install -D "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/.env.example" "$TRADER_PRO_SOURCE/.env.example"
+          cd "$TRADER_PRO_SOURCE"
+          python - <<'PY'
+          from __future__ import annotations
+          import base64
+          import re
+          import secrets
+          import sys
+          from pathlib import Path
+
+          root = Path.cwd()
+          template = (root / ".env.example").read_text(encoding="utf-8")
+          compose = (root / "compose.yaml").read_text(encoding="utf-8")
+          provided = {
+              line.split("=", 1)[0].strip()
+              for line in template.splitlines()
+              if line.strip() and not line.lstrip().startswith("#") and "=" in line
+          }
+          required = set(re.findall(r"\$\{([A-Z][A-Z0-9_]*)", compose))
+          missing = sorted(required - provided)
+          assert not missing, f".env.example misses Compose variables: {missing}"
+          for key in ("TRADER_CUSTOMER_API_ENABLED", "TRADER_CUSTOMER_LIFECYCLE_ENABLED", "TRADER_CUSTOMER_EMAIL_DELIVERY_READY"):
+              assert re.search(rf"^{key}=false$", template, re.MULTILINE), f"{key} must default to false"
+          assert "paper-api.alpaca.markets" in compose
+          assert "live-api.alpaca.markets" not in compose
+
+          sys.path.insert(0, str(root))
+          from scripts.deployment_preflight import validate_environment
+
+          pg_password = "SYNTHETIC_POSTGRES_PASSWORD_0123456789"
+          totp_one = base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
+          totp_two = base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
+          env = {
+              "BROKER": "alpaca",
+              "ALPACA_BASE_URL": "https://paper-api.alpaca.markets",
+              "APCA_API_KEY_ID": "SYNTHETIC_PAPER_KEY_ID",
+              "APCA_API_SECRET_KEY": "SYNTHETIC_PAPER_SECRET",
+              "SEC_USER_AGENT": "TraderPro2.0 synthetic-validation@example.invalid",
+              "APP_PASSWORD": "SYNTHETIC_APP_PASSWORD_0123456789",
+              "TOTP_SECRET": totp_one,
+              "DATABASE_URL": f"postgresql+psycopg://trader_pro:{pg_password}@postgres:5432/trader_pro",
+              "POSTGRES_DB": "trader_pro",
+              "POSTGRES_USER": "trader_pro",
+              "POSTGRES_PASSWORD": pg_password,
+              "TRADER_OPERATOR_PASSWORD": "SYNTHETIC_OPERATOR_PASSWORD_0123456789",
+              "TRADER_OPERATOR_TOTP_SECRET": totp_two,
+              "TRUSTED_PROXY_IPS": "",
+          }
+          errors = validate_environment(env)
+          assert not errors, errors
+          print("Environment template/Compose contract and synthetic fail-closed preflight passed.")
+          PY
+
+      - name: Package sanitized reconstructed source for isolated security review
+        shell: bash
+        run: |
+          set -euo pipefail
+          package_source="$RUNNER_TEMP/r120-package-source"
+          mkdir -p "$package_source"
+          cp -a "$TRADER_PRO_SOURCE/." "$package_source/"
+          # Keep only the safe template; remove local secrets and accidental developer artifacts.
+          find "$package_source" -type f -name '.env' -delete
+          find "$package_source" -type f -name '.env.*' ! -name '.env.example' -delete
+          find "$package_source" -type f \( -name '*.orig' -o -name 'history.jsonl' -o -name '*.tsbuildinfo' \) -delete
+          test -s "$package_source/.env.example"
+          if find "$package_source" -type f \( -name '*.orig' -o -name 'history.jsonl' -o -name '*.tsbuildinfo' -o -name '.env' \) -print -quit | grep -q .; then
+            echo "Unsafe development artifact remains in the source package." >&2
+            exit 1
+          fi
           tar -czf "$RUNNER_TEMP/r120-source-review.tar.gz" \
             --exclude='.git' --exclude='.venv' --exclude='venv' --exclude='node_modules' \
             --exclude='__pycache__' --exclude='.pytest_cache' --exclude='tests' \
-            --exclude='test_*.py' --exclude='.env' --exclude='.env.*' \
-            --exclude='*.db' --exclude='*.sqlite' --exclude='*.sqlite3' \
+            --exclude='test_*.py' --exclude='*.db' --exclude='*.sqlite' --exclude='*.sqlite3' \
             --exclude='*.pem' --exclude='*.key' --exclude='*.crt' \
-            -C "$TRADER_PRO_SOURCE" .
+            -C "$package_source" .
+          ARCHIVE_PATH="$RUNNER_TEMP/r120-source-review.tar.gz" python - <<'PY'
+          import os
+          import tarfile
+          from pathlib import PurePosixPath
+          archive_path = os.environ["ARCHIVE_PATH"]
+          with tarfile.open(archive_path, "r:gz") as archive:
+              names = archive.getnames()
+          basenames = [PurePosixPath(name).name for name in names]
+          forbidden = [
+              name for name, base in zip(names, basenames)
+              if base in {"history.jsonl", ".env"}
+              or base.endswith(".orig")
+              or base.endswith(".tsbuildinfo")
+              or (base.startswith(".env.") and base != ".env.example")
+          ]
+          assert not forbidden, f"Unsafe package entries: {forbidden}"
+          assert ".env.example" in basenames, ".env.example missing from review archive"
+          print(f"Sanitized source archive verified: {len(names)} entries; .env.example included.")
+          PY
           test -s "$RUNNER_TEMP/r120-source-review.tar.gz"
           sha256sum "$RUNNER_TEMP/r120-source-review.tar.gz" > "$RUNNER_TEMP/r120-source-review.tar.gz.sha256"
 
@@ -679,7 +771,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: trader-pro-r120-source-inventory
+          name: trader-pro-r120-source-inventory-pg${{ matrix.postgres_version }}
           path: |
             ${{ runner.temp }}/r120-inventory.json
             ${{ runner.temp }}/r120-source-review.tar.gz

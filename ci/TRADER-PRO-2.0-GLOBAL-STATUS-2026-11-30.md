@@ -90,3 +90,12 @@ Les résultats de ces exécutions sont isolés CI. Ils ne constituent pas une pr
 - Aucun secret Alpaca, clé API ou ordre de broker utilisé par R120 #128.
 - `TRADER_CUSTOMER_API_ENABLED=false` et `TRADER_CUSTOMER_LIFECYCLE_ENABLED=false` par défaut.
 - Aucun ordre Live ; le mode Live reste hors périmètre.
+
+
+## Mise à jour livraison R120 — 30 novembre 2026 (validation CI en attente)
+
+- Le modèle `.env.example` est ajouté à la reconstruction de la source, avec toutes les variables Compose et aucun secret réel.
+- Les options client/lifecycle/email sont transmises à Compose mais restent à `false` par défaut.
+- Le paquet de revue est assemblé depuis un staging temporaire et contrôlé pour exclure `.orig`, `history.jsonl`, `.tsbuildinfo`, les vrais fichiers `.env` et les variantes locales.
+- Le workflow R120 est élargi à PostgreSQL 16 et 18. Chaque version utilise un service CI jetable et un artefact séparé.
+- Ces changements sont en attente du résultat du workflow déclenché par le commit de livraison. Ils ne constituent pas encore une validation PG18 R120 ni une validation Neon.
