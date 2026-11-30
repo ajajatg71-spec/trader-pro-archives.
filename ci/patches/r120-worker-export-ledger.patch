@@ -65,10 +65,17 @@
 +    )
 --- a/customer_email_worker.py
 +++ b/customer_email_worker.py
-@@ -107,6 +107,9 @@
+@@ -15,1 +15,1 @@
+-from sqlalchemy import select
++from sqlalchemy import select, text
+@@ -107,6 +107,13 @@
          try:
              with session_factory() as db:
 -                user = db.get(UserRecord, claim.user_id)
++                db.execute(
++                    text("SELECT set_config('app.worker_id', :worker_id, true)"),
++                    {"worker_id": worker_id},
++                )
 +                user = db.execute(
 +                    select(UserRecord.id, UserRecord.status, UserRecord.email_normalized, UserRecord.email_verified_at)
 +                    .where(UserRecord.id == claim.user_id)
