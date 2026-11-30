@@ -784,7 +784,7 @@ jobs:
           python scripts/r120_customer_runtime_smoke.py
           python scripts/r120_legacy_operator_rls_probe.py
           python scripts/r120_customer_tenant_isolation.py
-          python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py tests/test_r120_b2_account_ownership_schema.py tests/test_r120_b2_scoped_repositories.py tests/test_r120_b2_c_research_isolation.py tests/test_r120_b2_d_customer_api.py tests/test_hypothesis_registry.py tests/test_hypothesis_registry_persistence.py tests/test_research_registry_router.py tests/test_r120_b2_e_rls.py tests/test_r120_b2_f_customer_runtime.py tests/test_r120_b2_g_deployment_preflight.py tests/test_r120_d_account_lifecycle.py tests/test_r120_d3_d5_lifecycle.py tests/test_r120_d6_export.py tests/test_r120_e2_outbox_health.py tests/test_r120_d6_encrypted_export.py tests/test_r120_e3_worker_heartbeat.py
+          python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py tests/test_r120_b2_account_ownership_schema.py tests/test_r120_b2_scoped_repositories.py tests/test_r120_b2_c_research_isolation.py tests/test_r120_b2_d_customer_api.py tests/test_hypothesis_registry.py tests/test_hypothesis_registry_persistence.py tests/test_research_registry_router.py tests/test_r120_b2_e_rls.py tests/test_r120_b2_f_customer_runtime.py tests/test_r120_b2_g_deployment_preflight.py tests/test_r120_d_account_lifecycle.py tests/test_r120_d3_d5_lifecycle.py tests/test_r120_d6_export.py tests/test_r120_e2_outbox_health.py tests/test_r120_d6_encrypted_export.py tests/test_r120_e3_worker_heartbeat.py tests/test_r120_e4_d6_export_jobs.py
 
       - name: Backup, restore and verify the complete R120 schema on PostgreSQL ${{ matrix.postgres_version }}
         shell: bash
@@ -871,6 +871,14 @@ jobs:
                       )
                   """))
                   assert allowed is False, allowed
+                  export_access = conn.scalar(text("""
+                      SELECT has_table_privilege(
+                          'trader_customer_runtime',
+                          'public.customer_export_jobs',
+                          'SELECT'
+                      )
+                  """))
+                  assert export_access is False, export_access
                   heartbeat_indexes = conn.execute(text("""
                       SELECT indexname, indexdef
                       FROM pg_indexes
@@ -897,7 +905,7 @@ jobs:
                         AND c.relrowsecurity AND c.relforcerowsecurity
                   """))
                   assert forced_rls == 11, forced_rls
-              print(f"PostgreSQL {restored_major}: R120 backup/restore passed; Alembic head 8e120e3a2026, legacy rows, heartbeat index, RLS and customer grants verified.")
+              print(f"PostgreSQL {restored_major}: R120/R165 backup/restore passed; Alembic head 9f120e3a2026, legacy rows, heartbeat and export-job indexes, RLS and role grants verified.")
           finally:
               engine.dispose()
           PY
