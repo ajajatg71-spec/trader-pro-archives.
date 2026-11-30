@@ -15,7 +15,7 @@
      if not origin:
 --- a/app.py
 +++ b/app.py
-@@ -96,5 +96,19 @@
+@@ -96,6 +96,20 @@
      openapi_url=None,
      lifespan=lifespan,
  )
@@ -36,7 +36,7 @@
 +
  
  class CandleResearchRequest(BaseModel):
-@@ -875,4 +875,6 @@
+@@ -875,6 +875,8 @@
  # R120-D3: public customer lifecycle routes are separately gated and fail closed.
  # No key material or email provider is configured by this repository by default.
  CUSTOMER_LIFECYCLE_ENABLED = os.getenv("TRADER_CUSTOMER_LIFECYCLE_ENABLED", "false").strip().lower() in {"1", "true", "yes"}
@@ -86,7 +86,7 @@
 +    return any(path.startswith(prefix) for prefix in _ALLOWED_PREFIXES)
 --- /dev/null
 +++ b/tests/test_r120_customer_host_boundary.py
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,44 @@
 +from customer_deployment import get_customer_api_deployment_settings
 +from customer_host_boundary import customer_host_path_allowed
 +
