@@ -46,6 +46,7 @@ jobs:
           --health-retries 20
     env:
       DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/traderpro
+      POSTGRES_EXPECTED_MAJOR: ${{ matrix.postgres_version }}
     steps:
       - name: Checkout isolated R120 branch
         uses: actions/checkout@v4
@@ -488,7 +489,7 @@ jobs:
           install -D "$payload/tests/test_r120_e2_outbox_health.py" "$TRADER_PRO_SOURCE/tests/test_r120_e2_outbox_health.py"
           python -m py_compile "$TRADER_PRO_SOURCE/customer_email_worker.py" "$TRADER_PRO_SOURCE/customer_email_outbox_health.py" "$TRADER_PRO_SOURCE/tests/test_r120_e2_outbox_health.py"
 
-      - name: Validate full Alembic chain on isolated PostgreSQL 16
+      - name: Validate full Alembic chain on isolated PostgreSQL ${{ matrix.postgres_version }}
         shell: bash
         run: |
           set -euo pipefail
@@ -547,6 +548,11 @@ jobs:
           script = ScriptDirectory.from_config(cfg)
           assert script.get_current_head() == "7d120d1a2026", script.get_heads()
           engine = create_engine(os.environ["DATABASE_URL"])
+          with engine.connect() as conn:
+              server_version_num = int(conn.exec_driver_sql("SHOW server_version_num").scalar_one())
+              actual_major = server_version_num // 10000
+              expected_major = int(os.environ["POSTGRES_EXPECTED_MAJOR"])
+              assert actual_major == expected_major, (actual_major, expected_major)
           inspector = inspect(engine)
           required = {"users", "trading_accounts", "broker_credentials", "user_sessions", "customer_action_tokens", "customer_email_outbox"}
           assert required <= set(inspector.get_table_names())
@@ -599,7 +605,7 @@ jobs:
                   for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
                       allowed = conn.scalar(text("SELECT has_table_privilege('trader_customer_runtime', :table, :privilege)"), {"table": "public." + table, "privilege": privilege})
                       assert not allowed, (table, privilege)
-          print("PostgreSQL 16 R120 migrations through 7d120d1a2026, token/outbox control-plane grants, FORCE RLS and legacy-row preservation checks passed.")
+          print(f"PostgreSQL {actual_major} R120 migrations through 7d120d1a2026, token/outbox control-plane grants, FORCE RLS and legacy-row preservation checks passed.")
           engine.dispose()
           PY
           export TRADER_CUSTOMER_DATABASE_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(36))')"
@@ -696,7 +702,7 @@ jobs:
               if not anchor:
                   raise SystemExit("Compose app environment insertion anchor not found")
               offset = anchor.start()
-              source = source[:offset] + "\\n".join(missing) + "\\n" + source[offset:]
+               source = source[:offset] + "\n".join(missing) + "\n" + source[offset:]
               compose_path.write_text(source, encoding="utf-8")
           print(f"Compose customer lifecycle defaults verified; added {len(missing)} missing variables.")
           PY
