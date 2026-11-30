@@ -6,20 +6,7 @@
 +      TRADER_CUSTOMER_HOST_MODE: ${TRADER_CUSTOMER_HOST_MODE:-shared}
        TRADER_CUSTOMER_API_ENABLED: ${TRADER_CUSTOMER_API_ENABLED:-false}
        TRADER_CUSTOMER_DATABASE_URL: ${TRADER_CUSTOMER_DATABASE_URL:-}
---- a/.env.example
-+++ b/.env.example
-@@ -29,4 +29,8 @@
- # API client : désactivée tant que déploiement, KMS et revue de sécurité ne sont pas validés.
-+#
-+# Le mode shared ne permet pas l'activation SaaS. Utiliser isolated uniquement
-+# pour un déploiement client distinct, avec un hôte/réseau dédié.
-+TRADER_CUSTOMER_HOST_MODE=shared
- TRADER_CUSTOMER_API_ENABLED=false
- TRADER_CUSTOMER_ORIGIN=
- TRADER_CUSTOMER_DATABASE_URL=
---- a/compose.yaml
-+++ b/compose.yaml
-@@ -66,5 +66,43 @@
+@@ -66,5 +67,43 @@
        - no-new-privileges:true
  
 +  customer_app:
@@ -65,8 +52,20 @@
    trader_pro_state:
 --- a/.env.example
 +++ b/.env.example
-@@ -40,1 +40,7 @@
+@@ -29,8 +29,18 @@
+ # API client : désactivée tant que déploiement, KMS et revue de sécurité ne sont pas validés.
++#
++# Le mode shared interdit l'exposition SaaS. Utiliser isolated uniquement
++# pour un service client distinct, avec un hôte/réseau dédié.
++TRADER_CUSTOMER_HOST_MODE=shared
+ TRADER_CUSTOMER_API_ENABLED=false
+ TRADER_CUSTOMER_ORIGIN=
+ TRADER_CUSTOMER_DATABASE_URL=
+ TRADER_CUSTOMER_LIFECYCLE_ENABLED=false
+ TRADER_CUSTOMER_EMAIL_DELIVERY_READY=false
+ TRADER_CUSTOMER_ACTION_HMAC_KEYRING=
  TRADER_CUSTOMER_EMAIL_AES_KEYRING=
++#
 +# Service Compose dédié au client : démarrer explicitement avec --profile customer.
 +# Le mode est isolé et le moteur reste en simulation ; clés Alpaca non requises.
 +TRADER_CUSTOMER_APP_API_ENABLED=false
