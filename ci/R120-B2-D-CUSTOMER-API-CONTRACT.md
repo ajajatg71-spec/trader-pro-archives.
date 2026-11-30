@@ -66,3 +66,35 @@ The first customer release must not include order placement, approval, rejection
 ## Release boundary
 
 B2-D produces a separate route/service layer, but all customer data routes remain unmounted until B2-E verifies PostgreSQL row-level security or equivalent least-privilege enforcement, pool/session context isolation, and end-to-end IDOR tests. No public signup, production deploy, Neon Production access, Alpaca keys, broker calls, or Live mode are part of B2-D.
+
+
+## Implementation and validation result — 2026-11-30
+
+**Status: isolated customer API v1 router implemented and validated on PostgreSQL 16; intentionally not mounted in production app.**
+
+- GitHub Actions: [run 46334988298](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46334988298)
+- Validated commit: `a6779d87e51a2bfdf309a3af18873e192b131994`.
+- The complete R120 test gate passed: **86 passed, 1 warning, 0 failed** on Python 3.12 and PostgreSQL 16.
+- Full migration chain through `4c120c2c2026` passed, including retention of pre-existing NULL-scoped legacy data.
+- The static inventory found 273 source files, 67 route decorators (including the isolated, unmounted customer router), 13 router mounts, 23 SQLAlchemy model candidates, 313 external-sink candidates, and 0 parse errors.
+- Source review artifact: `trader-pro-r120-source-inventory`, ID `15339258653`.
+
+### Implemented
+
+- Shared C2 customer auth/CSRF helpers extracted to `customer_sessions.py`; both routers use the same persisted-session validation and exact-origin/HTTPS checks.
+- C2 retains its original `trader_customer_session` cookie scoped to `/api/customer-auth`. Login also issues `trader_customer_api_session` scoped narrowly to `/api/customer`; both contain the same opaque token and authenticate against the same persisted session row. Logout and logout-all clear both cookies and revoke the persisted session(s). This avoids widening the legacy-facing C2 cookie path across every `/api` route.
+- `routers/customer_api_v1.py` defines `/api/customer/v1`: active Alpaca Paper account list/detail, scoped order/position snapshots, bounded 90-day equity history, private owner-scoped research-family list, and CSRF-protected private preregistration.
+- Every account resource first resolves a server-side immutable `AccountContext` from the persisted principal and active account ownership. The resource SQL uses the resulting account key; foreign, inactive, malformed and nonexistent account IDs collapse to generic 404.
+- Responses use explicit allowlists and do not serialize client/broker order identifiers or credential material. No broker adapter or process-global trading state is imported.
+- API throttling is injected and fail-closed: persistent limiter must supply both IP and user buckets; missing limiter, blank client IP, or limiter error returns 503. Reads are bounded and equity history is capped at 90 days.
+- Tests prove that the two cookie trust paths are not interchangeable, foreign/inactive accounts return the same not-found response, order/position/equity rows for other users and NULL legacy rows are invisible, secrets are excluded from order responses, private research registration uses the authenticated owner, CSRF/origin are enforced, and the router is not mounted by production `app.py`.
+
+### Important scope limit
+
+The customer router was **not** included by `app.py` and is not reachable in production. Its rate limiter is dependency-injected and has no production wiring yet. This stage validates the isolated route/service boundary and its PostgreSQL-backed synthetic tests; it does not authorize public customer access. B2-E must still validate PostgreSQL RLS or equivalent least-privilege enforcement, pooled-connection context reset/no-leak, production persistent API limiter wiring, and end-to-end IDOR tests before any route is mounted.
+
+No customer write route for orders, strategies, execution, reconciliation, broker credentials, account risk controls, or kill switches exists in this router. No public signup, production deployment, Neon Production access, Alpaca keys, broker calls, or Live mode are involved.
+
+### Remaining warning
+
+The one non-failing test warning is the existing Starlette TestClient deprecation about using `httpx`; it does not affect the 86 passing assertions. It should be addressed during dependency-stack maintenance.
