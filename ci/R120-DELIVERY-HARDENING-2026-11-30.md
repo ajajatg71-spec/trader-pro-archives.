@@ -2,7 +2,7 @@
 
 Date : 30 novembre 2026  
 Branche : `ci/r120-saas-readiness`  
-Statut : **validé par GitHub Actions R120 #140 sur PostgreSQL 16 et 18**.
+Statut : **matrice PostgreSQL 16/18 et paquet développeur complet validés par GitHub Actions R120 #141**.
 
 ## Constat vérifié sur l'artefact source R120 #133
 
@@ -28,7 +28,10 @@ L'archive de revue contenait des fichiers `.orig`, un `history.jsonl` de journal
 - Artefact PG16 : ID `15428471840`, SHA-256 `2ea9d9232e7531b0ffdcc9d3dd4af4d8d38a128abc61298f1521d4d429589696`.
 - Artefact PG18 : ID `15428019217`, SHA-256 `160a4617eeac6ed1209ef56c2d1dcbff44f5f61396c456eae59e6c271e8467fb`.
 - Chaque tar interne a 437 entrées, inclut `.env.example` et exclut les artefacts de développement interdits ; son SHA-256 correspond au manifeste.
-- [Run #140](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46523852839).
+- [Run #140 — validation PG16/PG18](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46523852839).
+- [Run #141 — paquet développeur complet PG16/PG18](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46524599802).
+- Paquets complets : PG16 ID `15429595416`, SHA-256 `6719f5b5d33f0438d976ed044bfa28c45c7cac39f51f0b52852f797969a7c70a` ; PG18 ID `15428772025`, SHA-256 `12086cd9e988706f2849e99bb864a3b3afae960edb8a4570f9d32f7448bf8905`.
+- Chaque paquet contient 565 entrées et 124 modules de tests Python ; `.env.example` présent, aucune donnée d'exécution ou clé locale.
 
 ## Contrôles locaux effectués avant CI
 
@@ -41,7 +44,7 @@ L'archive de revue contenait des fichiers `.orig`, un `history.jsonl` de journal
 
 ## Portes toujours ouvertes
 
-- La réussite de la matrice PostgreSQL 16/18 doit être confirmée par le workflow après ce commit.
+- La matrice PostgreSQL 16/18 est validée par les runs #140 et #141 ; Neon reste une validation séparée et aucune migration n'y est appliquée.
 - Neon reste une validation séparée ; aucune migration n'est appliquée à sa branche clone.
 - D6 reste un générateur JSON interne : réauthentification, endpoint authentifié, export chiffré/téléchargement éphémère, registre de rétention et approbation juridique ne sont pas livrés.
 - E3 et F restent ouverts : observabilité persistante/dashboards/alertes, heartbeat et supervision du worker, KMS/rotation, restauration hébergée, revue manuelle et tests d'abus/charge/rollback.

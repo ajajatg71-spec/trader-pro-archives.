@@ -56,7 +56,7 @@ Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier
 | E1 readiness et logs sûrs | `/ready` fail-closed sur PostgreSQL ; compteurs worker sans PII |
 | E2 santé outbox | Pending dû, âge du plus ancien message dû, baux expirés, dead-letter ; alertes agrégées sans PII |
 
-**Preuve finale actuelle :** [GitHub Actions R120 run #140](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46523852839) — succès sur PostgreSQL 16 et 18, HEAD `c32f5a75ed476a6ef147516b8a6f41c3d4f9d8f5`.
+**Preuve de validation PostgreSQL :** [GitHub Actions R120 run #140](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46523852839) — succès sur PostgreSQL 16 et 18, commit `c32f5a75ed476a6ef147516b8a6f41c3d4f9d8f5`.
 
 - Les deux jobs interrogent `SHOW server_version_num` et vérifient la version majeure effective avant de poursuivre.
 - PostgreSQL 16 et 18 : chaîne Alembic jusqu'à `7d120d1a2026`, RLS FORCE, privilèges du rôle client, tables de contrôle protégées et préservation des lignes legacy vérifiés.
@@ -65,8 +65,13 @@ Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier
 - Inventaire statique : **298 fichiers, 73 routes, 17 montages, 25 candidats modèles, 400 candidats de sorties externes, 0 erreur AST**.
 - Artefact PG16 #140 : ID `15428471840`, SHA-256 `2ea9d9232e7531b0ffdcc9d3dd4af4d8d38a128abc61298f1521d4d429589696`.
 - Artefact PG18 #140 : ID `15428019217`, SHA-256 `160a4617eeac6ed1209ef56c2d1dcbff44f5f61396c456eae59e6c271e8467fb`.
-- Les deux archives contiennent 437 entrées ; `.env.example` est présent, aucun `.orig`, `history.jsonl`, `.tsbuildinfo`, vrai `.env` ou `.env.*` local n'est inclus ; le SHA-256 du tar interne correspond à son manifeste.
 
+**Preuve du paquet développeur complet :** [GitHub Actions R120 run #141](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46524599802) — deux jobs PG16/PG18 verts, 136 tests réussis par version, empaquetage complet validé.
+
+- Paquet PG16 : ID `15429595416`, SHA-256 `6719f5b5d33f0438d976ed044bfa28c45c7cac39f51f0b52852f797969a7c70a`.
+- Paquet PG18 : ID `15428772025`, SHA-256 `12086cd9e988706f2849e99bb864a3b3afae960edb8a4570f9d32f7448bf8905`.
+- Chaque paquet contient une archive développeur de **565 entrées et 124 modules de tests Python**, `.env.example` inclus ; aucun journal, cache, fichier `.orig`, état local, sauvegarde, base locale ou fichier clé/certificat n'est inclus.
+- SHA-256 des tars développeur : PG16 `53ea34949bd7fae4f58fe4a17d673055d0fd394fcd5ae5354743c041d02ef054`, PG18 `ce7f62d?`.
 
 Les 400 sorties externes et les 73 routes restent des **candidats à revue**. Un inventaire AST sans erreur n'est pas un audit de sécurité exhaustif.
 
