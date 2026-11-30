@@ -180,6 +180,23 @@ jobs:
           install -D "$bundle_dir/tests/test_r120_customer_auth.py" "$TRADER_PRO_SOURCE/tests/test_r120_customer_auth.py"
           python -m py_compile "$TRADER_PRO_SOURCE/routers/customer_auth.py" "$TRADER_PRO_SOURCE/db/models.py" "$TRADER_PRO_SOURCE/alembic/versions/2d120c2a2026_customer_csrf_hash.py" "$TRADER_PRO_SOURCE/tests/test_r120_customer_auth.py" "$TRADER_PRO_SOURCE/app.py"
 
+      - name: Apply R120-B2-A additive ownership schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle_dir="$RUNNER_TEMP/r120-b2-a-payload"
+          bundle_b64="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/r120-b2-a-source-bundle.tar.gz.b64"
+          bundle_tar="$RUNNER_TEMP/r120-b2-a-source-bundle.tar.gz"
+          mkdir -p "$bundle_dir"
+          test -s "$bundle_b64"
+          base64 --decode "$bundle_b64" > "$bundle_tar"
+          tar -xzf "$bundle_tar" -C "$bundle_dir"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$bundle_dir/r120-b2-a-source.patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$bundle_dir/r120-b2-a-source.patch"
+          install -D "$bundle_dir/alembic/versions/3a120b2a2026_additive_tenant_ownership_keys.py" "$TRADER_PRO_SOURCE/alembic/versions/3a120b2a2026_additive_tenant_ownership_keys.py"
+          install -D "$bundle_dir/tests/test_r120_b2_account_ownership_schema.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_account_ownership_schema.py"
+          python -m py_compile "$TRADER_PRO_SOURCE/db/models.py" "$TRADER_PRO_SOURCE/alembic/versions/3a120b2a2026_additive_tenant_ownership_keys.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_account_ownership_schema.py"
+
       - name: Validate full Alembic chain on isolated PostgreSQL 16
         shell: bash
         run: |
@@ -194,7 +211,7 @@ jobs:
           from sqlalchemy import create_engine, inspect
           cfg = Config("alembic.ini")
           script = ScriptDirectory.from_config(cfg)
-          assert script.get_current_head() == "2d120c2a2026", script.get_heads()
+          assert script.get_current_head() == "3a120b2a2026", script.get_heads()
           engine = create_engine(os.environ["DATABASE_URL"])
           inspector = inspect(engine)
           required = {"users", "trading_accounts", "broker_credentials", "user_sessions"}
@@ -206,13 +223,23 @@ jobs:
           assert {"owner_user_id", "broker", "environment"} <= account_columns
           assert {"ciphertext", "nonce", "wrapped_data_key", "key_version"} <= credential_columns
           assert not ({"api_key", "secret", "secret_key", "api_secret"} & credential_columns)
+          ownership_tables = ("strategy_configs", "orders", "fills", "account_snapshots", "audit_events", "risk_events", "strategy_proposals", "position_snapshots", "broker_event_inbox", "reconciliation_runs")
+          for table in ownership_tables:
+              ownership_columns = {c["name"]: c for c in inspector.get_columns(table)}
+              assert "trading_account_id" in ownership_columns, table
+              assert ownership_columns["trading_account_id"]["nullable"] is True, table
+          audit_columns = {c["name"] for c in inspector.get_columns("audit_events")}
+          family_columns = {c["name"] for c in inspector.get_columns("research_hypothesis_families")}
+          assert "actor_user_id" in audit_columns and "owner_user_id" in family_columns
+          assert "uq_orders_trading_account_id" in {c["name"] for c in inspector.get_unique_constraints("orders")}
+          assert "fk_fills_account_order" in {c["name"] for c in inspector.get_foreign_keys("fills")}
           session_columns = {c["name"] for c in inspector.get_columns("user_sessions")}
           assert {"user_id", "token_hash", "csrf_token_hash", "credential_version", "idle_expires_at", "absolute_expires_at", "revoked_at"} <= session_columns
           assert "token" not in session_columns
           print("PostgreSQL 16 R120-B1/C1 migration and schema checks passed.")
           engine.dispose()
           PY
-          python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py
+          python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py tests/test_r120_b2_account_ownership_schema.py
 
       - name: Generate static R120-A source inventory
         shell: bash
@@ -231,6 +258,8 @@ jobs:
           assert any(m["table_name"] == "trading_accounts" for m in d["models"])
           assert any(m["table_name"] == "user_sessions" for m in d["models"])
           assert any(f["path"] == "routers/customer_auth.py" for f in d["files"])
+          assert any(m["table_name"] == "orders" for m in d["models"])
+          assert any(m["table_name"] == "research_hypothesis_families" for m in d["models"])
           print("R120-A/B1/C1 inventory integrity checks passed.")
           PY
 
