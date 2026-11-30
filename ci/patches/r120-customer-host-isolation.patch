@@ -1,0 +1,119 @@
+--- a/customer_deployment.py
++++ b/customer_deployment.py
+@@ -78,6 +78,12 @@
+     if raw_flag not in _TRUE:
+         raise ValueError("TRADER_CUSTOMER_API_ENABLED doit être explicitement true ou false.")
+ 
++    host_mode = env.get("TRADER_CUSTOMER_HOST_MODE", "").strip().lower()
++    if host_mode != "isolated":
++        raise ValueError(
++            "TRADER_CUSTOMER_HOST_MODE=isolated est obligatoire : les routes historiques partagent une identité d'installation."
++        )
++
+     origin_raw = env.get("TRADER_CUSTOMER_ORIGIN", "").strip()
+     origin = normalize_customer_origin(origin_raw)
+     if not origin:
+--- a/app.py
++++ b/app.py
+@@ -875,6 +875,8 @@
+ # R120-D3: public customer lifecycle routes are separately gated and fail closed.
+ # No key material or email provider is configured by this repository by default.
+ CUSTOMER_LIFECYCLE_ENABLED = os.getenv("TRADER_CUSTOMER_LIFECYCLE_ENABLED", "false").strip().lower() in {"1", "true", "yes"}
++if CUSTOMER_LIFECYCLE_ENABLED and os.getenv("TRADER_CUSTOMER_HOST_MODE", "").strip().lower() != "isolated":
++    raise RuntimeError("Customer lifecycle requires TRADER_CUSTOMER_HOST_MODE=isolated")
+ if CUSTOMER_LIFECYCLE_ENABLED:
+     if DB_SESSION_FACTORY is None or DB_ORDER_REPOSITORY is None:
+         raise RuntimeError("Customer lifecycle requires the PostgreSQL control-plane session and persistent throttle")
+@@ -907,6 +909,18 @@
+ from customer_deployment import get_customer_api_deployment_settings
+ CUSTOMER_API_SETTINGS = get_customer_api_deployment_settings(os.environ)
+ CUSTOMER_API_ENABLED = CUSTOMER_API_SETTINGS is not None
++CUSTOMER_HOST_ISOLATION_ENABLED = CUSTOMER_API_ENABLED or CUSTOMER_LIFECYCLE_ENABLED
++if CUSTOMER_HOST_ISOLATION_ENABLED:
++    from customer_host_boundary import customer_host_path_allowed
++
++    @app.middleware("http")
++    async def enforce_customer_host_path_allowlist(request, call_next):
++        # Fail closed: the customer host must not expose legacy shared-password
++        # APIs, the dashboard, public demos or operator controls.
++        if not customer_host_path_allowed(request.url.path):
++            return JSONResponse({"detail": "Not found"}, status_code=404)
++        return await call_next(request)
++
+ CUSTOMER_RUNTIME_ENGINE = None
+ if CUSTOMER_API_ENABLED:
+--- a/tests/test_r120_b2_g_deployment_preflight.py
++++ b/tests/test_r120_b2_g_deployment_preflight.py
+@@ -10,6 +10,7 @@
+     return {
+         "TRADER_CUSTOMER_API_ENABLED": "true",
+         "TRADER_CUSTOMER_ORIGIN": "https://trader.example.test",
++        "TRADER_CUSTOMER_HOST_MODE": "isolated",
+         "TRUSTED_PROXY_IPS": "10.44.0.8/32,2001:db8:abcd::8/128",
+         "DATABASE_URL": "postgresql+psycopg://control:control-secret-strong-32-chars-at-least@db.example.test:5432/traderpro",
+         "TRADER_CUSTOMER_DATABASE_URL": "postgresql+psycopg://trader_customer_runtime:customer-secret-strong-32-chars-at-least@db.example.test:5432/traderpro",
+@@ -89,3 +90,10 @@
+     env["TRUSTED_PROXY_IPS"] = "10.44.0.8/32,10.44.0.8/32"
+     with pytest.raises(ValueError, match="doublons"):
+         get_customer_api_deployment_settings(env)
++
++
++def test_customer_api_requires_explicit_isolated_host_mode():
++    env = valid_env()
++    env.pop("TRADER_CUSTOMER_HOST_MODE")
++    with pytest.raises(ValueError, match="HOST_MODE=isolated"):
++        get_customer_api_deployment_settings(env)
+--- /dev/null
++++ b/customer_host_boundary.py
+@@ -0,0 +1,27 @@
++"""HTTP path allowlist for an isolated customer-facing application host.
++
++The legacy Trader Pro installation API shares one APP_PASSWORD identity and
++must never be reachable through the customer host. This is a second, in-app
++barrier; network routing and a separate deployment remain mandatory.
++"""
++from __future__ import annotations
++
++_ALLOWED_EXACT = {
++    "/health", "/ready", "/manifest.webmanifest", "/sw.js",
++    "/offline.html", "/icon-192.png", "/icon-512.png",
++}
++_ALLOWED_PREFIXES = (
++    "/api/customer-auth/",
++    "/api/customer-lifecycle/",
++    "/api/customer/v1/",
++    "/assets/",
++)
++
++
++def customer_host_path_allowed(path: str) -> bool:
++    """Allow only customer auth/data/lifecycle, liveness and static PWA assets."""
++    if not isinstance(path, str) or not path.startswith("/") or "\\" in path or ".." in path.split("/"):
++        return False
++    if path in _ALLOWED_EXACT:
++        return True
++    return any(path.startswith(prefix) for prefix in _ALLOWED_PREFIXES)
+--- /dev/null
++++ b/tests/test_r120_customer_host_boundary.py
+@@ -0,0 +1,21 @@
++from customer_host_boundary import customer_host_path_allowed
++
++
++def test_customer_host_allows_only_customer_and_health_surfaces():
++    allowed = [
++        "/health", "/ready", "/api/customer-auth/login",
++        "/api/customer-auth/me", "/api/customer-lifecycle/signup",
++        "/api/customer/v1/accounts", "/api/customer/v1/research/families",
++        "/assets/app.js", "/manifest.webmanifest", "/sw.js",
++    ]
++    assert all(customer_host_path_allowed(path) for path in allowed)
++
++
++def test_customer_host_blocks_legacy_dashboard_trading_and_operator_surfaces():
++    blocked = [
++        "/", "/login", "/api/login", "/api/orders",
++        "/api/portfolio", "/api/operator/system-safety",
++        "/api/market-data/providers", "/portfolio-lab",
++        "/api/customer/v1/../orders", "/api/customer-auth\\login",
++    ]
++    assert not any(customer_host_path_allowed(path) for path in blocked)
