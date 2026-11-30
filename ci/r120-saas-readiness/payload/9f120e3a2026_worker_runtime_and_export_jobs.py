@@ -85,6 +85,9 @@ def upgrade() -> None:
         sa.Column("download_token_digest", sa.String(length=64), nullable=True),
         sa.Column("download_token_expires_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("download_token_consumed_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("lease_owner", sa.String(length=128), nullable=True),
+        sa.Column("lease_token", sa.Uuid(as_uuid=True), nullable=True),
+        sa.Column("lease_expires_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("attempt_count", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("failure_code", sa.String(length=48), nullable=True),
         sa.ForeignKeyConstraint(
@@ -95,6 +98,11 @@ def upgrade() -> None:
             name="ck_customer_export_jobs_status",
         ),
         sa.CheckConstraint("attempt_count BETWEEN 0 AND 20", name="ck_customer_export_jobs_attempt_count"),
+        sa.CheckConstraint(
+            "(status = 'running' AND lease_owner IS NOT NULL AND lease_token IS NOT NULL AND lease_expires_at IS NOT NULL) "
+            "OR (status <> 'running' AND lease_owner IS NULL AND lease_token IS NULL AND lease_expires_at IS NULL)",
+            name="ck_customer_export_jobs_lease_state",
+        ),
         sa.CheckConstraint("length(schema_version) BETWEEN 1 AND 64", name="ck_customer_export_jobs_schema_version"),
         sa.CheckConstraint(
             "encryption_key_version IS NULL OR length(encryption_key_version) BETWEEN 1 AND 64",
@@ -129,7 +137,7 @@ def upgrade() -> None:
             name="ck_customer_export_jobs_failure_code",
         ),
         sa.CheckConstraint(
-            "revoked_at IS NULL OR status = 'revoked'",
+            "(status = 'revoked' AND revoked_at IS NOT NULL) OR (status <> 'revoked' AND revoked_at IS NULL)",
             name="ck_customer_export_jobs_revoked_state",
         ),
     )
@@ -140,6 +148,16 @@ def upgrade() -> None:
     op.create_index(
         "ix_customer_export_jobs_queue",
         "customer_export_jobs", ["status", "requested_at"],
+    )
+    op.create_index(
+        "ix_customer_export_jobs_lease",
+        "customer_export_jobs", ["status", "lease_expires_at"],
+    )
+    op.create_index(
+        "uq_customer_export_jobs_one_active_per_owner",
+        "customer_export_jobs", ["user_id"], unique=True,
+        postgresql_where=sa.text("status IN ('queued','running')"),
+        sqlite_where=sa.text("status IN ('queued','running')"),
     )
 
     op.execute("ALTER TABLE public.customer_export_jobs ENABLE ROW LEVEL SECURITY")
@@ -162,6 +180,8 @@ def downgrade() -> None:
     op.execute("DROP POLICY IF EXISTS r120_customer_email_worker_user_read ON public.users")
     op.execute("ALTER TABLE public.customer_export_jobs NO FORCE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE public.customer_export_jobs DISABLE ROW LEVEL SECURITY")
+    op.drop_index("uq_customer_export_jobs_one_active_per_owner", table_name="customer_export_jobs")
+    op.drop_index("ix_customer_export_jobs_lease", table_name="customer_export_jobs")
     op.drop_index("ix_customer_export_jobs_queue", table_name="customer_export_jobs")
     op.drop_index("ix_customer_export_jobs_user_status_requested", table_name="customer_export_jobs")
     op.drop_table("customer_export_jobs")
