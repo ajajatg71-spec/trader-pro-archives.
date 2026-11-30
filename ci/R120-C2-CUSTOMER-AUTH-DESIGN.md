@@ -2,7 +2,7 @@
 
 Date: 2026-11-30
 Branch: `ci/r120-saas-readiness`
-Status: source review complete; implementation is gated on the controls below
+Status: implemented and validated on isolated PostgreSQL 16 — GitHub Actions run 46330321941 succeeded on 2026-11-30
 
 ## Objective
 
@@ -20,7 +20,7 @@ The reconstructed R119 source used by the passing R120 CI workflow was inspected
 - `routers/operator.py` has a separate out-of-band operator password + mandatory TOTP trust domain. It must remain isolated.
 - The R120-B1 `users` table supports pending verification, active, suspended, deletion-pending and deleted states, normalized unique email, password hash and credential version.
 - R120-C1 provides cross-worker persistent sessions, but currently no HTTP route or middleware consumes them.
-- The existing requirements do not include an approved password-hashing package, email delivery/verification service, or customer-origin configuration.
+- C2 pins `argon2-cffi==25.1.0` and requires an explicit canonical HTTPS `TRADER_CUSTOMER_ORIGIN`. A transactional email provider and customer signup/recovery flow are still absent.
 
 ## Required C2 boundary
 
@@ -42,7 +42,26 @@ The reconstructed R119 source used by the passing R120 CI workflow was inspected
 - Do not expose registration, password reset, email verification, or customer account provisioning until a real transactional email provider, one-time token storage, token expiry, resend throttling, anti-enumeration responses and recovery audit trail exist.
 - No production database migration or deployment is part of this source-only branch validation.
 
-## Acceptance tests before C2 can be called complete
+## Implemented C2 boundary
+
+- Dedicated `routers/customer_auth.py`, mounted by `app.py` only in the PostgreSQL-backed composition; the legacy application `guard()` and separate operator router are unchanged.
+- Routes: `POST /api/customer-auth/login`, `GET /api/customer-auth/me`, `GET /api/customer-auth/csrf`, `POST /api/customer-auth/logout`, and `POST /api/customer-auth/logout-all`.
+- Argon2id parameters: time cost 3, memory cost 65,536 KiB, parallelism 1, 32-byte hash and 16-byte salt; a successful login rehashes obsolete parameters and increments the credential version.
+- Login requires an active account with a verified email. The session store also rechecks both predicates on every validation, so later suspension or email-unverification invalidates the session.
+- Persistent throttling reuses `OrderRepository.reserve_user_auth_attempt` with three hashed keys (socket-peer IP 100/10 min, normalized account 10/10 min, IP+account 5/10 min). Errors in the throttle fail closed. An integration test proves the pair limit survives a new router instance.
+- Cookie: `trader_customer_session`, `Secure`, `HttpOnly`, `SameSite=Strict`, host-only, path `/api/customer-auth`, max-age 43,200 seconds. Session idle lifetime is 30 minutes and the absolute maximum is 12 hours.
+- CSRF token is random and returned only to the client; only its SHA-256 digest is persisted in `user_sessions.csrf_token_hash`. Unsafe requests require exact configured Origin, JSON content type and constant-time token comparison. The CSRF rotation route invalidates the previous token.
+- Migration `2d120c2a2026` adds only the nullable digest field; existing sessions do not gain an implicit CSRF token.
+
+## PostgreSQL 16 validation — complete
+
+[GitHub Actions run 46330321941](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46330321941) completed with success on 2026-11-30. It applied the Alembic chain through `2d120c2a2026`, ran **36 tests successfully** (10 identity schema, 10 shared-session, 16 customer-auth tests), and generated a static inventory with 263 source files, 60 production route decorators, 13 router mounts, 23 SQLAlchemy model candidates, 308 external-sink candidates and zero parse errors. The review archive SHA-256 was independently recomputed and matched the artifact manifest.
+
+Branch head at validation: `e2f0a3022edd7b5c7c1cd2aedeea49f5f9759653`. `main` remained at `22e4c7ffc43fb0dd5d3277a4822fa17f710774f6`.
+
+## Acceptance coverage
+
+
 
 - Active verified user can authenticate; all other account states fail closed.
 - Correct password succeeds; incorrect password and nonexistent email have indistinguishable public error behavior.
