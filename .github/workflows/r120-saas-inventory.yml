@@ -479,8 +479,7 @@ jobs:
           set -euo pipefail
           payload="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/r120-e2-source"
           mkdir -p "$TRADER_PRO_SOURCE/tests"
-          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload/worker-log.patch"
-          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload/worker-log.patch"
+          install -D "$payload/customer_email_worker.py" "$TRADER_PRO_SOURCE/customer_email_worker.py"
           install -D "$payload/customer_email_outbox_health.py" "$TRADER_PRO_SOURCE/customer_email_outbox_health.py"
           install -D "$payload/tests/test_r120_e2_outbox_health.py" "$TRADER_PRO_SOURCE/tests/test_r120_e2_outbox_health.py"
           python -m py_compile "$TRADER_PRO_SOURCE/customer_email_worker.py" "$TRADER_PRO_SOURCE/customer_email_outbox_health.py" "$TRADER_PRO_SOURCE/tests/test_r120_e2_outbox_health.py"
