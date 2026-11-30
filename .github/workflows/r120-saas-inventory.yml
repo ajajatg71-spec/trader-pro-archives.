@@ -560,6 +560,46 @@ jobs:
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$host_config_patch"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$host_config_patch"
           cd "$TRADER_PRO_SOURCE"
+          python - <<'PY'
+          from pathlib import Path
+
+          path = Path(".env.example")
+          lines = path.read_text(encoding="utf-8").splitlines()
+
+          def ensure_default(key: str, value: str, *, before: str | None = None) -> None:
+              prefix = key + "="
+              matches = [i for i, line in enumerate(lines) if line.startswith(prefix)]
+              if len(matches) > 1:
+                  raise SystemExit(f"Duplicate {key} in .env.example")
+              expected = prefix + value
+              if matches:
+                  if lines[matches[0]] != expected:
+                      raise SystemExit(f"Unsafe default for {key} in .env.example")
+                  return
+              if before:
+                  positions = [i for i, line in enumerate(lines) if line.startswith(before + "=")]
+                  if len(positions) != 1:
+                      raise SystemExit(f"Cannot safely place {key} in .env.example")
+                  lines.insert(positions[0], expected)
+              else:
+                  lines.append(expected)
+
+          ensure_default("TRADER_CUSTOMER_HOST_MODE", "shared", before="TRADER_CUSTOMER_API_ENABLED")
+          for key, value in (
+              ("TRADER_CUSTOMER_APP_API_ENABLED", "false"),
+              ("TRADER_CUSTOMER_APP_LIFECYCLE_ENABLED", "false"),
+              ("TRADER_CUSTOMER_APP_EMAIL_DELIVERY_READY", "false"),
+              ("CUSTOMER_APP_PORT", "8001"),
+          ):
+              ensure_default(key, value)
+          if not any("Service Compose dédié au client" in line for line in lines):
+              lines.extend([
+                  "",
+                  "# Service Compose dédié au client : démarrer explicitement avec --profile customer.",
+                  "# Le mode est isolé et le moteur reste en simulation ; clés Alpaca non requises.",
+              ])
+          path.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+          PY
           grep -Fq 'TRADER_CUSTOMER_HOST_MODE: ${TRADER_CUSTOMER_HOST_MODE:-shared}' compose.yaml
           grep -Fq 'TRADER_CUSTOMER_HOST_MODE=shared' .env.example
           grep -Fq 'customer_app:' compose.yaml
