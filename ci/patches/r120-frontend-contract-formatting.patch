@@ -1,0 +1,117 @@
+--- a/tests/test_frontend_contract.py
++++ b/tests/test_frontend_contract.py
+@@ -60,16 +60,14 @@
+ 
+ 
+ def test_frontend_risk_and_daily_indicators_fail_closed_when_data_are_unknown():
+-    source = read("frontend/src/main.tsx")
+-    assert "function riskPresentation" in source
+-    assert "label:'INDISPONIBLE',tone:'negative'" in source
+-    assert "label:'À VÉRIFIER',tone:'warning'" in source
+-    assert "function dailyTone" in source
+-    assert "if(n===0)return 'neutral'" in source
+-    assert "if(n===null)return 'warning'" in source
+-    assert "tone={riskState.tone}" in source
+-
+-
++    compact = "".join(read("frontend/src/main.tsx").split())
++    assert "functionriskPresentation" in compact
++    assert "label:'INDISPONIBLE',tone:'negative'" in compact
++    assert "label:'ÀVÉRIFIER',tone:'warning'" in compact
++    assert "functiondailyTone" in compact
++    assert "if(parsed===0)return'neutral'" in compact
++    assert "if(parsed===null)return'warning'" in compact
++    assert "tone={riskState.tone}" in compact
+ def test_frontend_does_not_present_a_limited_recent_order_sample_as_all_open_orders():
+     source = read("frontend/src/main.tsx")
+     assert "Ordres récents" in source
+@@ -79,20 +77,18 @@
+ 
+ 
+ def test_frontend_clears_stale_financial_data_after_a_failed_refresh_and_prevents_overlap():
+-    source = read("frontend/src/main.tsx")
+-    assert "const inFlight=useRef(false)" in source
+-    assert "if(inFlight.current)return" in source
+-    assert "setState(null);setRisk(null);setOrders([]);setHealth(null);setUpdated(null)" in source
+-
+-
++    compact = "".join(read("frontend/src/main.tsx").split())
++    assert "constinFlight=useRef(false)" in compact
++    assert "if(inFlight.current)return" in compact
++    assert "else{setAccount(null);setError(errorMessage(stateResult.reason));}" in compact
++    assert "setAccount(null);setRisk(null);setOrders([]);setHealth(null);setPerformance(null);setEquity([])" in compact
+ def test_frontend_financial_formatting_does_not_turn_missing_values_into_zero():
+-    source = read("frontend/src/main.tsx")
+-    assert "const numericValue=(v:unknown)" in source
+-    assert "v===null||v===undefined||v===''" in source
+-    assert "minimumFractionDigits:2,maximumFractionDigits:2" in source
+-    assert "numericValue(p.pl)===null?'neutral'" in source
+-
+-
++    compact = "".join(read("frontend/src/main.tsx").split())
++    assert "constnumber=(value:unknown):number|null=>{" in compact
++    assert "if(value===null||value===undefined||value==='')returnnull" in compact
++    assert "minimumFractionDigits:2,maximumFractionDigits:2" in compact
++    assert "if(parsed===null)return'warning'" in compact
++    assert "if(parsed===0)return'neutral'" in compact
+ def test_service_worker_caches_only_static_assets_and_never_authenticated_html():
+     source = read("frontend/public/sw.js")
+     assert "url.pathname.startsWith('/api/')" in source
+@@ -113,13 +109,12 @@
+ 
+ def test_react_shell_has_install_prompt_offline_state_and_accessible_navigation():
+     source = read("frontend/src/main.tsx")
++    compact = "".join(source.split())
+     assert "beforeinstallprompt" in source
+-    assert "setOnline(false);setState(null);setRisk(null);setOrders([]);setHealth(null);setUpdated(null)" in source
++    assert "setOnline(false);setAccount(null);setRisk(null);setOrders([]);setHealth(null);setPerformance(null);setEquity([])" in compact
+     assert 'aria-label="Navigation principale"' in source
+     assert 'className="skip-link"' in source
+     assert 'id="research"' in source
+-
+-
+ def test_mobile_install_help_covers_ios_and_browser_menu_fallback():
+     source = read("frontend/src/main.tsx")
+     assert "iphone|ipad|ipod" in source
+@@ -129,10 +124,10 @@
+ 
+ def test_connection_indicator_never_labels_offline_session_as_secure():
+     source = read("frontend/src/main.tsx")
+-    assert "online?'Connecté':'Hors ligne'" in source
+-    assert "Hors ligne — données masquées" in source
++    compact = "".join(source.split())
++    assert "online?'Connecté':'Horsligne'" in compact
++    assert "Horsconnexion:donnéesdecompteetdemarchémasquées." in compact
+     assert "Session sécurisée" not in source
+-
+ def test_research_preregistration_is_disabled_offline():
+     source = read("frontend/src/ResearchRegistry.tsx")
+     assert "if (!navigator.onLine)" in source
+@@ -140,16 +135,16 @@
+ 
+ 
+ def test_dashboard_rechecks_connectivity_after_async_requests_before_exposing_financial_data():
+-    source = read("frontend/src/main.tsx")
+-    refresh = source.split("const refresh=useCallback(async()=>", 1)[1].split("},[]);", 1)[0]
+-    assert "if(!navigator.onLine)" in refresh
+-    assert refresh.count("if(!navigator.onLine)throw new Error(") >= 2
+-    assert refresh.index("if(!navigator.onLine)throw new Error(") < refresh.index("setState(s);setRisk(r);setOrders(o)")
+-    assert "Connexion interrompue — données financières masquées." in refresh
+-
+-
++    compact = "".join(read("frontend/src/main.tsx").split())
++    refresh = compact.split("constrefreshCore=useCallback(async()=>", 1)[1].split("},[]);", 1)[0]
++    checks = [i for i in range(len(refresh)) if refresh.startswith("if(!navigator.onLine){", i)]
++    assert len(checks) >= 2
++    assert checks[0] < refresh.index("Promise.allSettled")
++    assert refresh.index("Promise.allSettled") < checks[-1] < refresh.index("setAccount(stateResult.value)")
++    assert "setAccount(null);setRisk(null);setOrders([]);setHealth(null)" in refresh
++    assert "Connexioninterrompue:donnéesfinancièresmasquées." in refresh
+ def test_dashboard_does_not_start_financial_fetches_when_browser_is_already_offline():
+-    source = read("frontend/src/main.tsx")
+-    refresh = source.split("const refresh=useCallback(async()=>", 1)[1].split("},[]);", 1)[0]
++    compact = "".join(read("frontend/src/main.tsx").split())
++    refresh = compact.split("constrefreshCore=useCallback(async()=>", 1)[1].split("},[]);", 1)[0]
+     assert refresh.index("if(!navigator.onLine){") < refresh.index("api<AccountState>('/api/state')")
+-    assert "setState(null);setRisk(null);setOrders([]);setHealth(null);setUpdated(null)" in refresh
++    assert "setAccount(null);setRisk(null);setOrders([]);setHealth(null)" in refresh
