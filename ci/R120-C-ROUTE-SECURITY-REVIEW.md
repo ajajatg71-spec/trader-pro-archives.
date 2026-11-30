@@ -16,8 +16,8 @@ This is a first-pass manual classification of the 67 statically discovered FastA
 | Customer data API v1 | 7 | Persisted customer session dependency, server-derived owner/account context, transaction-local RLS context, separate least-privilege PostgreSQL pool; account resolver narrows to Alpaca Paper | Suitable for isolated preproduction only; feature flag remains off by default |
 | Customer authentication | 5 | Dedicated customer login/session endpoints; exact HTTPS Origin, secure cookies, CSRF, persistent throttling and session revocation | Keep separate from legacy app login; validate reverse proxy and cookie scope before public exposure |
 | Operator safety | 2 | Separate Basic credential + TOTP, persistent atomic throttling and replay counter; unavailable if PostgreSQL/operator secrets are absent | Operator-only; never expose through customer-facing host |
-| Legacy authenticated API/UI | 39 | Shared installation APP_PASSWORD signed cookie; HTTPS required; non-GET requests require x-trader anti-CSRF header | Not a tenant identity boundary; do not treat as customer SaaS API |
-| Public/static/entry pages | 14 | Includes health, login entry, Portfolio Lab public demo pages and static PWA assets | Confirm each endpoint exposes no account/customer data; expected public surface only |
+| Legacy authenticated API/UI | 42 | Shared installation APP_PASSWORD signed cookie; HTTPS required; non-GET requests require x-trader anti-CSRF header | Not a tenant identity boundary; do not treat as customer SaaS API |
+| Public/static/entry pages | 11 | Includes health, login entry, Portfolio Lab public demo pages and static PWA assets | Confirm each endpoint exposes no account/customer data; expected public surface only |
 
 Counts are a coarse route classification from the discovered paths and source wiring; they do not imply all endpoints in a class have identical response sensitivity.
 
