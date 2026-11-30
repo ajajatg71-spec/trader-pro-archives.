@@ -500,7 +500,6 @@ jobs:
           TRUSTED_PROXY_IPS="10.44.0.8/32" \
           TRADER_CUSTOMER_DATABASE_URL="$TRADER_CUSTOMER_DATABASE_URL" \
           python scripts/r120_customer_runtime_smoke.py
-          python scripts/r120_customer_tenant_isolation.py
           python scripts/r120_legacy_operator_rls_probe.py
           python scripts/r120_customer_tenant_isolation.py
           python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py tests/test_r120_b2_account_ownership_schema.py tests/test_r120_b2_scoped_repositories.py tests/test_r120_b2_c_research_isolation.py tests/test_r120_b2_d_customer_api.py tests/test_hypothesis_registry.py tests/test_hypothesis_registry_persistence.py tests/test_research_registry_router.py tests/test_r120_b2_e_rls.py tests/test_r120_b2_f_customer_runtime.py tests/test_r120_b2_g_deployment_preflight.py
