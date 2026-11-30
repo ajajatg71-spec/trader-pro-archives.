@@ -747,7 +747,7 @@ jobs:
               """)).scalars().all()
               assert "r120_legacy_operator_compat" in export_policies, export_policies
               assert not any(name.startswith("r120_customer_") for name in export_policies), export_policies
-              email_worker_exists = conn.scalar(text("SELECT 1 FROM pg_roles WHERE rolname='trader_customer_email_worker'"))
+              email_worker_exists = conn.scalar(text("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='trader_customer_email_worker')"))
               assert email_worker_exists is True
           token_indexes = {x["name"] for x in inspector.get_indexes("customer_action_tokens")}
           assert "uq_customer_action_tokens_one_active" in token_indexes
