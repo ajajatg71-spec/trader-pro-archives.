@@ -584,10 +584,11 @@ jobs:
           install -D "$migration" "$TRADER_PRO_SOURCE/alembic/versions/9f120e3a2026_worker_runtime_and_export_jobs.py"
           install -D "$payload/provision_customer_email_worker_role.py" "$TRADER_PRO_SOURCE/scripts/provision_customer_email_worker_role.py"
           install -D "$payload/probe_customer_email_worker_role.py" "$TRADER_PRO_SOURCE/scripts/probe_customer_email_worker_role.py"
+          install -D "$payload/probe_customer_email_worker_rls.py" "$TRADER_PRO_SOURCE/scripts/probe_customer_email_worker_rls.py"
           install -D "$payload/test_r120_e4_d6_export_jobs.py" "$TRADER_PRO_SOURCE/tests/test_r120_e4_d6_export_jobs.py"
           install -D "$payload/customer_email_worker_runtime.py" "$TRADER_PRO_SOURCE/customer_email_worker_runtime.py"
           install -D "$payload/test_r120_e5_worker_runtime.py" "$TRADER_PRO_SOURCE/tests/test_r120_e5_worker_runtime.py"
-          python -m py_compile "$TRADER_PRO_SOURCE/db/models.py" "$TRADER_PRO_SOURCE/customer_email_worker.py" "$TRADER_PRO_SOURCE/customer_email_worker_runtime.py" "$TRADER_PRO_SOURCE/alembic/versions/9f120e3a2026_worker_runtime_and_export_jobs.py" "$TRADER_PRO_SOURCE/scripts/provision_customer_email_worker_role.py" "$TRADER_PRO_SOURCE/scripts/probe_customer_email_worker_role.py" "$TRADER_PRO_SOURCE/tests/test_r120_e4_d6_export_jobs.py" "$TRADER_PRO_SOURCE/tests/test_r120_e5_worker_runtime.py"
+          python -m py_compile "$TRADER_PRO_SOURCE/db/models.py" "$TRADER_PRO_SOURCE/customer_email_worker.py" "$TRADER_PRO_SOURCE/customer_email_worker_runtime.py" "$TRADER_PRO_SOURCE/alembic/versions/9f120e3a2026_worker_runtime_and_export_jobs.py" "$TRADER_PRO_SOURCE/scripts/provision_customer_email_worker_role.py" "$TRADER_PRO_SOURCE/scripts/probe_customer_email_worker_role.py" "$TRADER_PRO_SOURCE/scripts/probe_customer_email_worker_rls.py" "$TRADER_PRO_SOURCE/tests/test_r120_e4_d6_export_jobs.py" "$TRADER_PRO_SOURCE/tests/test_r120_e5_worker_runtime.py"
           cd "$TRADER_PRO_SOURCE"
           python -m pytest -q tests/test_r120_e4_d6_export_jobs.py tests/test_r120_e5_worker_runtime.py tests/test_r120_e3_worker_heartbeat.py
 
@@ -792,6 +793,7 @@ jobs:
           export TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_URL="$(python -c 'import os; from sqlalchemy.engine import make_url; print(make_url(os.environ["DATABASE_URL"]).set(username="trader_customer_email_worker", password=os.environ["TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_PASSWORD"]).render_as_string(hide_password=False))')"
           echo "::add-mask::$TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_URL"
           TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_URL="$TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_URL" python scripts/probe_customer_email_worker_role.py
+          TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_URL="$TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_URL" python scripts/probe_customer_email_worker_rls.py
           TRADER_CUSTOMER_API_ENABLED=true \
           TRADER_CUSTOMER_HOST_MODE=isolated \
           TRADER_CUSTOMER_ORIGIN="https://trader.example.test" \
@@ -982,6 +984,7 @@ jobs:
           assert any(f["path"] == "alembic/versions/8e120e3a2026_customer_worker_heartbeats.py" for f in d["files"])
           assert any(f["path"] == "alembic/versions/9f120e3a2026_worker_runtime_and_export_jobs.py" for f in d["files"])
           assert any(f["path"] == "customer_email_worker_runtime.py" for f in d["files"])
+          assert any(f["path"] == "scripts/probe_customer_email_worker_rls.py" for f in d["files"])
           print("R120-A/B1/C1/C2/B2-A/B2-B/B2-C/B2-D/B2-E/B2-F/B2-G/D1/D2/D3/D4/D5/D6/E1/E2/E3 inventory integrity checks passed.")
           PY
 
