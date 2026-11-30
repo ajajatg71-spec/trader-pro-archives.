@@ -8,7 +8,7 @@
  from sqlalchemy.orm import Mapped, mapped_column, relationship
  from sqlalchemy.types import JSON
  from .base import Base
-@@ -501,5 +501,44 @@
+@@ -501,5 +501,54 @@
          CheckConstraint(
              "last_error_code IS NULL OR last_error_code IN ('batch_failed','provider_unavailable','configuration_invalid','database_unavailable')",
              name="ck_customer_worker_heartbeat_error_code",
@@ -65,7 +65,7 @@
 +    )
 --- a/customer_email_worker.py
 +++ b/customer_email_worker.py
-@@ -107,7 +107,10 @@
+@@ -107,6 +107,9 @@
          try:
              with session_factory() as db:
 -                user = db.get(UserRecord, claim.user_id)
