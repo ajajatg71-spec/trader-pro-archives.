@@ -1,6 +1,6 @@
 --- a/DEPLOY.md
 +++ b/DEPLOY.md
-@@ -87,5 +87,11 @@
+@@ -87,5 +87,9 @@
  ## Limites connues
  
 -- Le build Docker exige `frontend/package-lock.json`. Il n'est pas encore présent dans cette archive. Solution préparée : lancer `bash scripts/prepare_frontend_build.sh` depuis un environnement avec accès au registre npm, ou exécuter le workflow GitHub Actions `Frontend and Docker build validation`. Le workflow génère le vrai lockfile à partir du `package.json`, exécute `npm ci`, le typecheck, le build Vite et le build Docker, puis conserve le lockfile comme artefact à examiner et à intégrer au dépôt. Le workflow ne dépend pas d'un cache npm basé sur un lockfile absent.
