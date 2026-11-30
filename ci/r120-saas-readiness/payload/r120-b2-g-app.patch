@@ -1,6 +1,7 @@
 --- a/app.py
 +++ b/app.py
-@@ -866,27 +866,22 @@
+@@ -867,23 +867,18 @@
+ # It is opt-in and remains unmounted unless the operator explicitly enables it
  # and provides a dedicated DSN. Authentication and persistent API throttling
  # continue to use the separate privileged control-plane factory above.
 -CUSTOMER_API_ENABLED_VALUE = os.getenv("TRADER_CUSTOMER_API_ENABLED", "").strip().lower()
@@ -28,4 +29,3 @@
      try:
          CUSTOMER_RUNTIME_ENGINE, CUSTOMER_DATA_SESSION_FACTORY = build_customer_runtime_session_factory(
              CUSTOMER_DATABASE_URL
-*** End Patch
