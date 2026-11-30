@@ -52,7 +52,7 @@
    trader_pro_state:
 --- a/.env.example
 +++ b/.env.example
-@@ -29,8 +29,18 @@
+@@ -29,8 +29,19 @@
  # API client : désactivée tant que déploiement, KMS et revue de sécurité ne sont pas validés.
 +#
 +# Le mode shared interdit l'exposition SaaS. Utiliser isolated uniquement
