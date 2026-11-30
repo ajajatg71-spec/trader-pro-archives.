@@ -62,20 +62,32 @@
 +            postgresql_where=text("status IN ('queued','running')"),
 +            sqlite_where=text("status IN ('queued','running')"),
 +        ),
-+    )
---- a/customer_email_worker.py
++    )--- a/customer_email_worker.py
 +++ b/customer_email_worker.py
 @@ -15,1 +15,1 @@
 -from sqlalchemy import select
 +from sqlalchemy import select, text
-@@ -107,6 +107,13 @@
+@@ -27,1 +27,10 @@
+ _LOGGER = logging.getLogger("trader_pro.customer_email_worker")
++
++def _set_worker_context(db, worker_id: str) -> None:
++    """Set lease identity on PostgreSQL; keep SQLite tests portable."""
++    bind = db.get_bind()
++    if getattr(getattr(bind, "dialect", None), "name", None) == "postgresql":
++        db.execute(
++            text("SELECT set_config('app.worker_id', :worker_id, true)"),
++            {"worker_id": worker_id},
++        )
+@@ -91,2 +91,3 @@
+     with session_factory.begin() as db:
+-        rows = claim_customer_emails(db, worker_id=worker_id, limit=limit, lease_seconds=lease_seconds)
++        _set_worker_context(db, worker_id)
++        rows = claim_customer_emails(db, worker_id=worker_id, limit=limit, lease_seconds=lease_seconds)
+@@ -107,6 +107,10 @@
          try:
              with session_factory() as db:
 -                user = db.get(UserRecord, claim.user_id)
-+                db.execute(
-+                    text("SELECT set_config('app.worker_id', :worker_id, true)"),
-+                    {"worker_id": worker_id},
-+                )
++                _set_worker_context(db, worker_id)
 +                user = db.execute(
 +                    select(UserRecord.id, UserRecord.status, UserRecord.email_normalized, UserRecord.email_verified_at)
 +                    .where(UserRecord.id == claim.user_id)
@@ -83,13 +95,3 @@
                  eligible = user is not None and (
                      (claim.purpose == "email_verification" and user.status == "pending_verification")
                      or (claim.purpose == "password_reset" and user.status == "active" and user.email_verified_at is not None)
---- a/customer_email_worker.py
-+++ b/customer_email_worker.py
-@@ -91,2 +91,6 @@
-     with session_factory.begin() as db:
--        rows = claim_customer_emails(db, worker_id=worker_id, limit=limit, lease_seconds=lease_seconds)
-+        db.execute(
-+            text("SELECT set_config('app.worker_id', :worker_id, true)"),
-+            {"worker_id": worker_id},
-+        )
-+        rows = claim_customer_emails(db, worker_id=worker_id, limit=limit, lease_seconds=lease_seconds)
