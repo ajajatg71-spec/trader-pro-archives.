@@ -2,7 +2,7 @@
 
 Date: 2026-11-30
 Branch: `ci/r120-saas-readiness`
-Status: ownership design complete; B2-A additive schema migration staged for isolated PostgreSQL validation; no route switch performed
+Status: B2-A additive schema and B2-B scoped repository foundation validated on isolated PostgreSQL 16 (58 tests passed); B2-C research-family ownership remains; no customer route switch performed
 
 ## 1. Purpose and security decision
 
