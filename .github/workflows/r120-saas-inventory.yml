@@ -802,15 +802,48 @@ jobs:
           PY
           test -s "$RUNNER_TEMP/r120-source-review.tar.gz"
           sha256sum "$RUNNER_TEMP/r120-source-review.tar.gz" > "$RUNNER_TEMP/r120-source-review.tar.gz.sha256"
+          # Separate complete developer package: include tests, but keep secrets and local artifacts excluded.
+          tar -czf "$RUNNER_TEMP/r120-complete-source.tar.gz" \
+            --exclude='.git' --exclude='.venv' --exclude='venv' --exclude='node_modules' \
+            --exclude='__pycache__' --exclude='.pytest_cache' \
+            --exclude='*.db' --exclude='*.sqlite' --exclude='*.sqlite3' \
+            --exclude='*.pem' --exclude='*.key' --exclude='*.crt' \
+            -C "$package_source" .
+          ARCHIVE_PATH="$RUNNER_TEMP/r120-complete-source.tar.gz" python - <<'PY'
+          import os
+          import tarfile
+          from pathlib import PurePosixPath
+          archive_path = os.environ["ARCHIVE_PATH"]
+          with tarfile.open(archive_path, "r:gz") as archive:
+              names = archive.getnames()
+          basenames = [PurePosixPath(name).name for name in names]
+          forbidden = [
+              name for name, base in zip(names, basenames)
+              if base in {"history.jsonl", ".env"}
+              or base.endswith(".orig")
+              or base.endswith(".tsbuildinfo")
+              or base.endswith((".pem", ".key", ".crt"))
+              or (base.startswith(".env.") and base != ".env.example")
+          ]
+          test_files = [name for name in names if "/tests/" in name and name.endswith(".py")]
+          assert not forbidden, f"Unsafe complete-source entries: {forbidden}"
+          assert ".env.example" in basenames, ".env.example missing"
+          assert len(test_files) >= 100, f"Expected a substantial test suite, found {len(test_files)}"
+          print(f"Complete developer source verified: {len(names)} entries, {len(test_files)} test modules.")
+          PY
+          test -s "$RUNNER_TEMP/r120-complete-source.tar.gz"
+          sha256sum "$RUNNER_TEMP/r120-complete-source.tar.gz" > "$RUNNER_TEMP/r120-complete-source.tar.gz.sha256"
 
       - name: Upload R120-A inventory and isolated source review evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: trader-pro-r120-source-inventory-pg${{ matrix.postgres_version }}
+          name: trader-pro-r120-complete-source-pg${{ matrix.postgres_version }}
           path: |
             ${{ runner.temp }}/r120-inventory.json
             ${{ runner.temp }}/r120-source-review.tar.gz
             ${{ runner.temp }}/r120-source-review.tar.gz.sha256
+            ${{ runner.temp }}/r120-complete-source.tar.gz
+            ${{ runner.temp }}/r120-complete-source.tar.gz.sha256
           if-no-files-found: warn
           retention-days: 14
