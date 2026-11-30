@@ -3,14 +3,14 @@
 Date de référence : **30 novembre 2026**  
 Branche de travail : `ci/r120-saas-readiness`  
 HEAD de référence : suivre le HEAD live de `ci/r120-saas-readiness` (actualisé à chaque lot)  
-HEAD : `ba626d94fac2ff66713e57359f7f2c5128738df5`  
-PR : [#1 — R120 SaaS tenant isolation](https://github.com/ajajatg71-spec/trader-pro-archives./pull/1) — brouillon, ouvert, non fusionné ; 235 fichiers modifiés, 8 940 ajouts / 1 suppression.
+SHA du lot de code vérifié par R120 #160 : `c0ae5d19590fe93d79d65c12065765a7867d075b`  
+PR : [#1 — R120 SaaS tenant isolation](https://github.com/ajajatg71-spec/trader-pro-archives./pull/1) — brouillon, ouvert, non fusionné ; PR #1 toujours ouverte, en brouillon et non fusionnée.
 
 ## Synthèse exécutive
 
 Le projet a dépassé le stade de prototype local. Les fondations backend, PostgreSQL/Alembic, la PWA React/TypeScript, l'image Docker, les sauvegardes/restaurations en CI, les contrôles d'authentification et une première frontière SaaS multi-tenant sont documentés et testés dans des environnements isolés.
 
-**Les lots techniques R120 B1/C1/C2/B2-A à B2-G, D1 à D6 et E1 à E2 sont validés dans les environnements CI définis.** Les tests d'inscription/récupération et l'export interne sont validés en CI mais restent désactivés/non exposés en production. Cela ne représente pas le degré de préparation à une ouverture SaaS publique.
+**Les lots techniques R120 B1/C1/C2/B2-A à B2-G, D1 à D6 et E1 à E3 sont validés dans les environnements CI définis ; R120-F ajoute des assertions d'accès et laisse une revue manuelle de sécurité à mener.** Les tests d'inscription/récupération et l'export interne sont validés en CI mais restent désactivés/non exposés en production. Cela ne représente pas le degré de préparation à une ouverture SaaS publique.
 
 Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier : les critères d'une mise en production SaaS, les opérations Paper réelles, l'activation réelle des parcours de récupération/inscription, le monitoring hébergé, les revues sécurité/confidentialité et le déploiement effectif ne sont pas validés. Les déclarer terminés serait inexact.
 
@@ -20,7 +20,7 @@ Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier
 |---|---|---|---|
 | 1 — Audit, sauvegarde, sécurité, non-régression | **Avancé, revue initiale validée** | Comparaison V1 de six modules financiers, contrôles auth/risk, audits R115/R120, sauvegarde/restauration en CI | L'archive V1 originale n'est pas disponible pour refaire une comparaison exhaustive ; revue indépendante complète des flux/sinks restante |
 | 2 — Backend FastAPI modulaire | **Clos pour le périmètre défini** | Composition app, routers/services, dépendances injectées, six modules de calcul historiques conservés | Séparation complète des workers et exploitation distribuée relève de la phase 11 |
-| 3 — PostgreSQL, SQLAlchemy, Alembic | **Validé en CI isolée PG16 et PG18** | Matrice R120 #153 sur PostgreSQL 16/18, assertion SQL de version serveur, chaîne Alembic jusqu'à `8e120e3a2026`, RLS, grants, isolation HTTP, heartbeat E3 et 154 tests ciblés par version | Neon reste séparé : branche `trader-pro-r100-validation` encore sur `f19a6c3d8b42`, état `RECONCILING`, sans migrations R120 ; aucune écriture Neon n'a été faite |
+| 3 — PostgreSQL, SQLAlchemy, Alembic | **Validé en CI isolée PG16 et PG18** | Matrice R120 #160 sur PostgreSQL 16/18, assertion SQL de version serveur, chaîne Alembic jusqu'à `8e120e3a2026`, RLS, grants, isolation HTTP, heartbeat E3, sauvegarde/restauration complète et 154 tests ciblés par version | Neon reste séparé : branche `trader-pro-r100-validation` encore sur `f19a6c3d8b42`, état `RECONCILING`, sans migrations R120 ; aucune écriture Neon n'a été faite |
 | 4 — Market Data Engine | **Implémenté, validation fournisseur incomplète** | Provider chain, pagination Alpaca, timestamps, calendrier XNYS, couverture de séances, contrôles de fraîcheur et diagnostics | Deuxième fournisseur réel/failover opérationnel, monitoring persistant et revue complète des données ajustées |
 | 5 — Quantitative Engine | **Implémenté, validation empirique ouverte** | Parité historique, diagnostics multi-actifs, métriques de risque et calculs de recherche | Validation indépendante sur données historiques réelles, provenance, biais et robustesse multi-univers/régimes |
 | 6 — Multi-strategy Engine | **Implémenté, exploitation Paper non certifiée** | Stratégies déterministes, registre, pipeline de propositions et garde-fous de sélection | Exécution multi-compte réelle, approbation et cycle complet Paper |
@@ -28,7 +28,7 @@ Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier
 | 8 — Execution & reconciliation | **Socle logiciel avancé, cycle réel incomplet** | Ordres/fills persistés, inbox d'événements, retry/backoff, dead-letter, récupération ambiguë, réconciliation et protections Paper | Worker non déployé ; cycle authentifié d'ordre/fill/annulation/réconciliation Paper non exécuté dans le lot actuel |
 | 9 — Backtesting & OOS | **Méthodes avancées présentes, preuve marché ouverte** | 7 stratégies portefeuille et 43 règles mono-actif, walk-forward, Newey-West/HAC, Bonferroni, stress coûts et attribution de régimes | Résultats sur historiques réels ajustés, survivorship/look-ahead, spread, liquidité, concentration et validation indépendante |
 | 10 — Interface React/TypeScript/PWA | **Build de production validé** | `npm ci`, typecheck TypeScript, build Vite, artefact frontend, Docker et 8 espaces de travail | Tests utilisateurs, navigateurs mobiles/installabilité PWA et déploiement sur hébergement réel |
-| 11 — Docker, workers, monitoring, backups | **Socle runtime et heartbeat testés en CI ; exploitation hébergée incomplète** | Conteneur non-root, filesystem root read-only, health check, volume persistant, image Docker, backup/restore PG16/18 en CI, heartbeat worker PII-free et détection stale validés par R120 #153 | Superviseur worker réel, heartbeat continu, métriques persistantes, dashboards, alertes déployées, rôle DB worker dédié, rotation des secrets et exercices de restauration hébergés |
+| 11 — Docker, workers, monitoring, backups | **Socle runtime et heartbeat testés en CI ; exploitation hébergée incomplète** | Conteneur non-root, filesystem root read-only, health check, volume persistant, image Docker (R119), backup/restore PG16/18 en CI (R120 #160), heartbeat worker PII-free et détection stale validés | Superviseur worker réel, heartbeat continu, métriques persistantes, dashboards, alertes déployées, rôle DB worker dédié, rotation des secrets et exercices de restauration hébergés |
 | 12 — Validation Paper puis autorisation Live séparée | **Non autorisé / incomplet** | Garde-fous Paper-only, scripts read-only et préparation d'intégration | Clés Alpaca Paper non configurées dans ce lot ; aucun ordre Paper ; Live désactivé et soumis à une autorisation séparée |
 
 ## R120 — fondation SaaS multi-tenant
@@ -55,6 +55,7 @@ Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier
 | D6 export interne | Service JSON allowlisté et enveloppe AES-256-GCM en mémoire, scope propriétaire, secrets exclus ; validé CI PG16/18, aucun endpoint public ni téléchargement |
 | E1 readiness et logs sûrs | `/ready` fail-closed sur PostgreSQL ; compteurs worker sans PII |
 | E2 santé outbox | Pending dû, âge du plus ancien message dû, baux expirés, dead-letter ; alertes agrégées sans PII |
+| E3 heartbeat worker | Migration `8e120e3a2026`, index composite vérifié sur PG16/18, compteurs PII-free, détection stale et refus d'accès du rôle client ; run #160 vert |
 | E3 heartbeat worker | Table/migration `8e120e3a2026`, index composite vérifié, compteurs PII-free, détection stale et refus d'accès du rôle client ; validé PG16/18 au run #153 |
 
 **Preuve de validation PostgreSQL :** [GitHub Actions R120 run #140](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46523852839) — succès sur PostgreSQL 16 et 18, commit `c32f5a75ed476a6ef147516b8a6f41c3d4f9d8f5`.
@@ -133,7 +134,7 @@ Cet addendum remplace les chiffres R120 précédents pour l'état courant ; les 
 - HEAD actuel de `ci/r120-saas-readiness` : `ba626d94fac2ff66713e57359f7f2c5128738df5`.
 - [GitHub Actions R120 #153](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46529554312) : jobs PostgreSQL 16 et 18 **tous deux SUCCESS**.
 - Suite ciblée R120 : **154 passed, 0 failed, 1 avertissement de dépréciation non bloquant par version**.
-- Chaîne Alembic validée jusqu'à `8e120e3a2026), dont la migration E3 `customer_worker_heartbeats`.
+- Chaîne Alembic validée jusqu'à `8e120e3a2026`, dont la migration E3 `customer_worker_heartbeats`.
 - Assertions R120-F sur l'absence de privilèges du rôle client sur `customer_action_tokens`, `customer_email_outbox` et `customer_worker_heartbeats`.
 - L'artefact développeur PG16 contient 303 fichiers Python et 126 modules de tests Python. L'archive est assainie ; seul `.env.example` est présent parmi les fichiers d'environnement. Aucun vrai secret, fichier de base locale, fichier de clé privée, sauvegarde ou cache interdit n'a été trouvé dans les noms de fichiers de l'archive.
 - Une vérification locale complémentaire du paquet a exécuté les tests D6/E3 : **18 passed**. Cette vérification ne remplace pas la matrice CI PG16/18.
@@ -145,3 +146,26 @@ Cet addendum remplace les chiffres R120 précédents pour l'état courant ; les 
 2. E3/Phase 11 : supervision réelle du worker, identifiant d'instance orchestré, heartbeat pendant les appels longs, métriques persistantes, dashboards/alertes, rôle DB worker dédié, rotation des secrets et restauration hébergée.
 3. R120-F : revue manuelle des routes/sorties, proxy/TLS réel, tests d'abus/charge/rollback et approbations sécurité/confidentialité.
 4. Paper : après configuration des secrets par l'utilisateur, commencer par un smoke test strictement read-only ; aucun cycle d'ordre sans autorisation explicite.
+
+
+## Addendum consolidé — R120 #160, 30 novembre 2026
+
+Cet addendum remplace les références de validation précédentes pour le code actuellement vérifié. Le run #153 reste une preuve historique valable de la première intégration D6/E3 ; #158 et #160 confirment les corrections et contrôles supplémentaires.
+
+- Commit source vérifié par le run #160 : `c0ae5d19590fe93d79d65c12065765a7867d075b`.
+- [GitHub Actions R120 #160](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46531914394) : **SUCCESS PostgreSQL 16 et PostgreSQL 18**.
+- Sur chaque version : **154 tests ciblés R120 réussis**, un avertissement non bloquant ; **23 contrats React/PWA + R114 réussis**.
+- Alembic jusqu'à `8e120e3a2026`, contrôle RLS/grants/isolation tenant et absence d'accès du rôle client aux tables `customer_action_tokens`, `customer_email_outbox` et `customer_worker_heartbeats`.
+- Sauvegarde/restauration complète du schéma sur PG16 et PG18 validée : #155 avait échoué sur un seuil de comptage `>=30` alors que 26 tables attendues étaient restaurées ; le seuil a été remplacé par une liste explicite des 26 tables. #158 puis #160 sont verts avec les assertions de données legacy, index heartbeat, grants et RLS conservées.
+- Artefact PG16 du run #160 : 303 fichiers Python, dont 126 fichiers de tests dans `tests/`. Le paquet ne contient que `.env.example` parmi les fichiers d'environnement ; aucun fichier de base locale, clé privée, certificat, sauvegarde ou cache interdit détecté par le contrôle des noms de fichiers.
+- Vérification locale indépendante sur l'artefact #160 : `compileall` réussi ; contrats frontend/PWA **23 passed** ; tests D6/E3 **18 passed**.
+- [R119 #2](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46308194586), 29 novembre : **1 081 tests de régression réussis**, 205 subtests ; 14 tests d'intégration PostgreSQL, sauvegarde/restauration, `npm ci`, typecheck TypeScript, build Vite, build Docker et routes Portfolio Lab. Le test frontend historique périmé était exclu de cette suite et est désormais vérifié séparément par R120 #160.
+- Inventaire AST R120 #160 : 73 routes, 26 candidats de modèles SQLAlchemy, 423 points de sortie externes candidats, 17 montages de routeur, 0 erreur de parsing. Ces candidats restent `MANUAL_REVIEW_REQUIRED` ; l'inventaire AST ne vaut pas audit complet.
+- R120 #160 n'a pas déployé le service. Aucun accès/écriture Neon, aucun fournisseur email ou KMS réel, aucune connexion Alpaca, aucun ordre Paper/Live ; les drapeaux client restent désactivés et Live reste hors périmètre.
+
+### Priorités corrigées après ces preuves
+
+1. Revue manuelle R120-F de toutes les routes, modèles et sorties candidates, plus tests d'abus, charge, reverse proxy/TLS, cookies, CSRF, rollback et approbations sécurité/confidentialité.
+2. E3/Phase 11 : superviseur de worker réel, heartbeat continu pendant opérations longues, métriques persistantes, dashboards/alertes, rôle DB worker dédié, rotation des secrets, sauvegarde externe et exercice de restauration hébergé.
+3. D6 : réauthentification, endpoint authentifié, export asynchrone, téléchargement éphémère, registre de rétention/suppression, KMS et approbations juridiques.
+4. Phase 12 : configuration des secrets Alpaca par l'utilisateur, validation read-only Paper d'abord ; aucun ordre sans autorisation explicite.
