@@ -87,7 +87,7 @@ Ces groupes totalisent les 73 entrées inventoriées ; ils constituent une class
 - La connexion utilise des quotas persistants IP, compte et paire IP/compte ; les échecs de connexion ne doivent pas distinguer l'existence d'un compte.
 - Les routes lifecycle ne sont montées qu'avec `TRADER_CUSTOMER_LIFECYCLE_ENABLED`, une origine canonique HTTPS, des keyrings HMAC/AES-GCM valides, une limitation persistante et un drapeau explicite de livraison email.
 - Les demandes d'inscription et de récupération utilisent une réponse générique ; les jetons d'action sont à usage unique et l'outbox stocke un payload chiffré.
-- Deux réponses de succès de lifecycle renvoient actuellement l'UUID interne `user_id` après consommation d'un jeton valide. Le jeton est nécessaire pour atteindre ce chemin ; ce n'est pas à lui seul une prise de compte, mais cet identifiant n'est pas nécessaire au client à première vue. À décider avant ouverture publique : conserver une réponse `{ok:true}` sans UUID si aucune dépendance fonctionnelle ne l'exige.
+- **Corrigé dans le lot R162 :** les réponses de vérification email et de finalisation de récupération renvoient maintenant uniquement `{ok:true}` ; l'UUID interne n'est plus exposé au client. Les 8 tests D3-D5 sont verts sur PostgreSQL 16 et 18 dans [R120 #162](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46533645699).
 - Aucun fournisseur email réel n'est raccordé par cette validation et ces routes restent désactivées par défaut.
 
 **Surface historique et publique**
@@ -112,6 +112,18 @@ Le scan AST n'est ni une analyse taint complète ni un test d'intrusion. Les 73 
 3. Vérifier chaque route historique et chaque réponse publique pour l'authentification, les données retournées, les erreurs, les limites et l'accès indirect.
 4. Classer les 423 sorties par sensibilité et source d'entrée ; vérifier secrets/logs, SSRF, fichiers, commandes, broker et effets persistants.
 5. Compléter la revue des modèles d'identité, trading, audit, research et contrôle avec des tests tenant négatifs.
-6. Fermer la question de l'UUID `user_id` dans les réponses lifecycle et obtenir les approbations sécurité/confidentialité avant activation.
+6. Maintenir le contrat de réponse lifecycle minimal `{ok:true}` et faire valider le flux complet par la revue sécurité/confidentialité avant activation.
 
 Cette actualisation **ne lève pas** le blocage de revue manuelle et n'autorise ni ouverture SaaS, ni migration Neon, ni action de trading.
+
+
+## R162 — minimisation des réponses lifecycle
+
+Le contrôle de revue sur les réponses de succès D3 a été corrigé : les routes `POST /api/customer-lifecycle/email/verify` et `POST /api/customer-lifecycle/password-recovery/complete` renvoient désormais uniquement `{"ok":true}`. L'UUID interne consommé par le service de jetons n'est plus renvoyé au navigateur ; la consommation du jeton, l'activation du compte et la rotation de credential version restent inchangées.
+
+Preuves :
+- [R120 #162](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46533645699) : PostgreSQL 16 et 18 SUCCESS ; **8 tests lifecycle D3-D5** réussis dans chaque job.
+- Suite R120 intégrée : 154 tests réussis par version, 1 avertissement non bloquant.
+- Sauvegarde/restauration complète du schéma toujours verte sur PG16 et PG18.
+
+Cette correction réduit l'exposition d'identifiants internes, mais ne remplace pas l'audit manuel restant, la revue du reverse proxy/TLS réel, ni les approbations avant ouverture SaaS.
