@@ -1,0 +1,29 @@
+--- a/DEPLOY.md
++++ b/DEPLOY.md
+@@ -42,6 +42,29 @@
+ 
+ Le conteneur applicatif utilise un système de fichiers racine en lecture seule, supprime toutes les capabilities Linux, fonctionne sans root et conserve les données uniquement dans le volume `trader_pro_state`.
+ 
++## API client privée — prévol de configuration (désactivée par défaut)
++
++L'API client reste désactivée tant que `TRADER_CUSTOMER_API_ENABLED=false`. Ne l'active pas dans un environnement hébergé avant revue de sécurité et validation de la topologie réseau.
++
++Le fichier Compose transmet `TRADER_CUSTOMER_API_ENABLED` et `TRADER_CUSTOMER_DATABASE_URL`, mais leur valeur par défaut n'active pas l'API. Si une activation est autorisée ultérieurement, il faudra fournir :
++
++- `TRADER_CUSTOMER_API_ENABLED=true` explicitement ;
++- `TRADER_CUSTOMER_DATABASE_URL` vers la même base PostgreSQL que `DATABASE_URL`, avec un mot de passe distinct et le rôle exact `trader_customer_runtime` ;
++- `TRADER_CUSTOMER_ORIGIN` comme origine HTTPS publique canonique ;
++- `TRUSTED_PROXY_IPS` avec les adresses/CIDR précis du proxy inverse immédiat. Le proxy doit écraser `X-Forwarded-Proto`, jamais le transmettre aveuglément.
++
++Le prévol ne révèle jamais les DSN ni les secrets :
++
++```bash
++docker compose run --rm --no-deps app python scripts/customer_deployment_preflight.py
++```
++
++Ce contrôle valide uniquement la cohérence des variables ; il ne teste pas la connexion SQL. Au démarrage, l'application vérifie en plus que le login client est bien `trader_customer_runtime`, non propriétaire, sans privilège de contournement RLS, avec les politiques et privilèges attendus. Tout échec bloque le démarrage lorsque l'opt-in est activé.
++
++Le proxy réel, la livraison/rotation des secrets, les cookies `Secure`, l'origine et le comportement de `TRUSTED_PROXY_IPS` doivent être validés dans l'environnement de déploiement avant d'activer le drapeau. Ne jamais utiliser le DSN de contrôle comme DSN client.
++
+ ## 5. Vérifier sans envoyer d'ordre
+*** End Patch
