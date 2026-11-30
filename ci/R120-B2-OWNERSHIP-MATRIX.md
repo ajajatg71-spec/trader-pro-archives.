@@ -1,0 +1,126 @@
+# R120-B2 — Ownership and route-isolation matrix
+
+Date: 2026-11-30
+Branch: `ci/r120-saas-readiness`
+Status: source review and target ownership design; no B2 data migration or route switch performed
+
+## 1. Purpose and security decision
+
+R120-C2 authenticates an individual user. It does **not** make the legacy trading data multi-tenant. The reconstructed R119 source still contains one process-wide broker adapter, process-wide strategy/configuration state, global history, and persisted trading tables without customer ownership columns.
+
+Therefore, the C2 cookie must not be accepted as authorization for any pre-existing portfolio, order, strategy, risk, account, reconciliation, or history route. A customer session identifies a user; a separately validated trading-account context must authorize each data operation.
+
+This review covers the 60 route decorators and 23 SQLAlchemy model candidates in the final C2 inventory. Static counts are inventory signals, not proof of ownership safety.
+
+## 2. Route policy matrix
+
+The table describes the **future policy**, not a claim that the routes are already customer-enabled. Until the relevant B2 repository and ownership tests pass, legacy guards remain the only accepted authorization for legacy routes.
+
+| Route family | Current routes | Future policy |
+|---|---|---|
+| Customer identity | `/api/customer-auth/login`, `/me`, `/csrf`, `/logout`, `/logout-all` | C2 customer session only; no trading-data authority |
+| Static public assets | `/manifest.webmanifest`, `/sw.js`, `/offline.html`, `/icon-192.png`, `/icon-512.png` | Public; static assets only |
+| Public health | `/health` | Public liveness only; no broker, tenant, database or secret details |
+| Public Portfolio Lab | `/portfolio-lab`, `/portfolio-lab/demo`, `/portfolio-lab/analyzer` | Public only while fixed static HTML/demo data remain independent of private account state |
+| Shared market-data/research candidates | `/api/market-data/ohlcv`; `/api/research/candles/analysis`; `/api/research/strategies/catalog`; `/api/research/strategies/{kind}/dry-run`; `/api/research/strategies/scoreboard`; `/api/research/portfolio-strategies/{kind}/backtest`; `/api/research/portfolio-strategies/scoreboard`; `/api/research/portfolio-strategies/{kind}/dry-run` | Stateless/shared data; may be available to verified customers only after quotas, abuse limits, and cost controls. They must not read another account's positions, risk limits, or private state |
+| Market-data operations | `/api/market-data/providers` | Operator/operations only; provider health and configuration is not a customer feature |
+| Shared news candidate | `/api/news` | Potential customer feature after rate limiting; no account data; normalize symbols and cap work |
+| Legacy login trust domain | `/login`, `POST /api/login`, `POST /api/logout`, `POST /api/logout_all` | Legacy installation/operator authentication only; never interchangeable with C2 customer cookies |
+| Legacy dashboard and configuration | `/`, `/api/state`, `POST /api/config`, `POST /api/follow`, `POST /api/congress` | Operator/legacy domain until re-designed as explicit per-user/per-account resources; current implementation reads/writes process-wide broker and `ST` state |
+| Account/portfolio analytics | `/api/equity`, `/api/decisions`, `/api/opportunities`, `/api/calendar`, `/api/compare`, `/api/backtest`, `/api/performance`, `/api/tax`, `/api/risk` | Account-scoped; no C2-only access. Each query and mutation must be constrained by the authorized `trading_account_id` |
+| Strategy and signal | `/api/signals`, `POST /api/strategy/run`, `POST /api/strategy` | Account-scoped because held positions, strategy configuration, risk limits, execution state and/or persisted proposals are currently global |
+| Orders and execution | `/api/orders`, `POST /api/plan`, `/api/rebalance`, `/api/approve/{oid}`, `/api/reject/{oid}`, `/api/cancel/{oid}`, `/api/pause` | Highest-risk account-scoped group. Requires account authorization inside the same transaction as list, approve, reject, cancel, pause and persistence operations. Never authorize by order ID alone |
+| History | `/api/history` | Account-scoped for customer activity. Platform/operator audit events remain a separate privileged stream |
+| Research registry | `/api/research/registry/families` POST and GET (router prefix plus `/families`) | Private by default to the creating user. List and result mutations must filter by owner. A deliberate publish/share capability would be a separate feature |
+| Reconciliation | `POST /api/reconciliation/run` | Platform/operator-only while it is wired to one global broker and system safety state. Future per-account reconciliation must accept only a server-validated account context |
+| Database diagnostics | `/api/system/database` | Operator/operations only |
+| Detailed broker health | `/api/health` under analytics | Operator-only; it exposes broker status, mode, pause and process diagnostics |
+| Operator safety | Actual prefix is `/api/operator/system-safety` for GET and POST | Separate operator password + TOTP domain only; never a customer route |
+
+### Explicit default-deny rule
+
+All 60 route decorators remain in one of these states: public by narrow static/liveness exception; shared research candidate subject to quota; legacy/operator-only; or account/user scoped but not customer-enabled. A route is not customer-safe merely because it has `Depends(guard)`: that dependency checks the installation-wide legacy session, not a C2 principal or an account owner.
+
+## 3. Current schema ownership findings
+
+### Already owned
+
+| Table | Current ownership | B2 action |
+|---|---|---|
+| `users` | Primary key is the customer identity | Keep as identity root; no client-supplied user ID may override the session principal |
+| `trading_accounts` | `owner_user_id` FK to `users.id` | Use as the only account-ownership authority; enforce owner immutability and active account state |
+| `broker_credentials` | `trading_account_id` FK, one row per account | Access only after account ownership check; encryption/key management is a separate credential-service gate |
+| `user_sessions` | `user_id` FK to `users.id` | Keep session ownership; never use a session token as account ownership |
+
+### Customer/account records that currently lack account scope
+
+| Table | Current gap | Required B2 scope |
+|---|---|---|
+| `orders` | No `trading_account_id`; order IDs are currently looked up independently of a user | Add account FK; all order readers/writers require account predicate. Approve/reject/cancel must verify ownership atomically |
+| `fills` | References only `orders.id` | Add account scope or a composite FK through the order; prevent cross-account child linkage |
+| `account_snapshots` | No account key | Add account FK and account/time index |
+| `position_snapshots` | No account key | Add account FK and account/time/symbol index |
+| `strategy_proposals` | No account key | Add account FK; every proposal lifecycle operation must be scoped |
+| `strategy_configs` | Global unique strategy name/configuration | Move uniqueness to account + strategy name; do not share parameters or auto-execution settings across customers |
+| `risk_events` | No account key | Add account FK for account risk events; retain global operational events in a separate platform stream |
+| `broker_event_inbox` | Broker event IDs and order identifiers are not tenant-scoped | Add account FK; event idempotency and correlation must be scoped to that account |
+| `reconciliation_runs` | One global reconciliation namespace | Add account FK and account-scoped run identity for customer reconciliation |
+| `audit_events` | Mixed platform and trading audit stream, no actor/account scope | Add explicit actor and optional account attribution; keep platform/operator events privileged and isolate account events in customer views |
+
+### Records that remain platform-global or shared
+
+- `risk_control_state` and `system_safety_state`: global operational kill-switch/system-safety state. Customer accounts must not set or read these singleton controls. A customer-specific pause/risk configuration must be a distinct account setting.
+- `operator_auth_attempts` and `operator_totp_state`: operator security controls only.
+- `user_auth_attempts` and `user_totp_state`: authentication/security infrastructure, not tenant business data.
+- `corporate_action_revisions`: shared, append-only market reference data.
+- Static market-data caches and shared public research catalogues: shared service data; enforce quotas/caching, not account ownership.
+- `research_hypothesis_families`: currently has no owner. Because `manifest.metadata` can contain caller-supplied material, B2 must make registrations private by default. A future schema change needs an owner-scoped identity (a new surrogate key plus unique `owner_user_id, family_id`, or equivalent); merely adding `owner_user_id` while keeping the current global `family_id` primary key would not permit the same canonical family to exist for two owners.
+
+## 4. Target account authorization model
+
+1. Authenticate a customer from the C2 session and obtain `principal.user_id` exclusively from the persisted session.
+2. Resolve a requested `trading_account_id` with a query equivalent to `WHERE id = :account_id AND owner_user_id = :principal_user_id AND status = 'active'`. Do not first fetch by ID and then trust an unvalidated body/header owner.
+3. Return a generic 404 for nonexistent, inactive, or non-owned account IDs to avoid account enumeration.
+4. Pass an immutable server-created account context into repositories/services. Do not accept owner ID or account owner from client request models.
+5. Every account-owned query uses the context account key. Update/delete/approve/cancel uses a scoped predicate in the same DB transaction. A successful authorization at route entry is not sufficient if a later service reloads a row by bare ID.
+6. Child records such as fills, broker events and reconciliation details must be related to the same account by composite database constraints, not only Python checks.
+7. Customer responses must not serialize platform-level audit, broker credentials, raw provider payloads, other accounts, or hidden operational metadata.
+
+A PostgreSQL Row-Level Security layer should be evaluated as defence-in-depth for account-scoped tables. If adopted, use transaction-local tenant context, FORCE ROW LEVEL SECURITY, a non-superuser/non-BYPASSRLS runtime role, and tests proving pooled connections do not retain another request's tenant context. RLS does not replace explicit application-level ownership checks.
+
+## 5. Safe legacy-data migration
+
+Existing rows belong to the legacy single-installation system; they must **not** be silently assigned to the first customer or to an arbitrary account.
+
+The first B2 migration should add nullable account foreign keys to legacy trading tables. Existing rows remain NULL and remain reachable only through legacy/operator paths. New customer repositories must reject or ignore NULL-scoped rows. Backfill is allowed only from an explicit, audited mapping that proves which existing broker account belongs to which customer. A later migration can make columns NOT NULL only after the legacy dataset has been intentionally migrated or archived and all counts/references have been reconciled.
+
+No destructive rewrite, automatic reassignment, live broker lookup, or Neon Production migration is part of this design increment.
+
+## 6. Required B2 test matrix
+
+- User A cannot list, read, mutate, approve, reject, cancel, or reconcile User B's account data by substituting an account UUID.
+- User A cannot access User B's orders by order primary key, client order ID or broker order ID.
+- User A cannot link a fill, broker event or reconciliation row to User B's order/account; composite FKs reject mismatched account parents.
+- Every list endpoint is filtered by account, including snapshots, fills, audit, risk events, proposals and history.
+- Every update/delete uses account-scoped SQL predicates; test object-IDOR and nested-IDOR cases.
+- Account owner cannot be changed through update payloads; deactivated/suspended/deleted accounts fail closed.
+- The same strategy name/config may exist on separate accounts without leaking settings or auto-execute flags.
+- Two users can register the same canonical research family without reading or overwriting each other's private metadata/results.
+- Legacy NULL-account rows are not returned to any customer, but remain available to the controlled legacy/operator flow.
+- If RLS is enabled, verify denial using a non-owner runtime role, unset context, and pooled connection reuse across users.
+- Existing operator safety and legacy application login tests remain green; C2 remains a distinct customer trust domain.
+- No customer trading route is enabled until all above tests and route-specific service checks pass.
+
+## 7. Implementation sequence
+
+- **B2-A — Schema and legacy-row inventory:** additive nullable account keys, supporting indexes/composite constraints, explicit legacy NULL behavior, migration tests on PostgreSQL 16.
+- **B2-B — Scoped repositories:** account-context object, owned-account resolver, and scoped repository methods for orders, fills, snapshots, proposals, strategies, risks, reconciliation and audit.
+- **B2-C — User-owned research:** scope research families by owner and prove two-user isolation.
+- **B2-D — Customer API surface:** introduce separately prefixed customer/account routes only after B2-A/B/C tests pass; keep legacy endpoints operator-only.
+- **B2-E — Defence-in-depth and release gate:** evaluate RLS with a least-privilege app role, test isolation under worker concurrency, and only then consider a controlled private UI preview.
+
+## 8. Non-goals and release gates
+
+No public signup, no customer access to legacy global routes, no live trading, no live orders, no Alpaca credentials, no broker credential decryption endpoint, no Neon Production, no production deployment, and no change to `main`.
+
+Source evidence used for this review: the successful C2 PostgreSQL 16 run and its checksum-verified reconstructed source artifact, plus the 263-file static inventory. The inventory labels every route/model as requiring manual review; this document is the first manual policy layer, not a blanket claim that all code is tenant-safe.
