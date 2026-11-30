@@ -494,10 +494,14 @@ jobs:
         run: |
           set -euo pipefail
           payload_dir="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload"
+          bundle_b64="$RUNNER_TEMP/r120-d6-e3-source.tar.gz.b64"
           bundle="$RUNNER_TEMP/r120-d6-e3-source.tar.gz"
           extracted="$RUNNER_TEMP/r120-d6-e3-source"
-          base64 --decode "$payload_dir/r120-d6-e3-source.tar.gz.b64" > "$bundle"
-          printf "16a8747959802a98967a5feb5bab0339b8bfd085dd6f9754fc2a0d8c145edf5f  %s\\n" "$bundle" | sha256sum --check -
+          mkdir -p "$RUNNER_TEMP/r120-d6-e3-source-fragments"
+          cat "$payload_dir/r120-d6-e3-source"/part-*.b64 > "$bundle_b64"
+          test "$(wc -c < "$bundle_b64")" -eq 10884
+          base64 --decode "$bundle_b64" > "$bundle"
+          printf "a72f9e49d83b173e1a6af1abc669fea655b3e037d4dcb8fb8e6462b571e77955  %s\\n" "$bundle" | sha256sum --check -
           tar -tzf "$bundle" >/dev/null
           mkdir -p "$extracted"
           tar -xzf "$bundle" -C "$extracted"
