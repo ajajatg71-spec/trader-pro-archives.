@@ -69,10 +69,12 @@ Les résultats de ces exécutions sont isolés CI. Ils ne constituent pas une pr
 
 ## Prochaines tâches — ordre professionnel sans refaire les précédentes
 
-1. **R120-D — cycle de vie client :** concevoir et tester des tokens à usage unique et à durée limitée, vérification email, récupération de mot de passe, révocation des sessions après changement d'identifiants, suspension, export et suppression ; ne pas exposer l'inscription avant le fournisseur transactionnel et la politique de conservation.
-2. **R120-E — observabilité et exploitation :** logs expurgés, métriques, alertes, runbooks, gestion/rotation de secrets et restauration depuis un environnement isolé hébergé.
-3. **R120-F — revue de sortie :** revue manuelle des routes, modèles et sorties externes ; proxy/TLS réel ; tests d'abus, charge, rollback et approbations sécurité/confidentialité.
-4. **Paper opérationnel — après configuration des secrets :** test en lecture seule d'abord, rapprochement compte/données, puis seulement un éventuel cycle d'ordre Paper sous autorisation explicite. Aucun Live.
+1. **R120-D1/D2 — jetons et outbox chiffrée :** code ajouté dans le lot actuel ; attente de la validation PostgreSQL CI, incluant la migration `7d120d1a2026` et le test concurrent de consommation.
+2. **R120-D3/D4 — parcours client et livraison email :** routeur signup/vérification/récupération et worker séparés ; activation bloquée jusqu'au provisionnement du fournisseur email et du gestionnaire de secrets.
+3. **R120-D5 — suspension, export et suppression :** transitions d'état, révocation des sessions et politique de conservation validée ; aucune suppression physique sans revue préalable.
+4. **R120-E — observabilité et exploitation :** logs expurgés, métriques, alertes, runbooks, gestion/rotation de secrets et restauration depuis un environnement hébergé.
+5. **R120-F — revue de sortie :** revue manuelle des routes, modèles et sorties externes ; proxy/TLS réel ; tests d'abus, charge, rollback et approbations sécurité/confidentialité.
+6. **Paper opérationnel — après configuration des secrets :** test en lecture seule d'abord, rapprochement compte/données, puis seulement un éventuel cycle d'ordre Paper sous autorisation explicite. Aucun Live.
 
 ## Protection de l'état Git et du capital
 

@@ -205,6 +205,12 @@ Les sous-lots suivants sont implémentés et leurs portes CI ont été franchies
 
 Le périmètre technique R120 **B1/C1/C2/B2-A à B2-G est donc terminé et validé en CI**. Cela ne signifie pas que le produit SaaS complet est prêt à ouvrir au public.
 
+### R120-D1/D2 — jetons d'action et outbox email — 30 novembre 2026
+
+Le code ajoute le registre de jetons HMAC et la boîte d'envoi chiffrée décrits dans [R120-D1/D2](R120-D1-D2-IMPLEMENTATION.md), avec migration additive `7d120d1a2026`. Les tables sont réservées au plan de contrôle et explicitement inaccessibles au rôle `trader_customer_runtime`.
+
+La validation PostgreSQL CI doit confirmer le nouveau head Alembic, les privilèges, la concurrence de consommation et les tests d'outbox. Aucune route d'inscription/récupération ni livraison email n'est activée ; aucun fournisseur ni secret de production n'est configuré.
+
 ### Portes encore ouvertes avant un SaaS public
 
 **R120-D — cycle de vie client :** création contrôlée de comptes, émission et consommation de liens de vérification email, récupération/réinitialisation de mot de passe, révocation des sessions lors d'un changement d'identifiants, suspension, export et suppression avec politique de conservation. Aucune inscription publique n'est activée.

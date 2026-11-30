@@ -8,6 +8,7 @@ Projet de refonte institutionnelle du moteur Trader Pro V1 vers une architecture
 - **Architecture SaaS et sécurité :** [R120 — architecture, décisions et portes de sortie](ci/R120-SAAS-READINESS-ARCHITECTURE.md).
 - **Revue de routes :** [R120-C — classification et limites de sécurité](ci/R120-C-ROUTE-SECURITY-REVIEW.md).
 - **Prévol de déploiement client :** [R120-B2-G — rapport de validation](ci/R120-B2-G-DEPLOYMENT-PREFLIGHT.md).
+- **Cycle de vie client :** [R120-D — conception](ci/R120-D-ACCOUNT-LIFECYCLE-DESIGN.md) et [D1/D2 — jetons et outbox chiffrée](ci/R120-D1-D2-IMPLEMENTATION.md).
 
 ## Preuves CI récentes
 
