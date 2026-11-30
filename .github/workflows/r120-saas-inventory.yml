@@ -892,7 +892,8 @@ jobs:
                       WHERE n.nspname='public' AND c.relname IN
                         ('orders','fills','strategy_configs','account_snapshots',
                          'audit_events','risk_events','strategy_proposals',
-                         'position_snapshots','broker_event_inbox','reconciliation_runs')
+                         'position_snapshots','broker_event_inbox','reconciliation_runs',
+                         'customer_export_jobs')
                         AND c.relrowsecurity AND c.relforcerowsecurity
                   """))
                   assert forced_rls == 11, forced_rls
