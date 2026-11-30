@@ -562,6 +562,11 @@ jobs:
           cd "$TRADER_PRO_SOURCE"
           grep -Fq 'TRADER_CUSTOMER_HOST_MODE: ${TRADER_CUSTOMER_HOST_MODE:-shared}' compose.yaml
           grep -Fq 'TRADER_CUSTOMER_HOST_MODE=shared' .env.example
+          grep -Fq 'customer_app:' compose.yaml
+          grep -Fq 'BROKER: sim' compose.yaml
+          grep -Fq 'TRADER_CUSTOMER_HOST_MODE: isolated' compose.yaml
+          grep -Fq 'TRADER_CUSTOMER_APP_API_ENABLED=false' .env.example
+          grep -Fq 'CUSTOMER_APP_PORT=8001' .env.example
           python -m py_compile app.py customer_deployment.py customer_host_boundary.py tests/test_r120_b2_g_deployment_preflight.py tests/test_r120_customer_host_boundary.py
           python -m pytest -q tests/test_r120_b2_g_deployment_preflight.py tests/test_r120_customer_host_boundary.py
 
