@@ -169,3 +169,13 @@ Cet addendum remplace les références de validation précédentes pour le code 
 2. E3/Phase 11 : superviseur de worker réel, heartbeat continu pendant opérations longues, métriques persistantes, dashboards/alertes, rôle DB worker dédié, rotation des secrets, sauvegarde externe et exercice de restauration hébergé.
 3. D6 : réauthentification, endpoint authentifié, export asynchrone, téléchargement éphémère, registre de rétention/suppression, KMS et approbations juridiques.
 4. Phase 12 : configuration des secrets Alpaca par l'utilisateur, validation read-only Paper d'abord ; aucun ordre sans autorisation explicite.
+
+
+## Addendum R162 — correction de minimisation des données lifecycle
+
+- [GitHub Actions R120 #162](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46533645699) : **SUCCESS PostgreSQL 16 et 18**.
+- Les routes de vérification email et de finalisation de récupération ne renvoient plus l'UUID interne `user_id` ; elles renvoient seulement `{"ok":true}`.
+- Les **8 tests D3-D5** passent dans chaque environnement PG16/18 ; la suite R120 complète reste à **154 passed, 1 warning non bloquant** par version.
+- La sauvegarde/restauration du schéma complet et les assertions Alembic/RLS/grants restent vertes.
+- Tests locaux complémentaires sur la source #160 : **138 passed, 1 skipped** sur les 15 fichiers R120 non dépendants d'un serveur PostgreSQL externe. Les tests RLS B2-E et runtime B2-F nécessitent explicitement les DSN PostgreSQL et ne sont donc pas comptés dans ce résultat local ; leur validation est assurée par les jobs PG16/18 de #162.
+- Le finding UUID lifecycle est fermé au niveau du code et des tests. La revue manuelle des routes historiques, modèles et sorties, le reverse proxy/TLS réel et les approbations sécurité/confidentialité restent ouverts.
