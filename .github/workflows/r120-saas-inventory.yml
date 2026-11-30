@@ -747,8 +747,7 @@ jobs:
                   SELECT policyname FROM pg_policies
                   WHERE schemaname='public' AND tablename='customer_export_jobs'
               """)).scalars().all()
-              assert "r120_legacy_operator_compat" in export_policies, export_policies
-              assert not any(name.startswith("r120_customer_") for name in export_policies), export_policies
+              assert export_policies == [], export_policies
               email_worker_exists = conn.scalar(text("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='trader_customer_email_worker')"))
               assert email_worker_exists is True
           token_indexes = {x["name"] for x in inspector.get_indexes("customer_action_tokens")}
@@ -757,7 +756,17 @@ jobs:
               for table in ("customer_action_tokens", "customer_email_outbox", "customer_worker_heartbeats", "customer_export_jobs"):
                   for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
                       allowed = conn.scalar(text("SELECT has_table_privilege('trader_customer_runtime', :table, :privilege)"), {"table": "public." + table, "privilege": privilege})
-                      assert not allowed, (table, privilege)
+                      assert not allowed, ("trader_customer_runtime", table, privilege)
+              for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
+                  allowed = conn.scalar(text("SELECT has_table_privilege('trader_legacy_operator_runtime', 'public.customer_export_jobs', :privilege)"), {"privilege": privilege})
+                  assert not allowed, ("trader_legacy_operator_runtime", privilege)
+              worker_export_privileges = conn.execute(text("""
+                  SELECT has_table_privilege('trader_customer_email_worker', 'public.customer_export_jobs', 'SELECT')
+                      OR has_table_privilege('trader_customer_email_worker', 'public.customer_export_jobs', 'INSERT')
+                      OR has_table_privilege('trader_customer_email_worker', 'public.customer_export_jobs', 'UPDATE')
+                      OR has_table_privilege('trader_customer_email_worker', 'public.customer_export_jobs', 'DELETE')
+              """)).scalar_one()
+              assert worker_export_privileges is False, worker_export_privileges
           print(f"PostgreSQL {actual_major} R120/R165 migrations through 9f120e3a2026, token/outbox/worker/export-job boundaries, FORCE RLS and legacy-row preservation checks passed.")
           engine.dispose()
           PY
