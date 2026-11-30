@@ -45,6 +45,15 @@
  if CUSTOMER_LIFECYCLE_ENABLED:
      if DB_SESSION_FACTORY is None or DB_ORDER_REPOSITORY is None:
          raise RuntimeError("Customer lifecycle requires the PostgreSQL control-plane session and persistent throttle")
+--- a/tests/test_r120_b2_g_deployment_preflight.py
++++ b/tests/test_r120_b2_g_deployment_preflight.py
+@@ -9,5 +9,6 @@
+ def valid_env():
+     return {
+         "TRADER_CUSTOMER_API_ENABLED": "true",
+         "TRADER_CUSTOMER_ORIGIN": "https://trader.example.test",
++        "TRADER_CUSTOMER_HOST_MODE": "isolated",
+         "TRUSTED_PROXY_IPS": "10.44.0.8/32,2001:db8:abcd::8/128",
 --- /dev/null
 +++ b/customer_host_boundary.py
 @@ -0,0 +1,27 @@
