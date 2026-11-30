@@ -143,47 +143,12 @@ def upgrade() -> None:
           FOR ALL TO trader_legacy_operator_runtime USING (true) WITH CHECK (true)
         """
     )
+    # No customer data-plane grants exist yet: D6 jobs remain control-plane-only
+    # until a dedicated export runtime and re-authenticated HTTP flow are validated.
     op.execute(
-        """
-        CREATE POLICY r120_customer_export_job_select ON public.customer_export_jobs
-          FOR SELECT TO trader_customer_runtime
-          USING (user_id = NULLIF(current_setting('app.user_id', true), '')::uuid)
-        """
+        "REVOKE ALL PRIVILEGES ON TABLE public.customer_export_jobs FROM PUBLIC, trader_customer_runtime, trader_customer_email_worker"
     )
-    op.execute(
-        """
-        CREATE POLICY r120_customer_export_job_insert ON public.customer_export_jobs
-          FOR INSERT TO trader_customer_runtime
-          WITH CHECK (
-            user_id = NULLIF(current_setting('app.user_id', true), '')::uuid
-            AND status = 'queued'
-            AND object_id IS NULL
-            AND encryption_key_version IS NULL
-            AND ciphertext_sha256 IS NULL
-            AND download_token_digest IS NULL
-          )
-        """
-    )
-    op.execute(
-        """
-        GRANT SELECT (
-          id, status, schema_version, requested_at, updated_at,
-          completed_at, expires_at, failure_code
-        ) ON public.customer_export_jobs TO trader_customer_runtime
-        """
-    )
-    op.execute(
-        """
-        GRANT INSERT (id, user_id, schema_version)
-        ON public.customer_export_jobs TO trader_customer_runtime
-        """
-    )
-    op.execute(
-        "REVOKE ALL PRIVILEGES ON TABLE public.customer_export_jobs FROM trader_customer_email_worker"
-    )
-    op.execute(
-        "REVOKE ALL PRIVILEGES ON TABLE public.customer_export_jobs FROM PUBLIC"
-    )
+
 
 
 def downgrade() -> None:
