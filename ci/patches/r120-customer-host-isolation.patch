@@ -100,7 +100,7 @@
 +    return host_mode == "isolated" or api_enabled or lifecycle_enabled
 --- /dev/null
 +++ b/tests/test_r120_customer_host_boundary.py
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,54 @@
 +from customer_deployment import get_customer_api_deployment_settings
 +from customer_host_boundary import customer_host_path_allowed, customer_host_requires_allowlist
 +
@@ -155,4 +155,3 @@
 +    }
 +    assert customer_host_requires_allowlist(env) is True
 +    assert customer_host_requires_allowlist({"TRADER_CUSTOMER_HOST_MODE": "shared"}) is False
-+
