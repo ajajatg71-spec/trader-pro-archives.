@@ -39,6 +39,7 @@ def upgrade() -> None:
               WHERE worker_outbox.user_id = users.id
                 AND worker_outbox.status = 'in_progress'
                 AND worker_outbox.lease_owner = NULLIF(current_setting('app.worker_id', true), '')
+                AND worker_outbox.lease_expires_at > now()
             )
           )
         """
