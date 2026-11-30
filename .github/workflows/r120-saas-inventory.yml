@@ -210,7 +210,8 @@ jobs:
           assert d["production_route_count"] > 0
           assert d["sqlalchemy_model_candidate_count"] >= 23
           assert any(m["table_name"] == "users" for m in d["models"])
-          assert any(m["table_name"] == "trading_accounts" for m in d["models"])\n          assert any(m["table_name"] == "user_sessions" for m in d["models"])
+          assert any(m["table_name"] == "trading_accounts" for m in d["models"])
+          assert any(m["table_name"] == "user_sessions" for m in d["models"])
           print("R120-A/B1/C1 inventory integrity checks passed.")
           PY
 
