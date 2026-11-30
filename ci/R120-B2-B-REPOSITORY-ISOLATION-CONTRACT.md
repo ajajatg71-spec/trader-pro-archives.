@@ -74,3 +74,26 @@ Run the suite against isolated PostgreSQL 16 with the full Alembic chain, plus S
 B2-B must be delivered as a dedicated repository/service patch and tests, then validated on isolated PostgreSQL 16. It must not change route dependencies or expose customer data. If a legacy service cannot be safely scoped without changing its process-global broker/configuration semantics, leave it legacy/operator-only and document the blocker rather than adding a superficial account filter.
 
 No changes to `main`, Neon Production, deployment, signup, customer portfolio/order routes, Alpaca credentials, broker calls, or Live mode are authorized by this stage.
+
+
+## Implementation and validation result — 2026-11-30
+
+**Status: B2-B repository foundation implemented and validated on isolated PostgreSQL 16. Customer routes remain disabled.**
+
+- Validation workflow: [run 46332804980](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46332804980)
+- Validated commit: `5de7377cf54dbbd64ddd2b4fae5b549dc7c4e496`
+- Full targeted R120 suite: **58 passed, 1 warning, 0 failed** (Python 3.12; PostgreSQL 16).
+- Alembic chain through `3a120b2a2026` passed, including pre-migration legacy rows remaining NULL-scoped.
+- B2-B source bundle checksum and XZ integrity passed; modules compiled; tenant repository was included in the generated source inventory.
+- Final inventory: 267 source files, 60 production route decorators, 23 SQLAlchemy model candidates, 0 parse errors.
+- CI evidence artifact: `trader-pro-r120-source-inventory` (artifact ID `15338950863`); it contains the inventory JSON and reconstructed source review archive.
+
+### Delivered repository layer
+
+The isolated source bundle adds `tenant_repositories.py` and `tests/test_r120_b2_scoped_repositories.py`. The implementation includes a frozen `AccountContext`, an owned-active-account resolver using the persisted principal user ID, SQL-level account filtering for the scoped repository families, account-scoped order lookups/status updates, same-account fill creation checks, and audit filtering by both account and actor. The repository layer is deliberately not mounted into FastAPI customer routes and does not call a broker.
+
+### Scope boundary still in force
+
+This result validates the repository foundation and its synthetic isolation suite; it is **not** approval to expose any legacy trading API to customer sessions. No customer account, portfolio, order, strategy, risk, history or reconciliation route is enabled. No backfill of NULL legacy data occurred. Research-family ownership still requires B2-C because `family_id` remains globally keyed. PostgreSQL RLS and least-privilege runtime-role testing remain B2-E. Paper broker integration and any Live capability remain out of scope.
+
+One Starlette/httpx test-client deprecation warning remains in the existing test dependency stack; it did not fail the run and is not a tenant-isolation assertion.
