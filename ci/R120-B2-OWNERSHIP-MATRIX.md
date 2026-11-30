@@ -2,7 +2,7 @@
 
 Date: 2026-11-30
 Branch: `ci/r120-saas-readiness`
-Status: source review and target ownership design; no B2 data migration or route switch performed
+Status: ownership design complete; B2-A additive schema migration staged for isolated PostgreSQL validation; no route switch performed
 
 ## 1. Purpose and security decision
 
@@ -52,7 +52,9 @@ All 60 route decorators remain in one of these states: public by narrow static/l
 | `broker_credentials` | `trading_account_id` FK, one row per account | Access only after account ownership check; encryption/key management is a separate credential-service gate |
 | `user_sessions` | `user_id` FK to `users.id` | Keep session ownership; never use a session token as account ownership |
 
-### Customer/account records that currently lack account scope
+### Customer/account records that lacked account scope in the R119 baseline
+
+B2-A adds nullable ownership keys and restrictive foreign keys for these records. That is a schema foundation only: existing rows remain NULL, and no customer route or repository is switched to these columns until B2-B verifies every query and mutation.
 
 | Table | Current gap | Required B2 scope |
 |---|---|---|
@@ -61,11 +63,11 @@ All 60 route decorators remain in one of these states: public by narrow static/l
 | `account_snapshots` | No account key | Add account FK and account/time index |
 | `position_snapshots` | No account key | Add account FK and account/time/symbol index |
 | `strategy_proposals` | No account key | Add account FK; every proposal lifecycle operation must be scoped |
-| `strategy_configs` | Global unique strategy name/configuration | Move uniqueness to account + strategy name; do not share parameters or auto-execution settings across customers |
+| `strategy_configs` | Global unique strategy name/configuration | B2-A adds nullable account FK and lookup index but deliberately retains the old global unique name constraint as a safe compatibility restriction. Only a later reviewed migration may relax it to `(trading_account_id, name)` after checking all dependencies. |
 | `risk_events` | No account key | Add account FK for account risk events; retain global operational events in a separate platform stream |
 | `broker_event_inbox` | Broker event IDs and order identifiers are not tenant-scoped | Add account FK; event idempotency and correlation must be scoped to that account |
 | `reconciliation_runs` | One global reconciliation namespace | Add account FK and account-scoped run identity for customer reconciliation |
-| `audit_events` | Mixed platform and trading audit stream, no actor/account scope | Add explicit actor and optional account attribution; keep platform/operator events privileged and isolate account events in customer views |
+| `audit_events` | Mixed platform and trading audit stream, no actor/account scope | B2-A adds nullable `actor_user_id` and `trading_account_id`; keep platform/operator events privileged and isolate account events in customer views |
 
 ### Records that remain platform-global or shared
 
@@ -74,7 +76,7 @@ All 60 route decorators remain in one of these states: public by narrow static/l
 - `user_auth_attempts` and `user_totp_state`: authentication/security infrastructure, not tenant business data.
 - `corporate_action_revisions`: shared, append-only market reference data.
 - Static market-data caches and shared public research catalogues: shared service data; enforce quotas/caching, not account ownership.
-- `research_hypothesis_families`: currently has no owner. Because `manifest.metadata` can contain caller-supplied material, B2 must make registrations private by default. A future schema change needs an owner-scoped identity (a new surrogate key plus unique `owner_user_id, family_id`, or equivalent); merely adding `owner_user_id` while keeping the current global `family_id` primary key would not permit the same canonical family to exist for two owners.
+- `research_hypothesis_families`: B2-A adds nullable `owner_user_id`, but `family_id` remains the global primary key. Private reads/writes are not enabled yet. B2-C must introduce an owner-scoped identity (a new surrogate key plus unique `owner_user_id, family_id`, or equivalent) before two owners can register the same canonical family.
 
 ## 4. Target account authorization model
 
@@ -92,7 +94,7 @@ A PostgreSQL Row-Level Security layer should be evaluated as defence-in-depth fo
 
 Existing rows belong to the legacy single-installation system; they must **not** be silently assigned to the first customer or to an arbitrary account.
 
-The first B2 migration should add nullable account foreign keys to legacy trading tables. Existing rows remain NULL and remain reachable only through legacy/operator paths. New customer repositories must reject or ignore NULL-scoped rows. Backfill is allowed only from an explicit, audited mapping that proves which existing broker account belongs to which customer. A later migration can make columns NOT NULL only after the legacy dataset has been intentionally migrated or archived and all counts/references have been reconciled.
+B2-A (`3a120b2a2026`) adds nullable account foreign keys to the legacy trading tables and nullable user/account attribution to audit and hypothesis families. Existing rows remain NULL and remain reachable only through legacy/operator paths. The migration never assigns legacy data to the first customer or to an inferred account. It also retains the pre-existing global uniqueness of strategy names as a conservative compatibility boundary. New customer repositories must reject or ignore NULL-scoped rows. Backfill is allowed only from an explicit, audited mapping that proves which existing broker account belongs to which customer. A later migration can make columns NOT NULL only after the legacy dataset has been intentionally migrated or archived and all counts/references have been reconciled.
 
 No destructive rewrite, automatic reassignment, live broker lookup, or Neon Production migration is part of this design increment.
 
@@ -104,7 +106,7 @@ No destructive rewrite, automatic reassignment, live broker lookup, or Neon Prod
 - Every list endpoint is filtered by account, including snapshots, fills, audit, risk events, proposals and history.
 - Every update/delete uses account-scoped SQL predicates; test object-IDOR and nested-IDOR cases.
 - Account owner cannot be changed through update payloads; deactivated/suspended/deleted accounts fail closed.
-- The same strategy name/config may exist on separate accounts without leaking settings or auto-execute flags.
+- Strategy configuration rows with a non-null account key are not visible outside that account. The R119 global uniqueness of strategy names remains temporarily in force; a later migration must test and replace it before same-named per-account strategies are supported.
 - Two users can register the same canonical research family without reading or overwriting each other's private metadata/results.
 - Legacy NULL-account rows are not returned to any customer, but remain available to the controlled legacy/operator flow.
 - If RLS is enabled, verify denial using a non-owner runtime role, unset context, and pooled connection reuse across users.
@@ -113,7 +115,7 @@ No destructive rewrite, automatic reassignment, live broker lookup, or Neon Prod
 
 ## 7. Implementation sequence
 
-- **B2-A — Schema and legacy-row inventory:** additive nullable account keys, supporting indexes/composite constraints, explicit legacy NULL behavior, migration tests on PostgreSQL 16.
+- **B2-A — Schema and legacy-row inventory:** add nullable account keys, supporting indexes and composite fill/order constraints; preserve legacy NULL rows and the existing strategy-name uniqueness. A PostgreSQL 16 CI run must prove both the migration and pre-existing row preservation before this increment is accepted.
 - **B2-B — Scoped repositories:** account-context object, owned-account resolver, and scoped repository methods for orders, fills, snapshots, proposals, strategies, risks, reconciliation and audit.
 - **B2-C — User-owned research:** scope research families by owner and prove two-user isolation.
 - **B2-D — Customer API surface:** introduce separately prefixed customer/account routes only after B2-A/B/C tests pass; keep legacy endpoints operator-only.
