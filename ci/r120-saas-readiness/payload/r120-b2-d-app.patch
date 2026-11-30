@@ -1,0 +1,22 @@
+--- a/app.py
++++ b/app.py
+@@ -26,6 +26,7 @@
+ from routers.portfolio import create_portfolio_router
+ from routers.authentication import create_auth_router
+ from routers.customer_auth import create_customer_auth_router
++from routers.customer_v1 import create_customer_v1_router
+ from routers.operator import create_operator_router
+ from routers.orders import create_orders_router
+ from routers.risk import create_risk_router
+@@ -862,6 +863,11 @@
+         client_ip=client_ip,
+         customer_origin=CUSTOMER_ORIGIN,
+     ))
++    # R120-B2-D: only read-only, owner-scoped customer resources are exposed.
++    app.include_router(create_customer_v1_router(
++        session_factory=DB_SESSION_FACTORY,
++        customer_origin=CUSTOMER_ORIGIN,
++    ))
+ 
+ # Safety-state transitions require a separate, out-of-band operator identity
+ # and mandatory TOTP. The ordinary application password is never sufficient.
