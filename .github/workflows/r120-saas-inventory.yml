@@ -544,6 +544,18 @@ jobs:
           python -m py_compile customer_worker_heartbeat.py customer_email_worker.py tests/test_r120_e3_worker_heartbeat.py
           python -m pytest -q tests/test_r120_e3_worker_heartbeat.py
 
+      - name: Enforce isolated customer-host route allowlist
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch_file="$GITHUB_WORKSPACE/ci/patches/r120-customer-host-isolation.patch"
+          test -s "$patch_file"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          cd "$TRADER_PRO_SOURCE"
+          python -m py_compile app.py customer_deployment.py customer_host_boundary.py tests/test_r120_b2_g_deployment_preflight.py tests/test_r120_customer_host_boundary.py
+          python -m pytest -q tests/test_r120_b2_g_deployment_preflight.py tests/test_r120_customer_host_boundary.py
+
       - name: R120-F review - assert control-plane tables remain inaccessible to customer role
         shell: bash
         run: |
