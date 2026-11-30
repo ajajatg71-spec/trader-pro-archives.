@@ -3,7 +3,8 @@
 Date de référence : **30 novembre 2026**  
 Branche de travail : `ci/r120-saas-readiness`  
 HEAD de référence : suivre le HEAD live de `ci/r120-saas-readiness` (actualisé à chaque lot)  
-PR : [#1 — R120 SaaS tenant isolation](https://github.com/ajajatg71-spec/trader-pro-archives./pull/1) — brouillon, ouvert, non fusionné.
+HEAD : `c32f5a75ed476a6ef147516b8a6f41c3d4f9d8f5`  
+PR : [#1 — R120 SaaS tenant isolation](https://github.com/ajajatg71-spec/trader-pro-archives./pull/1) — brouillon, ouvert, non fusionné ; 338 commits, 222 fichiers, 8 706 ajouts / 1 suppression.
 
 ## Synthèse exécutive
 
@@ -19,7 +20,7 @@ Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier
 |---|---|---|---|
 | 1 — Audit, sauvegarde, sécurité, non-régression | **Avancé, revue initiale validée** | Comparaison V1 de six modules financiers, contrôles auth/risk, audits R115/R120, sauvegarde/restauration en CI | L'archive V1 originale n'est pas disponible pour refaire une comparaison exhaustive ; revue indépendante complète des flux/sinks restante |
 | 2 — Backend FastAPI modulaire | **Clos pour le périmètre défini** | Composition app, routers/services, dépendances injectées, six modules de calcul historiques conservés | Séparation complète des workers et exploitation distribuée relève de la phase 11 |
-| 3 — PostgreSQL, SQLAlchemy, Alembic | **Validé en CI isolée** | PostgreSQL 16 et 18, migrations, tests d'intégration, backup/restore et vérification de contenu ; R120 atteint `7d120d1a2026` sur PG16 | Aucun schéma de Neon Production n'a été modifié ; migration sur l'environnement hébergé reste une opération contrôlée à part |
+| 3 — PostgreSQL, SQLAlchemy, Alembic | **Validé en CI isolée PG16 et PG18** | Matrice R120 #140 sur PostgreSQL 16/18, assertion SQL de version serveur, chaîne Alembic jusqu'à `7d120d1a2026`, RLS, grants, isolation HTTP et 136 tests ciblés par version | Neon reste séparé : branche `trader-pro-r100-validation` encore sur `f19a6c3d8b42`, état `RECONCILING`, sans migrations R120 ; aucune écriture Neon n'a été faite |
 | 4 — Market Data Engine | **Implémenté, validation fournisseur incomplète** | Provider chain, pagination Alpaca, timestamps, calendrier XNYS, couverture de séances, contrôles de fraîcheur et diagnostics | Deuxième fournisseur réel/failover opérationnel, monitoring persistant et revue complète des données ajustées |
 | 5 — Quantitative Engine | **Implémenté, validation empirique ouverte** | Parité historique, diagnostics multi-actifs, métriques de risque et calculs de recherche | Validation indépendante sur données historiques réelles, provenance, biais et robustesse multi-univers/régimes |
 | 6 — Multi-strategy Engine | **Implémenté, exploitation Paper non certifiée** | Stratégies déterministes, registre, pipeline de propositions et garde-fous de sélection | Exécution multi-compte réelle, approbation et cycle complet Paper |
@@ -55,13 +56,17 @@ Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier
 | E1 readiness et logs sûrs | `/ready` fail-closed sur PostgreSQL ; compteurs worker sans PII |
 | E2 santé outbox | Pending dû, âge du plus ancien message dû, baux expirés, dead-letter ; alertes agrégées sans PII |
 
-**Preuve finale :** [GitHub Actions R120 run #133](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46496806690) — succès sur PostgreSQL 16, commit `8f477a28bf3fbc368dd78f8d08853521743ed0e2`.
+**Preuve finale actuelle :** [GitHub Actions R120 run #140](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46523852839) — succès sur PostgreSQL 16 et 18, HEAD `c32f5a75ed476a6ef147516b8a6f41c3d4f9d8f5`.
 
-- PostgreSQL 16 : chaîne Alembic jusqu'à `7d120d1a2026`, RLS FORCE, privilèges du rôle client et préservation des lignes legacy vérifiés.
-- Suite ciblée R120 : **136 passed, 1 warning non bloquant, 0 failed**.
+- Les deux jobs interrogent `SHOW server_version_num` et vérifient la version majeure effective avant de poursuivre.
+- PostgreSQL 16 et 18 : chaîne Alembic jusqu'à `7d120d1a2026`, RLS FORCE, privilèges du rôle client, tables de contrôle protégées et préservation des lignes legacy vérifiés.
+- Suite ciblée R120 : **136 passed, 1 avertissement de dépréciation non bloquant, 0 failed par version PostgreSQL**.
 - Isolation HTTP : deux utilisateurs synthétiques, données privées séparées, accès inter-tenant par identifiant de compte/ordre masqué en 404.
 - Inventaire statique : **298 fichiers, 73 routes, 17 montages, 25 candidats modèles, 400 candidats de sorties externes, 0 erreur AST**.
-- Artefact source/inventaire #133 : ID `15415271742`, SHA-256 `3f68b369ea0e06a870ca39b97410bec7f64a193592105c3f0288912039432bf8`.
+- Artefact PG16 #140 : ID `15428471840`, SHA-256 `2ea9d9232e7531b0ffdcc9d3dd4af4d8d38a128abc61298f1521d4d429589696`.
+- Artefact PG18 #140 : ID `15428019217`, SHA-256 `160a4617eeac6ed1209ef56c2d1dcbff44f5f61396c456eae59e6c271e8467fb`.
+- Les deux archives contiennent 437 entrées ; `.env.example` est présent, aucun `.orig`, `history.jsonl`, `.tsbuildinfo`, vrai `.env` ou `.env.*` local n'est inclus ; le SHA-256 du tar interne correspond à son manifeste.
+
 
 Les 400 sorties externes et les 73 routes restent des **candidats à revue**. Un inventaire AST sans erreur n'est pas un audit de sécurité exhaustif.
 
@@ -74,6 +79,17 @@ Les 400 sorties externes et les 73 routes restent des **candidats à revue**. Un
 - [R120 — isolation SaaS finale](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46350103839).
 
 Les résultats de ces exécutions sont isolés CI. Ils ne constituent pas une preuve de fonctionnement de Neon Production, d'un hébergeur réel ou d'une connexion broker actuelle.
+
+
+## Neon — état hébergé séparé, lecture seule
+
+Vérification en lecture seule du 30 novembre 2026 sur le projet `Trader pro` (PostgreSQL 18.7, région AWS Europe centrale) :
+
+- Branche `production` : primaire ; aucune écriture effectuée.
+- Branche `trader-pro-r100-validation` : clone de `production`, non protégée ; base `trader_pro_test` à 17 tables, Alembic `f19a6c3d8b42`, `system_safety_state.status=RECONCILING`.
+- Les tables d'identité/client R120 et les rôles runtime R120 n'y sont pas encore présents ; les 14 tables cibles n'ont pas FORCE RLS sur cette branche.
+- `trader_pro_restore` est vide ; aucune restauration Neon réelle n'est attestée.
+- **Décision :** ne pas exécuter de migration R120 ni de test destructif sur cette branche clone. Le succès PostgreSQL 18 du run #140 est un service CI jetable, pas une migration Neon.
 
 ## Prochaines tâches — ordre professionnel sans refaire les précédentes
 
@@ -92,10 +108,13 @@ Les résultats de ces exécutions sont isolés CI. Ils ne constituent pas une pr
 - Aucun ordre Live ; le mode Live reste hors périmètre.
 
 
-## Mise à jour livraison R120 — 30 novembre 2026 (validation CI en attente)
+## Mise à jour livraison R120 — 30 novembre 2026 (validation CI réussie)
 
-- Le modèle `.env.example` est ajouté à la reconstruction de la source, avec toutes les variables Compose et aucun secret réel.
-- Les options client/lifecycle/email sont transmises à Compose mais restent à `false` par défaut.
-- Le paquet de revue est assemblé depuis un staging temporaire et contrôlé pour exclure `.orig`, `history.jsonl`, `.tsbuildinfo`, les vrais fichiers `.env` et les variantes locales.
-- Le workflow R120 est élargi à PostgreSQL 16 et 18. Chaque version utilise un service CI jetable et un artefact séparé.
-- Ces changements sont en attente du résultat du workflow déclenché par le commit de livraison. Ils ne constituent pas encore une validation PG18 R120 ni une validation Neon.
+- Le modèle `.env.example` est intégré au paquet reconstruit, couvre les variables Compose et ne contient aucun secret réel.
+- Les options client/lifecycle/email sont transmises à Compose et restent explicitement désactivées par défaut.
+- Le prévol de configuration passe avec des credentials synthétiques ; aucun secret Alpaca ou e-mail réel n'est utilisé.
+- Le workflow R120 exécute la chaîne complète sur des services CI jetables PostgreSQL 16 et 18. Le run #140 vérifie explicitement la version serveur SQL avec `SHOW server_version_num`.
+- Les deux jobs #140 passent : 136 tests chacun, 1 avertissement de dépréciation non bloquant, 0 échec ; migrations jusqu'à `7d120d1a2026`, RLS/grants et isolation HTTP validés.
+- Les deux archives de revue ont 437 entrées, contiennent `.env.example` et excluent les `.orig`, `history.jsonl`, `.tsbuildinfo`, les vrais `.env` et les variantes locales. Les empreintes SHA-256 sont conservées dans les artefacts #140.
+- Une exécution #139 a révélé une indentation incorrecte dans le contrôle de packaging ; elle a été corrigée dans le commit `c32f5a7`, puis confirmée par le run #140 vert.
+- Ce contrôle CI ne valide pas Neon : la branche hébergée de validation reste distincte et aucune migration ni écriture Neon n'a été faite.
