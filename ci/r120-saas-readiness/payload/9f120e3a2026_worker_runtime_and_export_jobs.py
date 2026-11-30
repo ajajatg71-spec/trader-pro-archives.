@@ -137,12 +137,7 @@ def upgrade() -> None:
 
     op.execute("ALTER TABLE public.customer_export_jobs ENABLE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE public.customer_export_jobs FORCE ROW LEVEL SECURITY")
-    op.execute(
-        """
-        CREATE POLICY r120_legacy_operator_compat ON public.customer_export_jobs
-          FOR ALL TO trader_legacy_operator_runtime USING (true) WITH CHECK (true)
-        """
-    )
+    # No app role is granted access until the re-authenticated D6 service is implemented.
     # No customer data-plane grants exist yet: D6 jobs remain control-plane-only
     # until a dedicated export runtime and re-authenticated HTTP flow are validated.
     op.execute(
