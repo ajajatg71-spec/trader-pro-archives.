@@ -202,12 +202,15 @@ jobs:
         run: |
           set -euo pipefail
           bundle_dir="$RUNNER_TEMP/r120-b2-b-payload"
-          payload_b64="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/r120-b2-b-source.tar.xz.b64"
+          payload_dir="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/r120-b2-b-source"
+          payload_b64="$RUNNER_TEMP/r120-b2-b-source.tar.xz.b64"
           payload_xz="$RUNNER_TEMP/r120-b2-b-source.tar.xz"
           mkdir -p "$bundle_dir"
-          test -s "$payload_b64"
+          test -s "$payload_dir/part-01.b64"
+          cat "$payload_dir"/part-*.b64 > "$payload_b64"
+          test "$(wc -c < "$payload_b64")" -eq 6640
           base64 --decode "$payload_b64" > "$payload_xz"
-          printf "dc2a3f0b4c42e89a6cdd925cfb9280673d7df84a410d0c7184df80e09f0932dd  %s\\n" "$payload_xz" | sha256sum --check -
+          printf "b16a04a24f5a3ae5aae6442808d7dd66c8724110773997b483eb65a8e8bedc75  %s\\n" "$payload_xz" | sha256sum --check -
           xz --test "$payload_xz"
           tar -xJf "$payload_xz" -C "$bundle_dir"
           install -D "$bundle_dir/tenant_repositories.py" "$TRADER_PRO_SOURCE/tenant_repositories.py"
