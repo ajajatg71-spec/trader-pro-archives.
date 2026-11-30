@@ -60,7 +60,7 @@
          "TRUSTED_PROXY_IPS": "10.44.0.8/32,2001:db8:abcd::8/128",
 --- /dev/null
 +++ b/customer_host_boundary.py
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,37 @@
 +"""HTTP path allowlist for an isolated customer-facing application host.
 +
 +The legacy Trader Pro installation API shares one APP_PASSWORD identity and
@@ -100,7 +100,7 @@
 +    return host_mode == "isolated" or api_enabled or lifecycle_enabled
 --- /dev/null
 +++ b/tests/test_r120_customer_host_boundary.py
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,55 @@
 +from customer_deployment import get_customer_api_deployment_settings
 +from customer_host_boundary import customer_host_path_allowed, customer_host_requires_allowlist
 +
