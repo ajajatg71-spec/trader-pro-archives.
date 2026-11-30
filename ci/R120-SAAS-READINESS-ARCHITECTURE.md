@@ -227,7 +227,7 @@ La conception du périmètre d'export, des exclusions de secrets, des contrôles
 
 ### R120-E1 — readiness et logs sûrs
 
-Le contrôle `/health` reste la liveness ; `/ready` vérifie uniquement la disponibilité PostgreSQL et renvoie un statut générique fail-closed. Le worker email expose des compteurs de lot sans PII. La validation [R120 #127](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46492431428) est **PASS : 131 tests**, 1 avertissement non bloquant. Dashboards, alertes, métriques persistantes et runbooks restent ouverts.
+Le contrôle `/health` reste la liveness ; `/ready` vérifie uniquement la disponibilité PostgreSQL et renvoie un statut générique fail-closed. Le worker email expose des compteurs de lot sans PII. La validation [R120 #127](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46492431428) est **PASS : 131 tests**, 1 avertissement non bloquant. Les compteurs agrégés et les runbooks initiaux E2 sont en cours de validation ; dashboards, alertes réelles, métriques persistantes et supervision hébergée restent ouverts.
 
 ### Portes encore ouvertes avant un SaaS public
 

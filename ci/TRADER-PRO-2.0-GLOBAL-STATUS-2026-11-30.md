@@ -77,7 +77,7 @@ Les résultats de ces exécutions sont isolés CI. Ils ne constituent pas une pr
 ## Prochaines tâches — ordre professionnel sans refaire les précédentes
 
 1. **R120-D6 finalisation :** réauthentification, endpoint authentifié, export asynchrone chiffré, téléchargement éphémère, registre de rétention et approbations légales ; aucun endpoint ni purge physique n'est activé aujourd'hui.
-2. **R120-E2/E3 :** dashboards, alertes, métriques persistantes, runbooks, supervision réelle du worker, rotation de secrets et restauration hébergée. E1 (readiness + logs sûrs) est validé.
+2. **R120-E2/E3 :** compteurs agrégés de l'outbox et runbooks initiaux ajoutés ; validation CI en cours. Dashboards, alertes réelles, métriques persistantes, heartbeat du worker, rôle DB dédié, supervision, rotation de secrets et restauration hébergée restent à faire.
 3. **R120-F :** revue manuelle des routes, modèles et sorties externes ; proxy/TLS réel ; tests d'abus, charge, rollback et approbations sécurité/confidentialité.
 4. **Paper opérationnel — après configuration des secrets :** test en lecture seule d'abord, rapprochement compte/données, puis seulement un éventuel cycle d'ordre Paper sous autorisation explicite. Aucun Live.
 
