@@ -9,7 +9,7 @@ PR : [#1 — R120 SaaS tenant isolation](https://github.com/ajajatg71-spec/trade
 
 Le projet a dépassé le stade de prototype local. Les fondations backend, PostgreSQL/Alembic, la PWA React/TypeScript, l'image Docker, les sauvegardes/restaurations en CI, les contrôles d'authentification et une première frontière SaaS multi-tenant sont documentés et testés dans des environnements isolés.
 
-**Le lot technique R120 d'isolation et de composition client (B1, C1, C2 et B2-A à B2-G) est terminé à 100 % de son périmètre défini et validé en CI.** Ce chiffre ne représente pas le degré de préparation à une ouverture SaaS publique.
+**Les lots techniques R120 B1/C1/C2/B2-A à B2-G et D1 à D5 sont validés dans les environnements CI définis.** Cela ne représente pas le degré de préparation à une ouverture SaaS publique.
 
 Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier : les critères d'une mise en production SaaS, les opérations Paper réelles, les parcours de récupération/inscription, le monitoring hébergé, les revues sécurité/confidentialité et le déploiement effectif ne sont pas validés. Les déclarer terminés serait inexact.
 
@@ -32,7 +32,7 @@ Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier
 
 ## R120 — fondation SaaS multi-tenant
 
-<badge color="success">10 sous-portes techniques validées</badge>
+<badge color="success">15 sous-portes techniques validées</badge>
 
 | Sous-lot | Résultat |
 |---|---|
@@ -47,17 +47,17 @@ Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier
 | B2-F composition runtime | Fabriques auth/données séparées, limiteur persistant, smoke PostgreSQL |
 | B2-G prévol de déploiement | Origine HTTPS, DSN, rôle client et CIDR de proxy contrôlés |
 | D1 jetons d'action | HMAC, consommation atomique, rotation de versions et invalidation |
-| D2 outbox email | AES-256-GCM, idempotence, baux et fencing ; rôle client sans privilèges |
+| D2 outbox email | AES-256-GCM, idempotence, baux et fencing ; rôle client sans privilèges |\n| D3 parcours client | 5 routes séparées, anti-énumération, HTTPS/Origin, Argon2id, limites persistantes |\n| D4 worker email | Déchiffrement mémoire, clé d'idempotence fournisseur, retries et erreurs expurgées |\n| D5 transitions de compte | Suspension / deletion_pending, révocation, annulation outbox et audit transactionnel |
 
-**Preuve finale :** [GitHub Actions R120 run #125](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46437587892) — succès sur PostgreSQL 16, commit `083eebdd549e9144e31e36fdf21addd72dc95b67`.
+**Preuve finale :** [GitHub Actions R120 run #126](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46490983770) — succès sur PostgreSQL 16, commit `98b51782bfdeb88e62e371b2fb296e17a8c9a013`.
 
 - PostgreSQL 16 : chaîne Alembic jusqu'à `7d120d1a2026`.
-- Suite ciblée R120 : **123 passed, 1 warning non bloquant, 0 failed**.
+- Suite ciblée R120 : **129 passed, 1 warning non bloquant, 0 failed**.
 - Isolation HTTP : deux utilisateurs synthétiques, données privées séparées, accès inter-tenant par identifiant de compte/ordre masqué en 404.
-- Inventaire statique : 290 fichiers, 67 routes, 16 montages, 25 candidats modèles, 355 candidats de sorties externes, 0 erreur AST.
-- SHA-256 de l'artefact source/inventaire : `024480cafa416d4a4f532e5f2dc66265aa1e2e292753fc1c3ebea1b916c3a157`.
+- Inventaire statique : 294 fichiers, 72 routes, 17 montages, 25 candidats modèles, 387 candidats de sorties externes, 0 erreur AST.
+- Artefact source/inventaire #126 : ID `15412197572`, SHA-256 `08b37a437f983c763ea794ca6a2a5e4809f3106ed267f0c4f863e0a88b538044`.
 
-Les 317 sorties externes et les 67 routes restent des **candidats à revue**. Un inventaire AST sans erreur n'est pas un audit de sécurité exhaustif.
+Les 387 sorties externes et les 72 routes restent des **candidats à revue**. Un inventaire AST sans erreur n'est pas un audit de sécurité exhaustif.
 
 ## Preuves de référence des lots précédents
 
@@ -71,17 +71,16 @@ Les résultats de ces exécutions sont isolés CI. Ils ne constituent pas une pr
 
 ## Prochaines tâches — ordre professionnel sans refaire les précédentes
 
-1. **R120-D3/D4/D5 — cycle de vie client :** routes et worker implémentés, 6 tests locaux réussis ; validation PostgreSQL CI en attente. Activation interdite par défaut jusqu'au fournisseur email réel, au gestionnaire de secrets et à l'hébergement sécurisé.
-2. **R120-D6 — export et suppression physique :** politique de conservation, export, délais et obligations RGPD à concevoir et faire approuver ; aucune purge physique dans D5.
-3. **R120-E — observabilité et exploitation :** logs expurgés, métriques, alertes, runbooks, gestion/rotation de secrets et restauration depuis un environnement hébergé.
-4. **R120-F — revue de sortie :** revue manuelle des routes, modèles et sorties externes ; proxy/TLS réel ; tests d'abus, charge, rollback et approbations sécurité/confidentialité.
-5. **Paper opérationnel — après configuration des secrets :** test en lecture seule d'abord, rapprochement compte/données, puis seulement un éventuel cycle d'ordre Paper sous autorisation explicite. Aucun Live.
+1. **R120-D6 — export et suppression physique :** politique de conservation, export, délais, purge contrôlée et obligations RGPD à concevoir et faire approuver ; aucune purge physique dans D5.
+2. **R120-E — observabilité et exploitation :** logs expurgés, métriques, alertes, runbooks, worker email supervisé, rotation de secrets et restauration depuis un environnement hébergé.
+3. **R120-F — revue de sortie :** revue manuelle des routes, modèles et sorties externes ; proxy/TLS réel ; tests d'abus, charge, rollback et approbations sécurité/confidentialité.
+4. **Paper opérationnel — après configuration des secrets :** test en lecture seule d'abord, rapprochement compte/données, puis seulement un éventuel cycle d'ordre Paper sous autorisation explicite. Aucun Live.
 
 ## Protection de l'état Git et du capital
 
-- `main` reste à `22e4c7ffc43fb0dd5d3277a4822fa17f710774f6`.
-- PR #1 reste brouillon, ouverte et non fusionnée.
+- `main` reste à `22e4c7ffc43fb0dd5d3277a4822fa17f710774f6` et n'a pas de règle de protection GitHub active ; activer des règles obligatoires avant toute fusion.
+- PR #1 reste brouillon, ouverte et non fusionnée (diff large : 321 commits / 198 fichiers).
 - Aucun accès d'écriture à Neon Production pendant ce travail.
 - Aucun secret Alpaca, clé API ou ordre de broker utilisé par R120 #125.
-- `TRADER_CUSTOMER_API_ENABLED=false` par défaut.
+- `TRADER_CUSTOMER_API_ENABLED=false` et `TRADER_CUSTOMER_LIFECYCLE_ENABLED=false` par défaut.
 - Aucun ordre Live ; le mode Live reste hors périmètre.

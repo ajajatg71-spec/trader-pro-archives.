@@ -193,13 +193,13 @@ Les sous-lots suivants sont implémentés et leurs portes CI ont été franchies
 9. **B2-G — prévol de déploiement :** origine HTTPS canonique, DSN PostgreSQL, identifiants séparés et CIDR de proxy de confiance validés avant activation.
 10. **Contrôles HTTP multi-tenant :** deux utilisateurs synthétiques ; données privées séparées ; les identifiants de compte/ordres d'un autre tenant renvoient 404.
 
-**Preuve consolidée :** [R120 run #121](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46350103839), commit `57bb2b4201c2254a0351ade86f4ec2a3c8585648`, conclusion `success`.
+**Preuve consolidée :** [R120 run #126](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46490983770), commit `57bb2b4201c2254a0351ade86f4ec2a3c8585648`, conclusion `success`.
 
-- Chaîne Alembic complète sur PostgreSQL 16 jusqu'à `6f120b3a2026`.
-- Tests ciblés R120 : **114 réussis, 1 avertissement de dépréciation non bloquant, 0 échec**.
+- Chaîne Alembic complète sur PostgreSQL 16 jusqu'à `7d120d1a2026`.
+- Tests ciblés R120 : **129 réussis, 1 avertissement de dépréciation non bloquant, 0 échec**.
 - Le script HTTP dédié confirme que chaque tenant ne voit que son compte Alpaca Paper et sa famille de recherche ; les identifiants de compte et d'ordres étrangers sont masqués par 404.
 - La suite B2-F couvre en complément les listes compte/ordres/positions/equity/recherche, le contexte RLS réutilisé, les lignes historiques NULL, les réponses filtrées et le CSRF.
-- Inventaire statique : **286 fichiers source, 67 routes, 16 montages de routeur, 23 candidats modèles SQLAlchemy, 317 candidats de sorties externes, 0 erreur d'analyse AST**.
+- Inventaire statique : **294 fichiers source, 72 routes, 17 montages de routeur, 25 candidats modèles SQLAlchemy, 387 candidats de sorties externes, 0 erreur d'analyse AST**.
 - Artefact de preuve : `trader-pro-r120-source-inventory`, ID `15346360188`, SHA-256 `024480cafa416d4a4f532e5f2dc66265aa1e2e292753fc1c3ebea1b916c3a157`.
 - Le paquet source de revue isolée a également été extrait et son SHA-256 vérifié contre son manifeste : `9f8e7abccaee86fcb9aa3f00d8f6203f70787aaf810cb7e287075a16b0764314`.
 
@@ -217,9 +217,9 @@ Le routeur optionnel `customer_lifecycle.py` ajoute cinq parcours : inscription,
 
 Le worker `customer_email_worker.py` est indépendant du routeur et du fournisseur. Il déchiffre en mémoire, vérifie l'état de compte, transmet une clé d'idempotence et ne persiste que des codes d'erreur expurgés. La livraison reste **at-least-once** ; le fournisseur futur doit garantir l'idempotence. Aucun adaptateur ni secret de fournisseur n'est inclus.
 
-Le service interne `customer_lifecycle_admin.py` permet, après autorisation injectée par l'appelant, les transitions vers `suspended` ou `deletion_pending`, avec révocation des sessions/jetons, annulation des emails en attente et audit transactionnel. Aucune route publique d'administration et aucune suppression physique.
+Le service interne `customer_lifecycle_admin.py` permet, après autorisation injectée par l'appelant, les transitions vers `suspended` ou `deletion_pending`, avec révocation des sessions/jetons, annulation des emails en attente et audit transactionnel. Aucune route publique d'administration et aucune suppression physique. Un email déjà accepté par le fournisseur avant une suspension ne peut pas être rappelé ; l'annulation porte sur la file et les reprises futures.
 
-**Validation locale : 6 tests réussis** sur SQLite. La validation CI PostgreSQL 16 de cette extension est déclenchée par le commit qui ajoute ce lot. Les routes ne sont pas montées par défaut : `TRADER_CUSTOMER_LIFECYCLE_ENABLED=false`, absence de keyrings et aucun fournisseur email configuré.
+**Validation : 6 tests locaux réussis sur SQLite ; le workflow R120 #126 est vert avec 129 tests au total et l'inventaire confirme 72 routes / 17 montages / 0 erreur AST.** La suite D3/D4/D5 utilise des fixtures SQLite et un fournisseur simulé ; PostgreSQL 16 valide en parallèle la chaîne Alembic, les droits RLS et l'isolation du plan de contrôle. Les routes ne sont pas montées par défaut : `TRADER_CUSTOMER_LIFECYCLE_ENABLED=false`, aucun keyring de production et aucun fournisseur email réel.
 
 ### Portes encore ouvertes avant un SaaS public
 
@@ -231,10 +231,10 @@ Le service interne `customer_lifecycle_admin.py` permet, après autorisation inj
 
 ### Contraintes toujours actives
 
-- `TRADER_CUSTOMER_API_ENABLED` reste désactivé par défaut ; le prévol CI n'est pas un test du reverse proxy hébergé.
+- `TRADER_CUSTOMER_API_ENABLED` et `TRADER_CUSTOMER_LIFECYCLE_ENABLED` restent désactivés par défaut ; le prévol CI n'est pas un test du reverse proxy hébergé.
 - Les secrets et DSN de CI sont synthétiques/éphémères. Aucun secret de production ou accès Neon Production n'a été utilisé.
 - Aucune clé Alpaca réelle n'a été configurée dans ce lot ; aucun ordre, annulation ou modification d'ordre n'a été exécuté.
 - Aucune mise en production, ouverture DNS, facturation ou fusion vers `main`.
 - Le mode Live reste désactivé.
 
-Le prochain chantier n'est donc pas de refaire B1 à B2-G ni D1/D2 : il est de valider D3/D4/D5 sur PostgreSQL, puis de provisionner un fournisseur email/KMS et un worker supervisé avant toute activation, avant R120-D6, R120-E et R120-F.
+Le prochain chantier n'est donc pas de refaire B1 à B2-G ni D1/D2/D3/D4/D5 : il est de concevoir D6 (export et suppression contrôlée), puis R120-E (observabilité, runbooks et workers supervisés) et R120-F (revue de sortie indépendante).

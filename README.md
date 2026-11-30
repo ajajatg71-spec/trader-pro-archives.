@@ -17,6 +17,7 @@ Projet de refonte institutionnelle du moteur Trader Pro V1 vers une architecture
 - [R119 — Portfolio Lab et runtime](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46308194586).
 - [R120 #121 — identité, sessions, séparation client, RLS, isolation HTTP et prévol](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46350103839).
 - [R120 #125 — jetons HMAC, outbox chiffrée, PostgreSQL 16 et 123 tests](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46437587892).
+- [R120 #126 — cycle de vie client, worker email, transitions et 129 tests](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46490983770).
 
 Branche active : `ci/r120-saas-readiness`. Les travaux restent isolés dans la PR brouillon #1 vers `main`.
 

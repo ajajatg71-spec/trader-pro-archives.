@@ -2,7 +2,7 @@
 
 Date : 30 novembre 2026  
 Branche : `ci/r120-saas-readiness`  
-Statut : **code intégré à la reconstruction CI ; validation PostgreSQL 16 en attente du run déclenché par ce commit**.
+Statut : **validé dans le workflow R120 #126 — 129 tests au total, 1 avertissement non bloquant, 0 échec**.
 
 ## D3 — routes de cycle de vie
 
@@ -44,7 +44,7 @@ La livraison est **at-least-once**. Le fournisseur concret devra garantir l'idem
 - `active -> deletion_pending` ;
 - `suspended -> deletion_pending`.
 
-Dans la même transaction, le service verrouille l'identité, incrémente `credential_version`, révoque sessions et jetons, annule les emails pending/in_progress, et écrit un événement d'audit. Les motifs sont des codes bornés, pas du texte libre. Aucune suppression physique n'est exécutée.
+Dans la même transaction, le service verrouille l'identité, incrémente `credential_version`, révoque sessions et jetons, annule les emails pending/in_progress en base, et écrit un événement d'audit. Un message déjà accepté par le fournisseur ne peut pas être rappelé. Les motifs sont des codes bornés, pas du texte libre. Aucune suppression physique n'est exécutée.
 
 ## Tests locaux
 
@@ -57,7 +57,7 @@ Dans la même transaction, le service verrouille l'identité, incrémente `crede
 6. suspension, révocation et audit ;
 7. validation du format des keyrings (scénarios regroupés en six tests).
 
-Le workflow PostgreSQL 16 réexécute les tests D1/D2 et D3/D4/D5, valide la compilation, les migrations et les droits du rôle client sur les tables de contrôle, puis contrôle l'inventaire statique. **La validation PostgreSQL de D3/D4/D5 n'est pas acquise tant que le run déclenché par ce commit n'est pas vert.**
+Le workflow [R120 #126](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46490983770) réexécute les tests D1/D2 et D3/D4/D5, valide la compilation, la chaîne de migrations et les droits du rôle client sur PostgreSQL 16, puis contrôle l'inventaire statique : 294 fichiers, 72 routes, 17 montages, 25 modèles candidats, 387 sinks candidats et 0 erreur AST. **La validation CI de ce lot est acquise dans le périmètre décrit ci-dessus.** Les tests D3/D4/D5 eux-mêmes utilisent SQLite et un fournisseur simulé ; le même workflow vérifie séparément les migrations, RLS et privilèges sur PostgreSQL 16.
 
 ## Conditions avant activation réelle
 
@@ -68,4 +68,4 @@ Le workflow PostgreSQL 16 réexécute les tests D1/D2 et D3/D4/D5, valide la com
 - Implémenter l'interface web de vérification/récupération et effacer le fragment URL après lecture.
 - Revoir export, conservation, suppression, confidentialité et obligations RGPD avant toute purge physique.
 
-Aucun fournisseur email réel, secret de production, clé Alpaca, accès Neon Production, ordre broker ou mode Live n'a été utilisé.
+Aucun fournisseur email réel, secret de production, clé Alpaca, accès Neon Production, ordre broker ou mode Live n'a été utilisé. L'activation demeure bloquée par défaut.

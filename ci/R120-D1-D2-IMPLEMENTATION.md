@@ -64,4 +64,4 @@ Résultat CI #125 : la suite complète R120 a réussi avec **123 passed, 1 warni
 
 ## Étapes suivantes
 
-D3/D4/D5 sont maintenant implémentés dans `customer_lifecycle.py`, `customer_email_worker.py` et `customer_lifecycle_admin.py`. Leur validation locale et leur intégration dans la reconstruction PostgreSQL sont suivies dans [R120-D3/D4/D5](R120-D3-D4-D5-LIFECYCLE.md). Aucun fournisseur réel ni keyring de production n'est configuré ; le drapeau de montage reste désactivé par défaut.
+D3/D4/D5 sont maintenant implémentés et validés dans [R120-D3/D4/D5](R120-D3-D4-D5-LIFECYCLE.md) et le workflow [R120 #126](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46490983770). Aucun fournisseur réel ni keyring de production n'est configuré ; le drapeau de montage reste désactivé par défaut.
