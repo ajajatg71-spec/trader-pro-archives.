@@ -71,7 +71,7 @@ Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier
 - Paquet PG16 : ID `15429595416`, SHA-256 `6719f5b5d33f0438d976ed044bfa28c45c7cac39f51f0b52852f797969a7c70a`.
 - Paquet PG18 : ID `15428772025`, SHA-256 `12086cd9e988706f2849e99bb864a3b3afae960edb8a4570f9d32f7448bf8905`.
 - Chaque paquet contient une archive développeur de **565 entrées et 124 modules de tests Python**, `.env.example` inclus ; aucun journal, cache, fichier `.orig`, état local, sauvegarde, base locale ou fichier clé/certificat n'est inclus.
-- SHA-256 des tars développeur : PG16 `53ea34949bd7fae4f58fe4a17d673055d0fd394fcd5ae5354743c041d02ef054`, PG18 `ce7f62d?`.
+- SHA-256 des tars développeur : PG16 `53ea34949bd7fae4f58fe4a17d673055d0fd394fcd5ae5354743c041d02ef054`, PG18 `ce7f7df7329af09724034fee788f461398581d867b858ae325ba4471b90adb42`.
 
 Les 400 sorties externes et les 73 routes restent des **candidats à revue**. Un inventaire AST sans erreur n'est pas un audit de sécurité exhaustif.
 
