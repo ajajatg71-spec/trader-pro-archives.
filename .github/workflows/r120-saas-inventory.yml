@@ -351,7 +351,7 @@ jobs:
           payload="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload"
           install -D "$payload/customer_deployment.py" "$TRADER_PRO_SOURCE/customer_deployment.py"
           install -D "$payload/customer_deployment_preflight.py" "$TRADER_PRO_SOURCE/scripts/customer_deployment_preflight.py"
-          install -D "$payload/test_r120_b2_g_deployment_preflight.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_g_deployment_preflight.py tests/test_r120_customer_paper_scope.py"
+          install -D "$payload/test_r120_b2_g_deployment_preflight.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_g_deployment_preflight.py"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload/r120-b2-g-app.patch"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload/r120-b2-g-router-doc.patch"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload/r120-b2-g-compose.patch"
