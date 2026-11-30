@@ -95,6 +95,8 @@ def get_customer_api_deployment_settings(
         customer_dsn, label="TRADER_CUSTOMER_DATABASE_URL"
     )
 
+    if len(customer_url.password or "") < 32:
+        raise ValueError("Le mot de passe du rôle client doit contenir au moins 32 caractères.")
     if customer_url.username != CUSTOMER_RUNTIME_ROLE:
         raise ValueError("TRADER_CUSTOMER_DATABASE_URL doit utiliser le rôle trader_customer_runtime.")
     if admin_url.username == customer_url.username:
