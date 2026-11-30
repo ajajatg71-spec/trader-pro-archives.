@@ -179,3 +179,16 @@ Cet addendum remplace les références de validation précédentes pour le code 
 - La sauvegarde/restauration du schéma complet et les assertions Alembic/RLS/grants restent vertes.
 - Tests locaux complémentaires sur la source #160 : **138 passed, 1 skipped** sur les 15 fichiers R120 non dépendants d'un serveur PostgreSQL externe. Les tests RLS B2-E et runtime B2-F nécessitent explicitement les DSN PostgreSQL et ne sont donc pas comptés dans ce résultat local ; leur validation est assurée par les jobs PG16/18 de #162.
 - Le finding UUID lifecycle est fermé au niveau du code et des tests. La revue manuelle des routes historiques, modèles et sorties, le reverse proxy/TLS réel et les approbations sécurité/confidentialité restent ouverts.
+
+
+## Addendum R164 — heartbeat worker périodique et validation étendue
+
+- [GitHub Actions R120 #164](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46534185764) : **SUCCESS PostgreSQL 16 et 18**.
+- Le worker email rafraîchit désormais le heartbeat toutes les 30 secondes pendant un appel fournisseur bloquant ; le thread s'arrête à la fin de l'appel et ne journalise aucune donnée email ni exception brute.
+- Le champ `last_started_at` reste stable pendant les pulses et ne change qu'à l'entrée dans l'état `running`.
+- Tests E3 ciblés : **8 passed par version**.
+- Suite R120 intégrée : **155 passed, 1 warning non bloquant par version**.
+- Alembic jusqu'à `8e120e3a2026`, backup/restore complet, données legacy, index heartbeat, RLS et grants client vérifiés.
+- La correction de minimisation lifecycle R162 reste incluse : aucun UUID interne `user_id` dans les réponses verify/reset.
+- Vérification locale : **139 passed, 1 skipped** sur les 15 fichiers R120 ne nécessitant pas de DSN PostgreSQL externe. Les intégrations B2-E/B2-F restent validées dans la matrice PG16/18, pas dans ce test local sans base configurée.
+- Reste ouvert : superviseur de processus réel, instance ID orchestrée, métriques persistantes, dashboard/alertes, rotation de secrets, KMS et restauration hébergée ; revue manuelle R120-F, proxy/TLS réel, D6 endpoint d'export et approbations de production.
