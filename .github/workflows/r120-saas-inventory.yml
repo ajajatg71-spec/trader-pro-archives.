@@ -559,6 +559,25 @@ jobs:
           python -m py_compile app.py customer_deployment.py customer_host_boundary.py tests/test_r120_b2_g_deployment_preflight.py tests/test_r120_customer_host_boundary.py
           python -m pytest -q tests/test_r120_b2_g_deployment_preflight.py tests/test_r120_customer_host_boundary.py
 
+      - name: Add dedicated email worker role and D6 export job ledger (R165)
+        shell: bash
+        run: |
+          set -euo pipefail
+          payload="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload"
+          patch_file="$GITHUB_WORKSPACE/ci/patches/r120-worker-export-ledger.patch"
+          migration="$payload/9f120e3a2026_worker_runtime_and_export_jobs.py"
+          test -s "$patch_file"
+          test -s "$migration"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          install -D "$migration" "$TRADER_PRO_SOURCE/alembic/versions/9f120e3a2026_worker_runtime_and_export_jobs.py"
+          install -D "$payload/provision_customer_email_worker_role.py" "$TRADER_PRO_SOURCE/scripts/provision_customer_email_worker_role.py"
+          install -D "$payload/probe_customer_email_worker_role.py" "$TRADER_PRO_SOURCE/scripts/probe_customer_email_worker_role.py"
+          install -D "$payload/test_r120_e4_d6_export_jobs.py" "$TRADER_PRO_SOURCE/tests/test_r120_e4_d6_export_jobs.py"
+          python -m py_compile "$TRADER_PRO_SOURCE/db/models.py" "$TRADER_PRO_SOURCE/customer_email_worker.py" "$TRADER_PRO_SOURCE/alembic/versions/9f120e3a2026_worker_runtime_and_export_jobs.py" "$TRADER_PRO_SOURCE/scripts/provision_customer_email_worker_role.py" "$TRADER_PRO_SOURCE/scripts/probe_customer_email_worker_role.py" "$TRADER_PRO_SOURCE/tests/test_r120_e4_d6_export_jobs.py"
+          cd "$TRADER_PRO_SOURCE"
+          python -m pytest -q tests/test_r120_e4_d6_export_jobs.py tests/test_r120_e3_worker_heartbeat.py
+
       - name: R120-F review - assert control-plane tables remain inaccessible to customer role
         shell: bash
         run: |
@@ -569,7 +588,7 @@ jobs:
           path = Path(sys.argv[1])
           source = path.read_text()
           old = '    "user_sessions", "broker_credentials", "strategy_configs", "fills",\n'
-          new = old + '    "customer_action_tokens", "customer_email_outbox", "customer_worker_heartbeats",\n'
+          new = old + '    "customer_action_tokens", "customer_email_outbox", "customer_worker_heartbeats", "customer_export_jobs",\n'
           if source.count(old) != 1:
               raise SystemExit("F review could not find the exact denied-table policy block")
           path.write_text(source.replace(old, new))
@@ -585,7 +604,7 @@ jobs:
                   for target in node.targets:
                       if isinstance(target, ast.Name) and target.id == "DENIED_TABLE_READS":
                           values[target.id] = ast.literal_eval(node.value)
-          required = {"customer_action_tokens", "customer_email_outbox", "customer_worker_heartbeats"}
+          required = {"customer_action_tokens", "customer_email_outbox", "customer_worker_heartbeats", "customer_export_jobs"}
           assert required <= set(values["DENIED_TABLE_READS"])
           print("R120-F control-plane denial assertions installed.")
           PY
@@ -647,7 +666,7 @@ jobs:
           from sqlalchemy import create_engine, inspect, text
           cfg = Config("alembic.ini")
           script = ScriptDirectory.from_config(cfg)
-          assert script.get_current_head() == "8e120e3a2026", script.get_heads()
+          assert script.get_current_head() == "9f120e3a2026", script.get_heads()
           engine = create_engine(os.environ["DATABASE_URL"])
           with engine.connect() as conn:
               server_version_num = int(conn.exec_driver_sql("SHOW server_version_num").scalar_one())
@@ -655,7 +674,7 @@ jobs:
               expected_major = int(os.environ["POSTGRES_EXPECTED_MAJOR"])
               assert actual_major == expected_major, (actual_major, expected_major)
           inspector = inspect(engine)
-          required = {"users", "trading_accounts", "broker_credentials", "user_sessions", "customer_action_tokens", "customer_email_outbox", "customer_worker_heartbeats"}
+          required = {"users", "trading_accounts", "broker_credentials", "user_sessions", "customer_action_tokens", "customer_email_outbox", "customer_worker_heartbeats", "customer_export_jobs"}
           assert required <= set(inspector.get_table_names())
           user_columns = {c["name"] for c in inspector.get_columns("users")}
           account_columns = {c["name"] for c in inspector.get_columns("trading_accounts")}
@@ -712,11 +731,11 @@ jobs:
           token_indexes = {x["name"] for x in inspector.get_indexes("customer_action_tokens")}
           assert "uq_customer_action_tokens_one_active" in token_indexes
           with engine.connect() as conn:
-              for table in ("customer_action_tokens", "customer_email_outbox", "customer_worker_heartbeats"):
+              for table in ("customer_action_tokens", "customer_email_outbox", "customer_worker_heartbeats", "customer_export_jobs"):
                   for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
                       allowed = conn.scalar(text("SELECT has_table_privilege('trader_customer_runtime', :table, :privilege)"), {"table": "public." + table, "privilege": privilege})
                       assert not allowed, (table, privilege)
-          print(f"PostgreSQL {actual_major} R120 migrations through 8e120e3a2026, token/outbox/worker-heartbeat control-plane grants, FORCE RLS and legacy-row preservation checks passed.")
+          print(f"PostgreSQL {actual_major} R120/R165 migrations through 9f120e3a2026, token/outbox/worker/export-job boundaries, FORCE RLS and legacy-row preservation checks passed.")
           engine.dispose()
           PY
           export TRADER_CUSTOMER_DATABASE_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(36))')"
@@ -724,6 +743,12 @@ jobs:
           python "$RUNNER_TEMP/provision_customer_runtime_role.py"
           export TRADER_CUSTOMER_DATABASE_URL="$(python -c 'import os; from sqlalchemy.engine import make_url; print(make_url(os.environ["DATABASE_URL"]).set(username="trader_customer_runtime", password=os.environ["TRADER_CUSTOMER_DATABASE_PASSWORD"]).render_as_string(hide_password=False))')"
           echo "::add-mask::$TRADER_CUSTOMER_DATABASE_URL"
+          export TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(36))')"
+          echo "::add-mask::$TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_PASSWORD"
+          python scripts/provision_customer_email_worker_role.py
+          export TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_URL="$(python -c 'import os; from sqlalchemy.engine import make_url; print(make_url(os.environ["DATABASE_URL"]).set(username="trader_customer_email_worker", password=os.environ["TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_PASSWORD"]).render_as_string(hide_password=False))')"
+          echo "::add-mask::$TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_URL"
+          TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_URL="$TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_URL" python scripts/probe_customer_email_worker_role.py
           TRADER_CUSTOMER_API_ENABLED=true \
           TRADER_CUSTOMER_HOST_MODE=isolated \
           TRADER_CUSTOMER_ORIGIN="https://trader.example.test" \
@@ -763,7 +788,7 @@ jobs:
           try:
               with engine.connect() as conn:
                   version = conn.scalar(text("SELECT version_num FROM alembic_version"))
-                  assert version == "8e120e3a2026", version
+                  assert version == "9f120e3a2026", version
                   restored_major = int(conn.scalar(text("SHOW server_version_num"))) // 10000
                   assert restored_major == int(os.environ["POSTGRES_EXPECTED_MAJOR"])
                   tables = conn.execute(text("""
@@ -781,6 +806,7 @@ jobs:
                       "customer_action_tokens",
                       "customer_email_outbox",
                       "customer_worker_heartbeats",
+                      "customer_export_jobs",
                       "fills",
                       "operator_auth_attempts",
                       "operator_totp_state",
@@ -805,6 +831,7 @@ jobs:
                   assert conn.scalar(text("SELECT count(*) FROM fills WHERE broker_fill_id='r120-b2-legacy-fill'")) == 1
                   assert conn.scalar(text("SELECT count(*) FROM strategy_configs WHERE name='r120-b2-legacy-strategy'")) == 1
                   assert conn.scalar(text("SELECT count(*) FROM customer_worker_heartbeats")) == 0
+                  assert conn.scalar(text("SELECT count(*) FROM customer_export_jobs")) == 0
                   allowed = conn.scalar(text("""
                       SELECT has_table_privilege(
                           'trader_customer_runtime',
@@ -879,6 +906,7 @@ jobs:
           assert any(m["table_name"] == "customer_action_tokens" for m in d["models"])
           assert any(m["table_name"] == "customer_email_outbox" for m in d["models"])
           assert any(m["table_name"] == "customer_worker_heartbeats" for m in d["models"])
+          assert any(m["table_name"] == "customer_export_jobs" for m in d["models"])
           assert any(f["path"] == "customer_action_tokens.py" for f in d["files"])
           assert any(f["path"] == "customer_email_outbox.py" for f in d["files"])
           assert any(f["path"] == "alembic/versions/7d120d1a2026_customer_lifecycle_tokens_and_email_outbox.py" for f in d["files"])
@@ -890,6 +918,7 @@ jobs:
           assert any(f["path"] == "customer_export_archive.py" for f in d["files"])
           assert any(f["path"] == "customer_worker_heartbeat.py" for f in d["files"])
           assert any(f["path"] == "alembic/versions/8e120e3a2026_customer_worker_heartbeats.py" for f in d["files"])
+          assert any(f["path"] == "alembic/versions/9f120e3a2026_worker_runtime_and_export_jobs.py" for f in d["files"])
           print("R120-A/B1/C1/C2/B2-A/B2-B/B2-C/B2-D/B2-E/B2-F/B2-G/D1/D2/D3/D4/D5/D6/E1/E2/E3 inventory integrity checks passed.")
           PY
 
