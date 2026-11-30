@@ -30,7 +30,7 @@ replacement = [
     "    from pathlib import Path",
     "    app_source = (Path(__file__).resolve().parents[1] / 'app.py').read_text(encoding='utf-8')",
     "    assert 'TRADER_CUSTOMER_API_ENABLED' in app_source",
-    "    assert 'CUSTOMER_API_ENABLED = CUSTOMER_API_ENABLED_VALUE in {"1", "true", "yes"}' in app_source",
+    "    assert 'CUSTOMER_API_ENABLED = CUSTOMER_API_ENABLED_VALUE in {\\\"1\\\", \\\"true\\\", \\\"yes\\\"}' in app_source",
     "    assert 'TRADER_CUSTOMER_DATABASE_URL is required; refusing legacy pool fallback' in app_source",
     "    assert 'session_factory=CUSTOMER_DATA_SESSION_FACTORY' in app_source",
     "    assert 'auth_session_factory=DB_SESSION_FACTORY' in app_source",
