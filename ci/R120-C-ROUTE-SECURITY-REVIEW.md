@@ -127,3 +127,12 @@ Preuves :
 - Sauvegarde/restauration complète du schéma toujours verte sur PG16 et PG18.
 
 Cette correction réduit l'exposition d'identifiants internes, mais ne remplace pas l'audit manuel restant, la revue du reverse proxy/TLS réel, ni les approbations avant ouverture SaaS.
+
+
+## R164 — mise à jour des preuves de worker et lifecycle
+
+- [R120 #164](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46534185764) est vert sur PostgreSQL 16 et 18.
+- Les réponses lifecycle sans UUID interne restent testées ; la suite D3-D5 fait partie de la suite globale.
+- Le worker email pulse désormais le heartbeat toutes les 30 secondes pendant un appel fournisseur bloquant. Les 8 tests E3 sont verts par version ; la suite R120 globale est à 155 tests réussis par version.
+- Le heartbeat ne remplace pas un superviseur de processus, un identifiant d'instance orchestré, des métriques persistantes, un dashboard ou des alertes.
+- Le finding UUID lifecycle reste fermé. Les autres portes de revue des 73 routes, 26 candidats de modèles et 423 sorties externes restent ouvertes et exigent une revue manuelle.
