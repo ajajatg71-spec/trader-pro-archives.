@@ -19,8 +19,7 @@ def upgrade() -> None:
           IF NOT EXISTS (
             SELECT 1 FROM pg_roles WHERE rolname = 'trader_customer_email_worker'
           ) THEN
-            CREATE ROLE trader_customer_email_worker
-              NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+            EXECUTE 'CREATE ROLE trader_customer_email_worker NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS';
           END IF;
         END
         $r120$
