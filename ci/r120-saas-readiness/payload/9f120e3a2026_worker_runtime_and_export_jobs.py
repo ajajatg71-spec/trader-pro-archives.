@@ -64,6 +64,60 @@ def upgrade() -> None:
     op.execute(
         "GRANT SELECT, INSERT, UPDATE ON public.customer_worker_heartbeats TO trader_customer_email_worker"
     )
+    op.execute("ALTER TABLE public.customer_email_outbox ENABLE ROW LEVEL SECURITY")
+    op.execute("ALTER TABLE public.customer_email_outbox FORCE ROW LEVEL SECURITY")
+    op.execute(
+        """
+        CREATE POLICY r120_legacy_operator_compat ON public.customer_email_outbox
+          FOR ALL TO trader_legacy_operator_runtime USING (true) WITH CHECK (true)
+        """
+    )
+    op.execute(
+        """
+        CREATE POLICY r120_customer_email_worker_select ON public.customer_email_outbox
+          FOR SELECT TO trader_customer_email_worker
+          USING (
+            (status = 'pending' AND available_at <= now())
+            OR (
+              status = 'in_progress'
+              AND (
+                lease_expires_at <= now()
+                OR lease_owner = NULLIF(current_setting('app.worker_id', true), '')
+              )
+            )
+          )
+        """
+    )
+    op.execute(
+        """
+        CREATE POLICY r120_customer_email_worker_update ON public.customer_email_outbox
+          FOR UPDATE TO trader_customer_email_worker
+          USING (
+            (status = 'pending' AND available_at <= now())
+            OR (
+              status = 'in_progress'
+              AND (
+                lease_expires_at <= now()
+                OR lease_owner = NULLIF(current_setting('app.worker_id', true), '')
+              )
+            )
+          )
+          WITH CHECK (
+            (
+              status = 'in_progress'
+              AND lease_owner = NULLIF(current_setting('app.worker_id', true), '')
+              AND lease_token IS NOT NULL
+              AND lease_expires_at > now()
+            )
+            OR (
+              status IN ('pending','sent','dead_letter')
+              AND lease_owner IS NULL
+              AND lease_token IS NULL
+              AND lease_expires_at IS NULL
+            )
+          )
+        """
+    )
     op.execute(
         "REVOKE ALL PRIVILEGES ON TABLE public.customer_action_tokens FROM trader_customer_email_worker"
     )
@@ -179,6 +233,11 @@ def downgrade() -> None:
         "REVOKE ALL PRIVILEGES ON TABLE public.customer_email_outbox, public.customer_worker_heartbeats, public.users FROM trader_customer_email_worker"
     )
     op.execute("DROP POLICY IF EXISTS r120_customer_email_worker_user_read ON public.users")
+    op.execute("DROP POLICY IF EXISTS r120_customer_email_worker_select ON public.customer_email_outbox")
+    op.execute("DROP POLICY IF EXISTS r120_customer_email_worker_update ON public.customer_email_outbox")
+    op.execute("DROP POLICY IF EXISTS r120_legacy_operator_compat ON public.customer_email_outbox")
+    op.execute("ALTER TABLE public.customer_email_outbox NO FORCE ROW LEVEL SECURITY")
+    op.execute("ALTER TABLE public.customer_email_outbox DISABLE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE public.customer_export_jobs NO FORCE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE public.customer_export_jobs DISABLE ROW LEVEL SECURITY")
     op.drop_index("uq_customer_export_jobs_one_active_per_owner", table_name="customer_export_jobs")
