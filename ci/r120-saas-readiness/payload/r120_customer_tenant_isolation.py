@@ -13,7 +13,8 @@ from customer_runtime import build_customer_runtime_session_factory
 from customer_sessions import CUSTOMER_API_COOKIE
 from db.models import TradingAccountRecord, UserRecord, UserSessionRecord
 from db.session import build_engine, build_session_factory
-from owned_hypothesis_registry import OwnedHypothesisRegistry
+from customer_rls import set_customer_rls_context
+from db.owned_hypothesis_registry import OwnedHypothesisRegistry
 from routers.customer_api_v1 import create_customer_api_v1_router
 from session_store import create_session
 
@@ -64,9 +65,7 @@ def main() -> int:
 
         registry = OwnedHypothesisRegistry(
             customer_factory,
-            session_initializer=lambda db, owner_id: __import__(
-                "customer_rls"
-            ).set_customer_rls_context(db, user_id=owner_id),
+            session_initializer=lambda db, owner_id: set_customer_rls_context(db, user_id=owner_id),
         )
         for index, user_id in enumerate(user_ids, start=1):
             registry.preregister(
