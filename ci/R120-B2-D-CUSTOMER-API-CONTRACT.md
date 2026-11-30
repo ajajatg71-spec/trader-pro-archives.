@@ -87,11 +87,11 @@ B2-D produces a separate route/service layer. B2-E RLS and least-privilege enfor
 - Every account resource first resolves a server-side immutable `AccountContext` from the persisted principal and active account ownership. The resource SQL uses the resulting account key; foreign, inactive, malformed and nonexistent account IDs collapse to generic 404.
 - Responses use explicit allowlists and do not serialize client/broker order identifiers or credential material. No broker adapter or process-global trading state is imported.
 - API throttling is injected and fail-closed: persistent limiter must supply both IP and user buckets; missing limiter, blank client IP, or limiter error returns 503. Reads are bounded and equity history is capped at 90 days.
-- Tests prove that the two cookie trust paths are not interchangeable, foreign/inactive accounts return the same not-found response, order/position/equity rows for other users and NULL legacy rows are invisible, secrets are excluded from order responses, private research registration uses the authenticated owner, CSRF/origin are enforced, and the router is not mounted by production `app.py`.
+- Tests prove that the two cookie trust paths are not interchangeable, foreign/inactive accounts return the same not-found response, order/position/equity rows for other users and NULL legacy rows are invisible, secrets are excluded from order responses, private research registration uses the authenticated owner, CSRF/origin are enforced, and the router is disabled by default and only conditionally mounted by the explicit B2-F opt-in gate.
 
 ### Important scope limit
 
-The customer router was **not** included by `app.py` and is not reachable in production. Its rate limiter is dependency-injected and has no production wiring yet. This stage validates the isolated route/service boundary and its PostgreSQL-backed synthetic tests; it does not authorize public customer access. B2-E must still validate PostgreSQL RLS or equivalent least-privilege enforcement, pooled-connection context reset/no-leak, production persistent API limiter wiring, and end-to-end IDOR tests before any route is mounted.
+The customer router is now included by a conditional B2-F composition gate but remains disabled by default. When explicitly enabled it requires a dedicated `TRADER_CUSTOMER_DATABASE_URL`, canonical HTTPS `TRADER_CUSTOMER_ORIGIN`, separate restricted data/session factory, and the existing persistent IP+user limiter. The CI tests validate the isolated HTTP/router composition with those separate factories; this does not authorize a hosted deployment or public customer access. Reverse-proxy cookie/origin behavior, real secret delivery/rotation, hosted runtime smoke tests and final independent IDOR review remain.
 
 No customer write route for orders, strategies, execution, reconciliation, broker credentials, account risk controls, or kill switches exists in this router. No public signup, production deployment, Neon Production access, Alpaca keys, broker calls, or Live mode are involved.
 
@@ -118,3 +118,16 @@ The API router is still not imported or mounted by production `app.py`. Do not e
 4. end-to-end customer API/IDOR/CSRF tests run through that composition using the restricted runtime role.
 
 No production, Neon, broker or Live action was performed.
+
+
+## B2-F customer runtime composition — 2026-11-30
+
+- GitHub Actions: [run 46338952016](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46338952016).
+- Validated commit: `6f1c3bcc35b39af994ead46c80fce899b843c5d8`.
+- Result: **91 passed, 1 non-failing warning, 0 failed** on isolated PostgreSQL 16.
+- `app.py` now has an explicit, disabled-by-default `TRADER_CUSTOMER_API_ENABLED` gate. Opt-in requires a distinct `TRADER_CUSTOMER_DATABASE_URL` and canonical HTTPS customer origin; there is no fallback to the legacy data pool.
+- The customer data factory uses the restricted `trader_customer_runtime` login; persisted auth/session/CSRF and persistent IP+user throttling use the separate control-plane factory.
+- Runtime startup preflight checks role identity/attributes, membership, RLS policy presence, FORCE RLS, and allowed/forbidden table and column privileges.
+- FastAPI HTTP integration tests with synthetic users A/B passed account/order/position/equity/private-research isolation, generic foreign-account 404, CSRF, legacy NULL-row exclusion and pooled-connection context reset.
+- Inventory: 278 source files, 67 routes, 14 mount statements (customer API conditional), 23 model candidates, 315 external-sink candidates, 0 parse errors; artifact ID `15341073647`.
+- The customer API remains disabled by default; no hosted deployment or production secret/origin/proxy validation was performed.
