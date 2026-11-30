@@ -2,7 +2,7 @@
 
 Date: 2026-11-30
 Branch: `ci/r120-saas-readiness`
-Status: implementation candidate; awaiting final PostgreSQL 16 CI run
+Status: PostgreSQL 16 CI validated — GitHub Actions run 46328370684 succeeded on 2026-11-30
 
 ## Scope
 
@@ -46,6 +46,8 @@ Synthetic tests cover:
 10. Absolute expiry is a hard upper bound.
 
 The test fixture uses the isolated PostgreSQL 16 service in CI when `DATABASE_URL` is set, and SQLite only for fast local development. It does not drop the disposable CI schema between tests.
+
+Final CI evidence: [R120-A/B1/C1 PostgreSQL 16 workflow run](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46328370684) — success. The run applied the complete Alembic chain through `1c120c1a2026`, verified the four identity/session tables and credential-column constraints, ran the B1/C1 tests, and generated the source inventory with 0 parse errors. Inventory counts: 260 source files, 55 production route decorators, 12 router mounts, 23 SQLAlchemy model candidates, and 297 external-sink candidates.
 
 ## Important limits
 
