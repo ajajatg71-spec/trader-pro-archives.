@@ -32,16 +32,18 @@ def main() -> int:
             client_ip=lambda request: request.client.host if request.client else "127.0.0.1",
         )
         routes = {
-            route.path: frozenset(route.methods or ())
+            (route.path, method)
             for route in router.routes
+            for method in (route.methods or ())
         }
         expected_routes = {
-            "/api/customer/v1/accounts": frozenset({"GET"}),
-            "/api/customer/v1/accounts/{account_id}": frozenset({"GET"}),
-            "/api/customer/v1/accounts/{account_id}/orders": frozenset({"GET"}),
-            "/api/customer/v1/accounts/{account_id}/positions": frozenset({"GET"}),
-            "/api/customer/v1/accounts/{account_id}/equity-history": frozenset({"GET"}),
-            "/api/customer/v1/research/families": frozenset({"GET", "POST"}),
+            ("/api/customer/v1/accounts", "GET"),
+            ("/api/customer/v1/accounts/{account_id}", "GET"),
+            ("/api/customer/v1/accounts/{account_id}/orders", "GET"),
+            ("/api/customer/v1/accounts/{account_id}/positions", "GET"),
+            ("/api/customer/v1/accounts/{account_id}/equity-history", "GET"),
+            ("/api/customer/v1/research/families", "GET"),
+            ("/api/customer/v1/research/families", "POST"),
         }
         if routes != expected_routes:
             raise RuntimeError(
