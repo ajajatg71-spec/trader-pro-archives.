@@ -501,7 +501,14 @@ jobs:
           tar -tzf "$bundle" >/dev/null
           mkdir -p "$extracted"
           tar -xzf "$bundle" -C "$extracted"
-          python "$extracted/install_r120_d6_e3.py" --source "$TRADER_PRO_SOURCE" --payload "$extracted"
+          installer="$(find "$extracted" -type f -name install_r120_d6_e3.py -print -quit)"
+          if [ -z "$installer" ]; then
+            echo "D6/E3 installer missing from verified payload" >&2
+            find "$extracted" -maxdepth 3 -type f -print >&2
+            exit 1
+          fi
+          payload_root="$(dirname "$installer")"
+          python "$installer" --source "$TRADER_PRO_SOURCE" --payload "$payload_root"
           python -m py_compile "$TRADER_PRO_SOURCE/customer_export_archive.py" "$TRADER_PRO_SOURCE/customer_worker_heartbeat.py" "$TRADER_PRO_SOURCE/db/models.py" "$TRADER_PRO_SOURCE/customer_email_worker.py" "$TRADER_PRO_SOURCE/alembic/versions/8e120e3a2026_customer_worker_heartbeats.py" "$TRADER_PRO_SOURCE/tests/test_r120_d6_encrypted_export.py" "$TRADER_PRO_SOURCE/tests/test_r120_e3_worker_heartbeat.py"
 
       - name: Validate full Alembic chain on isolated PostgreSQL ${{ matrix.postgres_version }}
