@@ -221,6 +221,14 @@ Le service interne `customer_lifecycle_admin.py` permet, après autorisation inj
 
 **Validation : 6 tests locaux réussis sur SQLite ; le workflow R120 #126 est vert avec 129 tests au total et l'inventaire confirme 72 routes / 17 montages / 0 erreur AST.** La suite D3/D4/D5 utilise des fixtures SQLite et un fournisseur simulé ; PostgreSQL 16 valide en parallèle la chaîne Alembic, les droits RLS et l'isolation du plan de contrôle. Les routes ne sont pas montées par défaut : `TRADER_CUSTOMER_LIFECYCLE_ENABLED=false`, aucun keyring de production et aucun fournisseur email réel.
 
+### R120-D6 — export et suppression contrôlée
+
+La conception du périmètre d'export, des exclusions de secrets, des contrôles d'accès, du gel de conservation et de la suppression physique est détaillée dans [R120-D6](R120-D6-EXPORT-AND-DELETION-DESIGN.md). Aucune route d'export et aucune purge physique ne sont implémentées ; les durées et exceptions attendent une validation juridique.
+
+### R120-E1 — readiness et logs sûrs
+
+Le contrôle `/health` reste la liveness ; `/ready` vérifie uniquement la disponibilité PostgreSQL et renvoie un statut générique fail-closed. Le worker email expose des compteurs de lot sans PII. La validation CI de ce lot est en attente. Dashboards, alertes, métriques persistantes et runbooks restent ouverts.
+
 ### Portes encore ouvertes avant un SaaS public
 
 **R120-D — cycle de vie client :** création contrôlée de comptes, émission et consommation de liens de vérification email, récupération/réinitialisation de mot de passe, révocation des sessions lors d'un changement d'identifiants, suspension, export et suppression avec politique de conservation. Aucune inscription publique n'est activée.

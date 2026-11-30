@@ -435,6 +435,27 @@ jobs:
           install -D "$source_dir/test_r120_d3_d5_lifecycle.py" "$TRADER_PRO_SOURCE/tests/test_r120_d3_d5_lifecycle.py"
           python -m py_compile "$TRADER_PRO_SOURCE/app.py" "$TRADER_PRO_SOURCE/customer_lifecycle.py" "$TRADER_PRO_SOURCE/customer_email_worker.py" "$TRADER_PRO_SOURCE/customer_lifecycle_admin.py" "$TRADER_PRO_SOURCE/tests/test_r120_d3_d5_lifecycle.py"
 
+      - name: Apply R120-E1 readiness endpoint and safe worker telemetry
+        shell: bash
+        run: |
+          set -euo pipefail
+          payload="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload"
+          bundle="$RUNNER_TEMP/r120-e1-source.tar.gz"
+          source_dir="$RUNNER_TEMP/r120-e1-source"
+          cat "$payload/r120-e1-source"/part-*.b64 > "$RUNNER_TEMP/r120-e1-source.tar.gz.b64"
+          base64 --decode "$RUNNER_TEMP/r120-e1-source.tar.gz.b64" > "$bundle"
+          printf "bc5ee11f466ea0fba4a077935ca9d6fc808decb84a6d760f70536ef64bfd3e38  %s\\n" "$bundle" | sha256sum --check -
+          tar -tzf "$bundle" >/dev/null
+          mkdir -p "$source_dir" "$TRADER_PRO_SOURCE/tests"
+          tar -xzf "$bundle" -C "$source_dir"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$source_dir/app-r120e1.patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$source_dir/app-r120e1.patch"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$source_dir/health-r120e1.patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$source_dir/health-r120e1.patch"
+          install -D "$source_dir/customer_email_worker.py" "$TRADER_PRO_SOURCE/customer_email_worker.py"
+          install -D "$source_dir/tests/test_r120_d3_d5_lifecycle.py" "$TRADER_PRO_SOURCE/tests/test_r120_d3_d5_lifecycle.py"
+          python -m py_compile "$TRADER_PRO_SOURCE/app.py" "$TRADER_PRO_SOURCE/routers/health.py" "$TRADER_PRO_SOURCE/customer_email_worker.py" "$TRADER_PRO_SOURCE/tests/test_r120_d3_d5_lifecycle.py"
+
       - name: Validate full Alembic chain on isolated PostgreSQL 16
         shell: bash
         run: |
@@ -579,7 +600,7 @@ jobs:
           d = json.load(open(p, encoding="utf-8"))
           assert d["source_file_count"] > 0
           assert d["parse_error_count"] == 0, d["parse_errors"]
-          assert d["production_route_count"] >= 72
+          assert d["production_route_count"] >= 73
           assert d["router_mount_count"] >= 17
           assert d["source_file_count"] >= 293
           assert d["sqlalchemy_model_candidate_count"] >= 25
@@ -607,7 +628,7 @@ jobs:
           assert any(f["path"] == "customer_lifecycle.py" for f in d["files"])
           assert any(f["path"] == "customer_email_worker.py" for f in d["files"])
           assert any(f["path"] == "customer_lifecycle_admin.py" for f in d["files"])
-          print("R120-A/B1/C1/C2/B2-A/B2-B/B2-C/B2-D/B2-E/B2-F/B2-G/D1/D2/D3/D4/D5 inventory integrity checks passed.")
+          print("R120-A/B1/C1/C2/B2-A/B2-B/B2-C/B2-D/B2-E/B2-F/B2-G/D1/D2/D3/D4/D5/E1 inventory integrity checks passed.")
           PY
 
       - name: Package reconstructed source for isolated security review

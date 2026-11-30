@@ -9,7 +9,7 @@ PR : [#1 — R120 SaaS tenant isolation](https://github.com/ajajatg71-spec/trade
 
 Le projet a dépassé le stade de prototype local. Les fondations backend, PostgreSQL/Alembic, la PWA React/TypeScript, l'image Docker, les sauvegardes/restaurations en CI, les contrôles d'authentification et une première frontière SaaS multi-tenant sont documentés et testés dans des environnements isolés.
 
-**Les lots techniques R120 B1/C1/C2/B2-A à B2-G et D1 à D5 sont validés dans les environnements CI définis.** Cela ne représente pas le degré de préparation à une ouverture SaaS publique.
+**Les lots techniques R120 B1/C1/C2/B2-A à B2-G et D1 à D5 sont validés dans les environnements CI définis. E1 est en cours de validation CI.** Cela ne représente pas le degré de préparation à une ouverture SaaS publique.
 
 Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier : les critères d'une mise en production SaaS, les opérations Paper réelles, les parcours de récupération/inscription, le monitoring hébergé, les revues sécurité/confidentialité et le déploiement effectif ne sont pas validés. Les déclarer terminés serait inexact.
 
