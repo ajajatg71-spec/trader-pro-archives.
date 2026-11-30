@@ -74,8 +74,7 @@ jobs:
             ci/patches/postgres-restore-check-constraint-canonicalization.patch \
             ci/patches/r114-backend.patch \
             ci/patches/r115-operator-auth-atomic-throttle.patch \
-            ci/patches/r115-deployment-preflight-hardening.patch \
-            ci/patches/r120-compose-customer-flags.patch
+            ci/patches/r115-deployment-preflight-hardening.patch
           do
             test -s "$GITHUB_WORKSPACE/$patch_file"
             patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$GITHUB_WORKSPACE/$patch_file"
@@ -110,6 +109,44 @@ jobs:
           test -f "$RUNNER_TEMP/trader-pro-source/tests/test_market_data_ohlcv_endpoint.py"
           test -f "$RUNNER_TEMP/trader-pro-source/tests/test_r114_frontend_contract.py"
           echo "TRADER_PRO_SOURCE=$RUNNER_TEMP/trader-pro-source" >> "$GITHUB_ENV"
+
+      - name: Wire optional customer lifecycle settings into reconstructed Compose
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from __future__ import annotations
+          import os
+          import re
+          from pathlib import Path
+
+          compose_path = Path(os.environ["TRADER_PRO_SOURCE"]) / "compose.yaml"
+          source = compose_path.read_text(encoding="utf-8")
+          required = {
+              "TRADER_CUSTOMER_ORIGIN": "${TRADER_CUSTOMER_ORIGIN:-}",
+              "TRADER_CUSTOMER_API_ENABLED": "${TRADER_CUSTOMER_API_ENABLED:-false}",
+              "TRADER_CUSTOMER_DATABASE_URL": "${TRADER_CUSTOMER_DATABASE_URL:-}",
+              "TRADER_CUSTOMER_LIFECYCLE_ENABLED": "${TRADER_CUSTOMER_LIFECYCLE_ENABLED:-false}",
+              "TRADER_CUSTOMER_EMAIL_DELIVERY_READY": "${TRADER_CUSTOMER_EMAIL_DELIVERY_READY:-false}",
+              "TRADER_CUSTOMER_ACTION_HMAC_KEYRING": "${TRADER_CUSTOMER_ACTION_HMAC_KEYRING:-}",
+              "TRADER_CUSTOMER_EMAIL_AES_KEYRING": "${TRADER_CUSTOMER_EMAIL_AES_KEYRING:-}",
+          }
+          missing = []
+          for key, value in required.items():
+              found = re.findall(rf"^\\s*{re.escape(key)}:\\s*(.*?)\\s*$", source, re.MULTILINE)
+              if not found:
+                  missing.append(f"      {key}: {value}")
+              elif len(found) != 1 or found[0] != value:
+                  raise SystemExit(f"Unexpected or duplicate Compose definition for {key}")
+          if missing:
+              anchor = re.search(r"^      APP_PASSWORD:.*$", source, re.MULTILINE)
+              if not anchor:
+                  raise SystemExit("Compose app environment insertion anchor not found")
+              offset = anchor.start()
+              source = source[:offset] + "\\n".join(missing) + "\\n" + source[offset:]
+              compose_path.write_text(source, encoding="utf-8")
+          print(f"Compose customer configuration verified; added {len(missing)} missing variables.")
+          PY
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
