@@ -254,6 +254,27 @@ jobs:
           install -D "$extracted/tests/test_r120_b2_d_customer_api.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_d_customer_api.py"
           python -m py_compile "$TRADER_PRO_SOURCE/customer_sessions.py" "$TRADER_PRO_SOURCE/routers/customer_auth.py" "$TRADER_PRO_SOURCE/routers/customer_api_v1.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_d_customer_api.py"
 
+      - name: Apply R120-B2-E FORCE RLS and customer least-privilege boundary
+        shell: bash
+        run: |
+          set -euo pipefail
+          payload_b64="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/r120-b2-e-source.tar.xz.b64"
+          payload_xz="$RUNNER_TEMP/r120-b2-e-source.tar.xz"
+          payload_dir="$RUNNER_TEMP/r120-b2-e-source"
+          test -s "$payload_b64"
+          test "$(wc -c < "$payload_b64")" -eq 11148
+          base64 --decode "$payload_b64" > "$payload_xz"
+          printf "6ab9f1e404264f74f339928a17d03af294ce6381447164c635a88296cf5c67f3  %s\\n" "$payload_xz" | sha256sum --check -
+          xz --test "$payload_xz"
+          mkdir -p "$payload_dir"
+          tar -xJf "$payload_xz" -C "$payload_dir"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload_dir/r120-b2-e-source.patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload_dir/r120-b2-e-source.patch"
+          install -D "$payload_dir/customer_rls.py" "$TRADER_PRO_SOURCE/customer_rls.py"
+          install -D "$payload_dir/5e120b2e2026_customer_data_rls.py" "$TRADER_PRO_SOURCE/alembic/versions/5e120b2e2026_customer_data_rls.py"
+          install -D "$payload_dir/test_r120_b2_e_rls.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_e_rls.py"
+          install -D "$payload_dir/provision_customer_runtime_role.py" "$RUNNER_TEMP/provision_customer_runtime_role.py"
+          python -m py_compile "$TRADER_PRO_SOURCE/customer_rls.py" "$TRADER_PRO_SOURCE/tenant_repositories.py" "$TRADER_PRO_SOURCE/db/owned_hypothesis_registry.py" "$TRADER_PRO_SOURCE/routers/customer_api_v1.py" "$TRADER_PRO_SOURCE/alembic/versions/5e120b2e2026_customer_data_rls.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_e_rls.py" "$RUNNER_TEMP/provision_customer_runtime_role.py"
       - name: Validate full Alembic chain on isolated PostgreSQL 16
         shell: bash
         run: |
@@ -312,7 +333,7 @@ jobs:
           from sqlalchemy import create_engine, inspect, text
           cfg = Config("alembic.ini")
           script = ScriptDirectory.from_config(cfg)
-          assert script.get_current_head() == "4c120c2c2026", script.get_heads()
+          assert script.get_current_head() == "5e120b2e2026", script.get_heads()
           engine = create_engine(os.environ["DATABASE_URL"])
           inspector = inspect(engine)
           required = {"users", "trading_accounts", "broker_credentials", "user_sessions"}
@@ -353,10 +374,13 @@ jobs:
           session_columns = {c["name"] for c in inspector.get_columns("user_sessions")}
           assert {"user_id", "token_hash", "csrf_token_hash", "credential_version", "idle_expires_at", "absolute_expires_at", "revoked_at"} <= session_columns
           assert "token" not in session_columns
-          print("PostgreSQL 16 R120-B1/C1/C2/B2-A/B2-C migrations, ownership and legacy-row preservation checks passed.")
+          print("PostgreSQL 16 R120-B1/C1/C2/B2-A/B2-C/B2-E migrations, FORCE RLS and legacy-row preservation checks passed.")
           engine.dispose()
           PY
-          python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py tests/test_r120_b2_account_ownership_schema.py tests/test_r120_b2_scoped_repositories.py tests/test_r120_b2_c_research_isolation.py tests/test_r120_b2_d_customer_api.py tests/test_hypothesis_registry.py tests/test_hypothesis_registry_persistence.py tests/test_research_registry_router.py
+          export TRADER_CUSTOMER_DATABASE_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(36))')"
+          echo "::add-mask::$TRADER_CUSTOMER_DATABASE_PASSWORD"
+          python "$RUNNER_TEMP/provision_customer_runtime_role.py"
+          python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py tests/test_r120_b2_account_ownership_schema.py tests/test_r120_b2_scoped_repositories.py tests/test_r120_b2_c_research_isolation.py tests/test_r120_b2_d_customer_api.py tests/test_hypothesis_registry.py tests/test_hypothesis_registry_persistence.py tests/test_research_registry_router.py tests/test_r120_b2_e_rls.py
 
       - name: Generate static R120-A source inventory
         shell: bash
@@ -381,7 +405,9 @@ jobs:
           assert any(f["path"] == "db/owned_hypothesis_registry.py" for f in d["files"])
           assert any(f["path"] == "customer_sessions.py" for f in d["files"])
           assert any(f["path"] == "routers/customer_api_v1.py" for f in d["files"])
-          print("R120-A/B1/C1/C2/B2-A/B2-B/B2-C/B2-D inventory integrity checks passed.")
+          assert any(f["path"] == "customer_rls.py" for f in d["files"])
+          assert any(f["path"] == "alembic/versions/5e120b2e2026_customer_data_rls.py" for f in d["files"])
+          print("R120-A/B1/C1/C2/B2-A/B2-B/B2-C/B2-D/B2-E inventory integrity checks passed.")
           PY
 
       - name: Package reconstructed source for isolated security review
