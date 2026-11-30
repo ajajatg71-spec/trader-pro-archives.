@@ -17,3 +17,60 @@
  TRADER_CUSTOMER_API_ENABLED=false
  TRADER_CUSTOMER_ORIGIN=
  TRADER_CUSTOMER_DATABASE_URL=
+--- a/compose.yaml
++++ b/compose.yaml
+@@ -66,5 +66,37 @@
+       - no-new-privileges:true
+ 
++  customer_app:
++    # Opt in explicitly; this process exposes only the customer allowlist.
++    profiles:
++      - customer
++    build:
++      context: .
++      dockerfile: Dockerfile
++    container_name: trader-pro-customer
++    restart: unless-stopped
++    init: true
++    depends_on:
++      postgres:
++        condition: service_healthy
++    environment:
++      PORT: "8000"
++      BROKER: sim
++      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to the internal postgres service in .env}
++      TRADER_CUSTOMER_HOST_MODE: isolated
++      TRADER_CUSTOMER_API_ENABLED: ${TRADER_CUSTOMER_APP_API_ENABLED:-false}
++      TRADER_CUSTOMER_ORIGIN: ${TRADER_CUSTOMER_ORIGIN:-}
++      TRADER_CUSTOMER_DATABASE_URL: ${TRADER_CUSTOMER_DATABASE_URL:-}
++      TRADER_CUSTOMER_LIFECYCLE_ENABLED: ${TRADER_CUSTOMER_APP_LIFECYCLE_ENABLED:-false}
++      TRADER_CUSTOMER_EMAIL_DELIVERY_READY: ${TRADER_CUSTOMER_APP_EMAIL_DELIVERY_READY:-false}
++      TRADER_CUSTOMER_ACTION_HMAC_KEYRING: ${TRADER_CUSTOMER_ACTION_HMAC_KEYRING:-}
++      TRADER_CUSTOMER_EMAIL_AES_KEYRING: ${TRADER_CUSTOMER_EMAIL_AES_KEYRING:-}
++      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
++      TRADER_STATE_DIR: /tmp/customer-trader-state
++      TZ: UTC
++    ports:
++      - "127.0.0.1:${CUSTOMER_APP_PORT:-8001}:8000"
++    read_only: true
++    tmpfs:
++      - /tmp:rw,noexec,nosuid,size=64m
++    cap_drop:
++      - ALL
++    security_opt:
++      - no-new-privileges:true
++
+ volumes:
+   trader_pro_pgdata:
+   trader_pro_state:
+--- a/.env.example
++++ b/.env.example
+@@ -33,4 +33,8 @@
+ TRADER_CUSTOMER_EMAIL_AES_KEYRING=
++ 
++# Service Compose dédié au client : démarrer explicitement avec --profile customer.
++# Le mode est isolé et le moteur reste en simulation ; clés Alpaca non requises.
++TRADER_CUSTOMER_APP_API_ENABLED=false
++TRADER_CUSTOMER_APP_LIFECYCLE_ENABLED=false
++TRADER_CUSTOMER_APP_EMAIL_DELIVERY_READY=false
++CUSTOMER_APP_PORT=8001
