@@ -230,6 +230,25 @@ jobs:
           install -D "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/test_r120_b2_c_research_isolation.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_c_research_isolation.py"
           python -m py_compile "$TRADER_PRO_SOURCE/db/models.py" "$TRADER_PRO_SOURCE/db/hypothesis_registry.py" "$TRADER_PRO_SOURCE/db/owned_hypothesis_registry.py" "$TRADER_PRO_SOURCE/alembic/versions/4c120c2c2026_owner_scoped_research_families.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_c_research_isolation.py"
 
+      - name: Apply R120-B2-D read-only customer API boundary
+        shell: bash
+        run: |
+          set -euo pipefail
+          payload_b64="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/r120-b2-d-source.tar.xz.b64"
+          payload_xz="$RUNNER_TEMP/r120-b2-d-source.tar.xz"
+          payload_dir="$RUNNER_TEMP/r120-b2-d-source"
+          test -s "$payload_b64"
+          base64 --decode "$payload_b64" > "$payload_xz"
+          echo "163bfe4917a294ecbb08597f8ebc64aeb6c2dc369773df4a839b64653cf37703  $payload_xz" | sha256sum --check -
+          xz --test "$payload_xz"
+          mkdir -p "$payload_dir"
+          tar -xJf "$payload_xz" -C "$payload_dir"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/r120-b2-d-app.patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/r120-b2-d-app.patch"
+          install -D "$payload_dir/routers/customer_v1.py" "$TRADER_PRO_SOURCE/routers/customer_v1.py"
+          install -D "$payload_dir/tests/test_r120_b2_d_customer_api.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_d_customer_api.py"
+          python -m py_compile "$TRADER_PRO_SOURCE/routers/customer_v1.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_d_customer_api.py" "$TRADER_PRO_SOURCE/app.py"
+
       - name: Validate full Alembic chain on isolated PostgreSQL 16
         shell: bash
         run: |
@@ -332,7 +351,7 @@ jobs:
           print("PostgreSQL 16 R120-B1/C1/C2/B2-A/B2-C migrations, ownership and legacy-row preservation checks passed.")
           engine.dispose()
           PY
-          python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py tests/test_r120_b2_account_ownership_schema.py tests/test_r120_b2_scoped_repositories.py tests/test_r120_b2_c_research_isolation.py tests/test_hypothesis_registry.py tests/test_hypothesis_registry_persistence.py tests/test_research_registry_router.py
+          python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py tests/test_r120_b2_account_ownership_schema.py tests/test_r120_b2_scoped_repositories.py tests/test_r120_b2_c_research_isolation.py tests/test_r120_b2_d_customer_api.py tests/test_hypothesis_registry.py tests/test_hypothesis_registry_persistence.py tests/test_research_registry_router.py
 
       - name: Generate static R120-A source inventory
         shell: bash
@@ -355,7 +374,8 @@ jobs:
           assert any(m["table_name"] == "research_hypothesis_families" for m in d["models"])
           assert any(f["path"] == "tenant_repositories.py" for f in d["files"])
           assert any(f["path"] == "db/owned_hypothesis_registry.py" for f in d["files"])
-          print("R120-A/B1/C1/C2/B2-A/B2-B/B2-C inventory integrity checks passed.")
+          assert any(f["path"] == "routers/customer_v1.py" for f in d["files"])
+          print("R120-A/B1/C1/C2/B2-A/B2-B/B2-C/B2-D inventory integrity checks passed.")
           PY
 
       - name: Package reconstructed source for isolated security review
