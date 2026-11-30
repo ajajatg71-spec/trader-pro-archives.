@@ -8,7 +8,7 @@
  from sqlalchemy.orm import Mapped, mapped_column, relationship
  from sqlalchemy.types import JSON
  from .base import Base
-@@ -502,4 +502,45 @@
+@@ -501,5 +501,46 @@
          CheckConstraint(
              "last_error_code IS NULL OR last_error_code IN ('batch_failed','provider_unavailable','configuration_invalid','database_unavailable')",
              name="ck_customer_worker_heartbeat_error_code",
@@ -53,3 +53,16 @@
 +        Index("ix_customer_export_jobs_user_status_requested", "user_id", "status", "requested_at"),
 +        Index("ix_customer_export_jobs_queue", "status", "requested_at"),
 +    )
+--- a/customer_email_worker.py
++++ b/customer_email_worker.py
+@@ -107,7 +107,10 @@
+         try:
+             with session_factory() as db:
+-                user = db.get(UserRecord, claim.user_id)
++                user = db.execute(
++                    select(UserRecord.id, UserRecord.status, UserRecord.email_normalized, UserRecord.email_verified_at)
++                    .where(UserRecord.id == claim.user_id)
++                ).one_or_none()
+                 eligible = user is not None and (
+                     (claim.purpose == "email_verification" and user.status == "pending_verification")
+                     or (claim.purpose == "password_reset" and user.status == "active" and user.email_verified_at is not None)
