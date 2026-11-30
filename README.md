@@ -26,7 +26,7 @@ Projet de refonte institutionnelle du moteur Trader Pro V1 vers une architecture
 - [R120 #133 — outbox health E2, due-retry SLA et 136 tests](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46496806690).
 - [R120 #140 — matrice PostgreSQL 16/18, migrations, RLS, isolation HTTP, template `.env.example` et archive assainie (136 tests par version)](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46523852839).
 - [R120 #141 — paquet développeur complet et archive de revue assainie](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46524599802).\n- [R120 #158 — restauration complète du schéma PG16/18 après correction du contrôle de tables](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46531037044).
-- [R120 #160 — dernière matrice PG16/18, 154 tests R120 et 23 tests frontend/PWA par version, restauration complète et inventaire assaini](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46531914394).
+- [R120 #160 — 154 tests R120 et 23 tests frontend/PWA par version, restauration complète et inventaire assaini](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46531914394).\n- [R120 #164 — heartbeat périodique E3 pendant les appels fournisseur, 155 tests R120 et restauration complète PG16/18](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46534185764).
 
 Branche active : `ci/r120-saas-readiness`. Les travaux restent isolés dans la PR brouillon #1 vers `main`.
 
