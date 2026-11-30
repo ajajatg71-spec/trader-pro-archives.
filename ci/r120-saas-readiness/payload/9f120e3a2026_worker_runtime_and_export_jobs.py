@@ -33,7 +33,14 @@ def upgrade() -> None:
     op.execute(
         """
         CREATE POLICY r120_customer_email_worker_user_read ON public.users
-          FOR SELECT TO trader_customer_email_worker USING (true)
+          FOR SELECT TO trader_customer_email_worker
+          USING (
+            EXISTS (
+              SELECT 1 FROM public.customer_email_outbox AS worker_outbox
+              WHERE worker_outbox.user_id = users.id
+                AND worker_outbox.status = 'in_progress'
+            )
+          )
         """
     )
     # The worker may resolve only the address and eligibility state it needs.
@@ -137,7 +144,6 @@ def upgrade() -> None:
 
     op.execute("ALTER TABLE public.customer_export_jobs ENABLE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE public.customer_export_jobs FORCE ROW LEVEL SECURITY")
-    # No app role is granted access until the re-authenticated D6 service is implemented.
     # No customer data-plane grants exist yet: D6 jobs remain control-plane-only
     # until a dedicated export runtime and re-authenticated HTTP flow are validated.
     op.execute(
