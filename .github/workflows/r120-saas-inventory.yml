@@ -386,7 +386,7 @@ jobs:
           # The customer host is deliberately validated in isolated mode; legacy
           # application routes must never be treated as part of the customer API.
           export TRADER_CUSTOMER_HOST_MODE=isolated
-          python "$TRADER_PRO_SOURCE/scripts/customer_deployment_preflight.py"
+          TRADER_CUSTOMER_HOST_MODE=isolated python "$TRADER_PRO_SOURCE/scripts/customer_deployment_preflight.py"
       - name: Apply R120 tenant-security hardening and expanded regression gates
         shell: bash
         run: |
