@@ -344,6 +344,8 @@ jobs:
           install -D "$payload_dir/customer_runtime.py" "$TRADER_PRO_SOURCE/customer_runtime.py"
           install -D "$payload_dir/tests/test_r120_b2_f_customer_runtime.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_f_customer_runtime.py"
           python -m py_compile "$TRADER_PRO_SOURCE/customer_runtime.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_f_customer_runtime.py" "$TRADER_PRO_SOURCE/app.py"
+          python "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/r120-b2-f-update-b2d-test.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_d_customer_api.py"
+          python -m py_compile "$TRADER_PRO_SOURCE/tests/test_r120_b2_d_customer_api.py"
       - name: Validate full Alembic chain on isolated PostgreSQL 16
         shell: bash
         run: |
