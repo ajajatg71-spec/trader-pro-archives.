@@ -217,6 +217,19 @@ jobs:
           install -D "$bundle_dir/tests/test_r120_b2_scoped_repositories.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_scoped_repositories.py"
           python -m py_compile "$TRADER_PRO_SOURCE/tenant_repositories.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_scoped_repositories.py"
 
+      - name: Apply R120-B2-C owner-scoped research registry and migration
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch_file="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/r120-b2-c-source.patch"
+          test -s "$patch_file"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          install -D "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/4c120c2c2026_owner_scoped_research_families.py" "$TRADER_PRO_SOURCE/alembic/versions/4c120c2c2026_owner_scoped_research_families.py"
+          install -D "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/owned_hypothesis_registry.py" "$TRADER_PRO_SOURCE/db/owned_hypothesis_registry.py"
+          install -D "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/test_r120_b2_c_research_isolation.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_c_research_isolation.py"
+          python -m py_compile "$TRADER_PRO_SOURCE/db/models.py" "$TRADER_PRO_SOURCE/db/hypothesis_registry.py" "$TRADER_PRO_SOURCE/db/owned_hypothesis_registry.py" "$TRADER_PRO_SOURCE/alembic/versions/4c120c2c2026_owner_scoped_research_families.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_c_research_isolation.py"
+
       - name: Validate full Alembic chain on isolated PostgreSQL 16
         shell: bash
         run: |
@@ -251,6 +264,22 @@ jobs:
               """))
           engine.dispose()
           PY
+          # Apply B2-A, then seed one historical hypothesis family exactly as a legacy
+          # operator-created row (owner_user_id remains NULL), before B2-C changes its PK.
+          python -m alembic upgrade 3a120b2a2026
+          python - <<'PY'
+          import os
+          from sqlalchemy import create_engine, text
+          engine = create_engine(os.environ["DATABASE_URL"])
+          with engine.begin() as conn:
+              conn.execute(text("""
+                  INSERT INTO research_hypothesis_families
+                    (family_id, study, protocol_version, manifest, expected_ids, status, selection_authorized)
+                  VALUES
+                    ('r120-b2-c-legacy-family', 'legacy study', 'v1', CAST(:manifest AS json), CAST(:expected AS json), 'PRE_REGISTERED', false)
+              """), {"manifest": '{"legacy": true}', "expected": '["legacy-h1"]'})
+          engine.dispose()
+          PY
           python -m alembic upgrade head
           python - <<'PY'
           import os
@@ -259,7 +288,7 @@ jobs:
           from sqlalchemy import create_engine, inspect, text
           cfg = Config("alembic.ini")
           script = ScriptDirectory.from_config(cfg)
-          assert script.get_current_head() == "3a120b2a2026", script.get_heads()
+          assert script.get_current_head() == "4c120c2c2026", script.get_heads()
           engine = create_engine(os.environ["DATABASE_URL"])
           inspector = inspect(engine)
           required = {"users", "trading_accounts", "broker_credentials", "user_sessions"}
@@ -277,8 +306,13 @@ jobs:
               assert "trading_account_id" in ownership_columns, table
               assert ownership_columns["trading_account_id"]["nullable"] is True, table
           audit_columns = {c["name"] for c in inspector.get_columns("audit_events")}
-          family_columns = {c["name"] for c in inspector.get_columns("research_hypothesis_families")}
-          assert "actor_user_id" in audit_columns and "owner_user_id" in family_columns
+          family_columns = {c["name"]: c for c in inspector.get_columns("research_hypothesis_families")}
+          assert "actor_user_id" in audit_columns and {"owner_user_id", "id", "family_id"} <= set(family_columns)
+          assert family_columns["id"]["nullable"] is False
+          assert inspector.get_pk_constraint("research_hypothesis_families")["constrained_columns"] == ["id"]
+          family_indexes = {x["name"]: x for x in inspector.get_indexes("research_hypothesis_families")}
+          assert family_indexes["uq_research_hypothesis_families_owner_family"]["unique"] is True
+          assert family_indexes["uq_research_hypothesis_families_legacy_family"]["unique"] is True
           assert "uq_orders_trading_account_id" in {c["name"] for c in inspector.get_unique_constraints("orders")}
           assert "fk_fills_account_order" in {c["name"] for c in inspector.get_foreign_keys("fills")}
           with engine.connect() as conn:
@@ -286,15 +320,17 @@ jobs:
               legacy_fill = conn.execute(text("SELECT trading_account_id FROM fills WHERE broker_fill_id='r120-b2-legacy-fill'")).scalar_one()
               legacy_strategy = conn.execute(text("SELECT trading_account_id FROM strategy_configs WHERE name='r120-b2-legacy-strategy'")).scalar_one()
               legacy_audit = conn.execute(text("SELECT trading_account_id, actor_user_id FROM audit_events WHERE event_type='r120-b2-legacy-audit'")).one()
+              legacy_family = conn.execute(text("SELECT id, owner_user_id FROM research_hypothesis_families WHERE family_id='r120-b2-c-legacy-family'")).one()
               assert legacy_order is None and legacy_fill is None and legacy_strategy is None
               assert legacy_audit.trading_account_id is None and legacy_audit.actor_user_id is None
+              assert legacy_family.id is not None and legacy_family.owner_user_id is None
           session_columns = {c["name"] for c in inspector.get_columns("user_sessions")}
           assert {"user_id", "token_hash", "csrf_token_hash", "credential_version", "idle_expires_at", "absolute_expires_at", "revoked_at"} <= session_columns
           assert "token" not in session_columns
-          print("PostgreSQL 16 R120-B1/C1/C2/B2-A migration, ownership and legacy-row preservation checks passed.")
+          print("PostgreSQL 16 R120-B1/C1/C2/B2-A/B2-C migrations, ownership and legacy-row preservation checks passed.")
           engine.dispose()
           PY
-          python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py tests/test_r120_b2_account_ownership_schema.py tests/test_r120_b2_scoped_repositories.py
+          python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py tests/test_r120_b2_account_ownership_schema.py tests/test_r120_b2_scoped_repositories.py tests/test_r120_b2_c_research_isolation.py
 
       - name: Generate static R120-A source inventory
         shell: bash
@@ -316,7 +352,8 @@ jobs:
           assert any(m["table_name"] == "orders" for m in d["models"])
           assert any(m["table_name"] == "research_hypothesis_families" for m in d["models"])
           assert any(f["path"] == "tenant_repositories.py" for f in d["files"])
-          print("R120-A/B1/C1/C2/B2-A/B2-B inventory integrity checks passed.")
+          assert any(f["path"] == "db/owned_hypothesis_registry.py" for f in d["files"])
+          print("R120-A/B1/C1/C2/B2-A/B2-B/B2-C inventory integrity checks passed.")
           PY
 
       - name: Package reconstructed source for isolated security review
