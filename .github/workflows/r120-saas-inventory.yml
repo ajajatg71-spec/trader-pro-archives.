@@ -383,6 +383,9 @@ jobs:
           python "$payload/r120-b2-f-update-b2d-test.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_d_customer_api.py"
           python -m py_compile "$TRADER_PRO_SOURCE/customer_deployment.py" "$TRADER_PRO_SOURCE/scripts/customer_deployment_preflight.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_g_deployment_preflight.py" "$TRADER_PRO_SOURCE/app.py" "$TRADER_PRO_SOURCE/routers/customer_api_v1.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_d_customer_api.py"
           python -m pip install -r "$TRADER_PRO_SOURCE/requirements-dev.txt"
+          # The customer host is deliberately validated in isolated mode; legacy
+          # application routes must never be treated as part of the customer API.
+          export TRADER_CUSTOMER_HOST_MODE=isolated
           python "$TRADER_PRO_SOURCE/scripts/customer_deployment_preflight.py"
       - name: Apply R120 tenant-security hardening and expanded regression gates
         shell: bash
@@ -722,11 +725,13 @@ jobs:
           export TRADER_CUSTOMER_DATABASE_URL="$(python -c 'import os; from sqlalchemy.engine import make_url; print(make_url(os.environ["DATABASE_URL"]).set(username="trader_customer_runtime", password=os.environ["TRADER_CUSTOMER_DATABASE_PASSWORD"]).render_as_string(hide_password=False))')"
           echo "::add-mask::$TRADER_CUSTOMER_DATABASE_URL"
           TRADER_CUSTOMER_API_ENABLED=true \
+          TRADER_CUSTOMER_HOST_MODE=isolated \
           TRADER_CUSTOMER_ORIGIN="https://trader.example.test" \
           TRUSTED_PROXY_IPS="10.44.0.8/32" \
           TRADER_CUSTOMER_DATABASE_URL="$TRADER_CUSTOMER_DATABASE_URL" \
           python scripts/customer_deployment_preflight.py
           TRADER_CUSTOMER_API_ENABLED=true \
+          TRADER_CUSTOMER_HOST_MODE=isolated \
           TRADER_CUSTOMER_ORIGIN="https://trader.example.test" \
           TRUSTED_PROXY_IPS="10.44.0.8/32" \
           TRADER_CUSTOMER_DATABASE_URL="$TRADER_CUSTOMER_DATABASE_URL" \
