@@ -1,0 +1,31 @@
+--- a/app.py
++++ b/app.py
+@@ -866,27 +866,22 @@
+ # and provides a dedicated DSN. Authentication and persistent API throttling
+ # continue to use the separate privileged control-plane factory above.
+-CUSTOMER_API_ENABLED_VALUE = os.getenv("TRADER_CUSTOMER_API_ENABLED", "").strip().lower()
+-if CUSTOMER_API_ENABLED_VALUE not in {"", "0", "false", "no", "1", "true", "yes"}:
+-    raise RuntimeError("TRADER_CUSTOMER_API_ENABLED doit être un booléen explicite")
+-CUSTOMER_API_ENABLED = CUSTOMER_API_ENABLED_VALUE in {"1", "true", "yes"}
++from customer_deployment import get_customer_api_deployment_settings
++CUSTOMER_API_SETTINGS = get_customer_api_deployment_settings(os.environ)
++CUSTOMER_API_ENABLED = CUSTOMER_API_SETTINGS is not None
+ CUSTOMER_RUNTIME_ENGINE = None
+ CUSTOMER_DATA_SESSION_FACTORY = None
+ if CUSTOMER_API_ENABLED:
+     if DB_SESSION_FACTORY is None or DB_ORDER_REPOSITORY is None:
+         raise RuntimeError("Customer API requires the separate PostgreSQL auth/control-plane factory")
+-    CUSTOMER_DATABASE_URL = os.getenv("TRADER_CUSTOMER_DATABASE_URL", "").strip()
+-    if not CUSTOMER_DATABASE_URL:
+-        raise RuntimeError("TRADER_CUSTOMER_DATABASE_URL is required; refusing legacy pool fallback")
++    CUSTOMER_DATABASE_URL = CUSTOMER_API_SETTINGS.database_url
++    CUSTOMER_ORIGIN = CUSTOMER_API_SETTINGS.customer_origin
+     from customer_runtime import build_customer_runtime_session_factory
+-    from customer_sessions import normalize_customer_origin
+     from routers.customer_api_v1 import create_customer_api_v1_router
+-    if not normalize_customer_origin(CUSTOMER_ORIGIN):
+-        raise RuntimeError("TRADER_CUSTOMER_ORIGIN must be a canonical HTTPS origin")
+     try:
+         CUSTOMER_RUNTIME_ENGINE, CUSTOMER_DATA_SESSION_FACTORY = build_customer_runtime_session_factory(
+             CUSTOMER_DATABASE_URL
+*** End Patch
