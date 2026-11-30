@@ -15,7 +15,7 @@ from sqlalchemy import delete
 
 from customer_runtime import build_customer_runtime_session_factory
 from customer_sessions import CUSTOMER_API_COOKIE
-from db.models import TradingAccountRecord, UserRecord, UserSessionRecord
+from db.models import HypothesisFamilyRecord, TradingAccountRecord, UserRecord, UserSessionRecord
 from db.session import build_engine, build_session_factory
 from customer_rls import set_customer_rls_context
 from db.owned_hypothesis_registry import OwnedHypothesisRegistry
@@ -100,7 +100,6 @@ def main() -> int:
                     tokens[index],
                     domain="customer.example.test",
                     path="/api/customer",
-                    secure=True,
                 )
 
                 listed = client.get("/api/customer/v1/accounts")
@@ -142,6 +141,8 @@ def main() -> int:
     finally:
         try:
             with admin_factory.begin() as db:
+                # Remove owner-scoped rows before users: the owner FK is RESTRICT by design.
+                db.execute(delete(HypothesisFamilyRecord).where(HypothesisFamilyRecord.owner_user_id.in_(user_ids)))
                 db.execute(delete(UserSessionRecord).where(UserSessionRecord.user_id.in_(user_ids)))
                 db.execute(delete(TradingAccountRecord).where(TradingAccountRecord.id.in_(account_ids)))
                 db.execute(delete(UserRecord).where(UserRecord.id.in_(user_ids)))
