@@ -1,5 +1,6 @@
 """R120-C1 shared-session store tests; synthetic identities only."""
 from datetime import datetime, timedelta, timezone
+import hashlib
 import os
 import uuid
 
@@ -51,7 +52,7 @@ def test_raw_token_is_not_persisted_and_only_hash_is_stored(engine):
         user = add_active_user(db)
         token = create_session(db, user=user, now=now)
         db.commit()
-        row = db.execute(select(UserSessionRecord)).scalar_one()
+        row = db.execute(select(UserSessionRecord).where(UserSessionRecord.token_hash == hashlib.sha256(token.encode()).hexdigest())).scalar_one()
         assert token not in row.token_hash
         assert len(row.token_hash) == 64
         assert row.credential_version == user.credential_version
@@ -111,7 +112,7 @@ def test_idle_expiry_is_extended_but_never_beyond_absolute_expiry(engine):
         principal = authenticate_session(db, token, now=now + timedelta(seconds=50), idle_ttl_seconds=90)
         db.commit()
         assert principal is not None
-        row = db.execute(select(UserSessionRecord)).scalar_one()
+        row = db.execute(select(UserSessionRecord).where(UserSessionRecord.token_hash == hashlib.sha256(token.encode()).hexdigest())).scalar_one()
         assert row.idle_expires_at <= row.absolute_expires_at
         assert row.idle_expires_at == row.absolute_expires_at
 
@@ -145,3 +146,24 @@ def test_inactive_user_cannot_create_or_keep_a_session(engine):
         user.status = "suspended"
         db.commit()
         assert authenticate_session(db, token, now=now + timedelta(seconds=1)) is None
+
+
+def test_user_cannot_revoke_another_users_session(engine):
+    now = datetime(2026, 11, 30, tzinfo=timezone.utc)
+    with Session(engine) as db:
+        user_a, user_b = add_active_user(db), add_active_user(db)
+        token_b = create_session(db, user=user_b, now=now)
+        db.commit()
+        assert not revoke_session(db, user_id=user_a.id, token=token_b, now=now + timedelta(seconds=1))
+        db.commit()
+    with Session(engine) as db:
+        assert authenticate_session(db, token_b, now=now + timedelta(seconds=2)) is not None
+
+
+def test_absolute_expiry_is_a_hard_upper_bound(engine):
+    now = datetime(2026, 11, 30, tzinfo=timezone.utc)
+    with Session(engine) as db:
+        user = add_active_user(db)
+        token = create_session(db, user=user, now=now, idle_ttl_seconds=60, absolute_ttl_seconds=120)
+        db.commit()
+        assert authenticate_session(db, token, now=now + timedelta(seconds=121)) is None
