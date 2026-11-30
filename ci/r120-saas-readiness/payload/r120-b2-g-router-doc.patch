@@ -1,12 +1,13 @@
 --- a/routers/customer_api_v1.py
 +++ b/routers/customer_api_v1.py
-@@ -1,9 +1,11 @@
+@@ -1,8 +1,9 @@
 -"""Unmounted customer API v1 boundary for R120-B2-D.
-+"""Customer API v1 boundary for R120-B2-D/B2-F.
- 
+-
 -This router is intentionally NOT included by app.py. It is built and tested
 -as an isolated surface only. Release remains blocked on B2-E RLS / least-
 -privilege database enforcement and end-to-end IDOR tests.
++"""Customer API v1 boundary for R120-B2-D/B2-F.
++
 +The application includes this router only behind the explicit
 +TRADER_CUSTOMER_API_ENABLED opt-in and dedicated least-privilege PostgreSQL
 +runtime checks. It is disabled by default; deployment-specific origin/proxy,
@@ -14,4 +15,3 @@
  
  Only read-only Paper account data and private research preregistration are
  implemented. No broker adapter, process-global trading state, strategy engine,
-*** End Patch
