@@ -36,7 +36,9 @@ def main() -> int:
                     "SELECT has_table_privilege(current_user, 'public.customer_email_outbox', 'SELECT')"
                 )),
                 "outbox_update": conn.scalar(text(
-                    "SELECT has_table_privilege(current_user, 'public.customer_email_outbox', 'UPDATE')"
+                    "SELECT has_column_privilege(current_user, 'public.customer_email_outbox', 'status', 'UPDATE') "
+                    "AND has_column_privilege(current_user, 'public.customer_email_outbox', 'lease_token', 'UPDATE') "
+                    "AND NOT has_column_privilege(current_user, 'public.customer_email_outbox', 'user_id', 'UPDATE')"
                 )),
                 "heartbeat_select_insert_update": conn.scalar(text(
                     "SELECT has_table_privilege(current_user, 'public.customer_worker_heartbeats', 'SELECT') "
