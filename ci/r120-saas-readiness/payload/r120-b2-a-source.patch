@@ -1,0 +1,141 @@
+--- a/db/models.py
++++ b/db/models.py
+@@ -2,7 +2,7 @@
+ from datetime import datetime
+ import uuid
+ from decimal import Decimal
+-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, LargeBinary, Numeric, String, Text, UniqueConstraint, Uuid, func, text
++from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, LargeBinary, Numeric, String, Text, UniqueConstraint, Uuid, func, text
+ from sqlalchemy.orm import Mapped, mapped_column, relationship
+ from sqlalchemy.types import JSON
+ from .base import Base
+@@ -11,6 +11,7 @@
+ class StrategyConfigRecord(Base):
+     __tablename__ = "strategy_configs"
+     id: Mapped[int] = mapped_column(Integer, primary_key=True)
++    trading_account_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("trading_accounts.id", ondelete="RESTRICT"))
+     name: Mapped[str] = mapped_column(String(80), nullable=False, unique=True)
+     enabled: Mapped[bool] = mapped_column(nullable=False, default=False)
+     auto_execute: Mapped[bool] = mapped_column(nullable=False, default=False)
+@@ -22,6 +23,7 @@
+ class OrderRecord(Base):
+     __tablename__ = "orders"
+     id: Mapped[int] = mapped_column(Integer, primary_key=True)
++    trading_account_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("trading_accounts.id", ondelete="RESTRICT"))
+     client_order_id: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)
+     broker_order_id: Mapped[str | None] = mapped_column(String(128), unique=True)
+     symbol: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+@@ -31,13 +33,17 @@
+     status: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
+     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+-    fills: Mapped[list["FillRecord"]] = relationship(back_populates="order")
+-    __table_args__ = (CheckConstraint("side IN ('buy','sell')", name="ck_orders_side"),)
++    fills: Mapped[list["FillRecord"]] = relationship(back_populates="order", foreign_keys="FillRecord.order_id")
++    __table_args__ = (
++        CheckConstraint("side IN ('buy','sell')", name="ck_orders_side"),
++        UniqueConstraint("trading_account_id", "id", name="uq_orders_trading_account_id"),
++    )
+ 
+ 
+ class FillRecord(Base):
+     __tablename__ = "fills"
+     id: Mapped[int] = mapped_column(Integer, primary_key=True)
++    trading_account_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("trading_accounts.id", ondelete="RESTRICT"))
+     broker_fill_id: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)
+     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="RESTRICT"), nullable=False, index=True)
+     symbol: Mapped[str] = mapped_column(String(16), nullable=False)
+@@ -45,12 +51,16 @@
+     price: Mapped[Decimal] = mapped_column(Numeric(24, 8), nullable=False)
+     fee: Mapped[Decimal] = mapped_column(Numeric(24, 8), nullable=False, default=0)
+     executed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+-    order: Mapped[OrderRecord] = relationship(back_populates="fills")
++    order: Mapped[OrderRecord] = relationship(back_populates="fills", foreign_keys=[order_id])
++    __table_args__ = (
++        ForeignKeyConstraint(["trading_account_id", "order_id"], ["orders.trading_account_id", "orders.id"], name="fk_fills_account_order"),
++    )
+ 
+ 
+ class AccountSnapshotRecord(Base):
+     __tablename__ = "account_snapshots"
+     id: Mapped[int] = mapped_column(Integer, primary_key=True)
++    trading_account_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("trading_accounts.id", ondelete="RESTRICT"))
+     captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+     equity: Mapped[Decimal] = mapped_column(Numeric(24, 8), nullable=False)
+     cash: Mapped[Decimal] = mapped_column(Numeric(24, 8), nullable=False)
+@@ -61,6 +71,8 @@
+ class AuditEventRecord(Base):
+     __tablename__ = "audit_events"
+     id: Mapped[int] = mapped_column(Integer, primary_key=True)
++    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
++    trading_account_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("trading_accounts.id", ondelete="RESTRICT"))
+     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), index=True)
+     event_type: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+     message: Mapped[str] = mapped_column(Text, nullable=False)
+@@ -71,6 +83,7 @@
+ class RiskEventRecord(Base):
+     __tablename__ = "risk_events"
+     id: Mapped[int] = mapped_column(Integer, primary_key=True)
++    trading_account_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("trading_accounts.id", ondelete="RESTRICT"))
+     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), index=True)
+     severity: Mapped[str] = mapped_column(String(16), nullable=False)
+     rule: Mapped[str] = mapped_column(String(64), nullable=False)
+@@ -87,6 +100,7 @@
+     """Durable record of a strategy proposal and its risk/execution lifecycle."""
+     __tablename__ = "strategy_proposals"
+     proposal_id: Mapped[str] = mapped_column(String(128), primary_key=True)
++    trading_account_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("trading_accounts.id", ondelete="RESTRICT"))
+     symbol: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+     side: Mapped[str] = mapped_column(String(8), nullable=False)
+     notional: Mapped[Decimal] = mapped_column(Numeric(24, 8), nullable=False)
+@@ -113,6 +127,7 @@
+     """Point-in-time broker position snapshot used for post-restart reconciliation."""
+     __tablename__ = "position_snapshots"
+     id: Mapped[int] = mapped_column(Integer, primary_key=True)
++    trading_account_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("trading_accounts.id", ondelete="RESTRICT"))
+     captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+     symbol: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+     quantity: Mapped[Decimal] = mapped_column(Numeric(24, 10), nullable=False)
+@@ -137,6 +152,7 @@
+     """Durable inbox for broker notifications; notifications trigger reconciliation only."""
+     __tablename__ = "broker_event_inbox"
+     id: Mapped[int] = mapped_column(Integer, primary_key=True)
++    trading_account_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("trading_accounts.id", ondelete="RESTRICT"))
+     event_id: Mapped[str] = mapped_column(String(160), nullable=False, unique=True)
+     event_type: Mapped[str] = mapped_column(String(48), nullable=False, index=True)
+     broker_order_id: Mapped[str | None] = mapped_column(String(128), index=True)
+@@ -160,6 +176,7 @@
+     """Immutable evidence record for one broker reconciliation attempt."""
+     __tablename__ = "reconciliation_runs"
+     id: Mapped[int] = mapped_column(Integer, primary_key=True)
++    trading_account_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("trading_accounts.id", ondelete="RESTRICT"))
+     run_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+     source: Mapped[str] = mapped_column(String(24), nullable=False, default="paper")
+     status: Mapped[str] = mapped_column(String(16), nullable=False)
+@@ -238,6 +255,7 @@
+     """Immutable preregistered research family and its one-time locked results."""
+     __tablename__ = "research_hypothesis_families"
+     family_id: Mapped[str] = mapped_column(String(64), primary_key=True)
++    owner_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+     study: Mapped[str] = mapped_column(String(120), nullable=False)
+     protocol_version: Mapped[str] = mapped_column(String(64), nullable=False)
+     manifest: Mapped[dict] = mapped_column(JSON, nullable=False)
+@@ -357,3 +375,18 @@
+         Index("ix_user_sessions_user_revoked", "user_id", "revoked_at"),
+         Index("ix_user_sessions_absolute_expiry", "absolute_expires_at"),
+     )
++
++# R120-B2-A: ownership keys are nullable until legacy rows are deliberately mapped.
++for _table, _columns in {
++    "strategy_configs": ("trading_account_id", "name"),
++    "orders": ("trading_account_id", "status"),
++    "fills": ("trading_account_id", "executed_at"),
++    "account_snapshots": ("trading_account_id", "captured_at"),
++    "position_snapshots": ("trading_account_id", "captured_at", "symbol"),
++    "strategy_proposals": ("trading_account_id", "status"),
++    "risk_events": ("trading_account_id", "occurred_at"),
++    "broker_event_inbox": ("trading_account_id", "status"),
++    "reconciliation_runs": ("trading_account_id", "started_at"),
++    "audit_events": ("trading_account_id", "occurred_at"),
++}.items():
++    Index("ix_" + _table + "_account_" + "_".join(_columns[1:]), *_columns)
