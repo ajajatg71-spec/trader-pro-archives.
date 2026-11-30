@@ -203,12 +203,40 @@ jobs:
           set -euo pipefail
           python -m pip install -r "$TRADER_PRO_SOURCE/requirements-dev.txt"
           cd "$TRADER_PRO_SOURCE"
+          # Seed representative pre-B2 legacy rows at the last pre-ownership
+          # revision. The additive B2 migration must preserve them as NULL
+          # scoped records; it must never guess a customer owner.
+          python -m alembic upgrade 2d120c2a2026
+          python - <<'PY'
+          import os
+          from sqlalchemy import create_engine, text
+          engine = create_engine(os.environ["DATABASE_URL"])
+          with engine.begin() as conn:
+              order_id = conn.execute(text("""
+                  INSERT INTO orders (client_order_id, symbol, side, quantity, status)
+                  VALUES ('r120-b2-legacy-order', 'SPY', 'buy', 1, 'submitted')
+                  RETURNING id
+              """)).scalar_one()
+              conn.execute(text("""
+                  INSERT INTO fills (broker_fill_id, order_id, symbol, quantity, price, fee, executed_at)
+                  VALUES ('r120-b2-legacy-fill', :order_id, 'SPY', 1, 500, 0, CURRENT_TIMESTAMP)
+              """), {"order_id": order_id})
+              conn.execute(text("""
+                  INSERT INTO strategy_configs (name, enabled, auto_execute, parameters)
+                  VALUES ('r120-b2-legacy-strategy', false, false, '{}')
+              """))
+              conn.execute(text("""
+                  INSERT INTO audit_events (event_type, message, details)
+                  VALUES ('r120-b2-legacy-audit', 'legacy fixture', '{}')
+              """))
+          engine.dispose()
+          PY
           python -m alembic upgrade head
           python - <<'PY'
           import os
           from alembic.config import Config
           from alembic.script import ScriptDirectory
-          from sqlalchemy import create_engine, inspect
+          from sqlalchemy import create_engine, inspect, text
           cfg = Config("alembic.ini")
           script = ScriptDirectory.from_config(cfg)
           assert script.get_current_head() == "3a120b2a2026", script.get_heads()
@@ -233,10 +261,17 @@ jobs:
           assert "actor_user_id" in audit_columns and "owner_user_id" in family_columns
           assert "uq_orders_trading_account_id" in {c["name"] for c in inspector.get_unique_constraints("orders")}
           assert "fk_fills_account_order" in {c["name"] for c in inspector.get_foreign_keys("fills")}
+          with engine.connect() as conn:
+              legacy_order = conn.execute(text("SELECT trading_account_id FROM orders WHERE client_order_id='r120-b2-legacy-order'")).scalar_one()
+              legacy_fill = conn.execute(text("SELECT trading_account_id FROM fills WHERE broker_fill_id='r120-b2-legacy-fill'")).scalar_one()
+              legacy_strategy = conn.execute(text("SELECT trading_account_id FROM strategy_configs WHERE name='r120-b2-legacy-strategy'")).scalar_one()
+              legacy_audit = conn.execute(text("SELECT trading_account_id, actor_user_id FROM audit_events WHERE event_type='r120-b2-legacy-audit'")).one()
+              assert legacy_order is None and legacy_fill is None and legacy_strategy is None
+              assert legacy_audit.trading_account_id is None and legacy_audit.actor_user_id is None
           session_columns = {c["name"] for c in inspector.get_columns("user_sessions")}
           assert {"user_id", "token_hash", "csrf_token_hash", "credential_version", "idle_expires_at", "absolute_expires_at", "revoked_at"} <= session_columns
           assert "token" not in session_columns
-          print("PostgreSQL 16 R120-B1/C1 migration and schema checks passed.")
+          print("PostgreSQL 16 R120-B1/C1/C2/B2-A migration, ownership and legacy-row preservation checks passed.")
           engine.dispose()
           PY
           python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py tests/test_r120_b2_account_ownership_schema.py
@@ -260,7 +295,7 @@ jobs:
           assert any(f["path"] == "routers/customer_auth.py" for f in d["files"])
           assert any(m["table_name"] == "orders" for m in d["models"])
           assert any(m["table_name"] == "research_hypothesis_families" for m in d["models"])
-          print("R120-A/B1/C1 inventory integrity checks passed.")
+          print("R120-A/B1/C1/C2/B2-A inventory integrity checks passed.")
           PY
 
       - name: Package reconstructed source for isolated security review
