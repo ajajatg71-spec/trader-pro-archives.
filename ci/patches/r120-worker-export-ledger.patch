@@ -1,6 +1,6 @@
 --- a/db/models.py
 +++ b/db/models.py
-@@ -3,7 +3,7 @@
+@@ -3,6 +3,6 @@
  import uuid
  from decimal import Decimal
 -from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, LargeBinary, Numeric, String, Text, UniqueConstraint, Uuid, func, text
@@ -8,7 +8,7 @@
  from sqlalchemy.orm import Mapped, mapped_column, relationship
  from sqlalchemy.types import JSON
  from .base import Base
-@@ -501,5 +501,46 @@
+@@ -501,5 +501,44 @@
          CheckConstraint(
              "last_error_code IS NULL OR last_error_code IN ('batch_failed','provider_unavailable','configuration_invalid','database_unavailable')",
              name="ck_customer_worker_heartbeat_error_code",
