@@ -1,8 +1,8 @@
 --- a/DEPLOY.md
 +++ b/DEPLOY.md
-@@ -42,6 +42,29 @@
+@@ -63,6 +63,27 @@
  
- Le conteneur applicatif utilise un système de fichiers racine en lecture seule, supprime toutes les capabilities Linux, fonctionne sans root et conserve les données uniquement dans le volume `trader_pro_state`.
+ La sauvegarde PostgreSQL utilise `scripts/backup_postgres.sh`. Pour tester la chaîne complète, utiliser exclusivement deux bases locales jetables distinctes terminant respectivement par `_test` et `_restore`, avec `TRADER_PRO_TEST_DATABASE_DISPOSABLE=YES`, puis exécuter `scripts/verify_postgres.sh`. Ne jamais utiliser la base Neon persistante pour les tests destructifs.
  
 +## API client privée — prévol de configuration (désactivée par défaut)
 +
@@ -25,5 +25,4 @@
 +
 +Le proxy réel, la livraison/rotation des secrets, les cookies `Secure`, l'origine et le comportement de `TRUSTED_PROXY_IPS` doivent être validés dans l'environnement de déploiement avant d'activer le drapeau. Ne jamais utiliser le DSN de contrôle comme DSN client.
 +
- ## 5. Vérifier sans envoyer d'ordre
-*** End Patch
+ ## Limites connues
