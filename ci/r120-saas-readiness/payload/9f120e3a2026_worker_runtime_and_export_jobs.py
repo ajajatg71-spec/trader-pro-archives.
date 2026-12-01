@@ -113,20 +113,10 @@ def upgrade() -> None:
               )
             )
           )
-          WITH CHECK (
-            (
-              status = 'in_progress'
-              AND lease_owner = NULLIF(current_setting('app.worker_id', true), '')
-              AND lease_token IS NOT NULL
-              AND lease_expires_at > now()
-            )
-            OR (
-              status IN ('pending', 'sent', 'dead_letter')
-              AND lease_owner IS NULL
-              AND lease_token IS NULL
-              AND lease_expires_at IS NULL
-            )
-          )
+          -- The BEFORE UPDATE trigger below is the transition authority.
+          -- Column grants and USING constrain what can be targeted; the trigger
+          -- validates every new state and immutable payload field.
+          WITH CHECK (true)
         """
     )
     op.execute(
@@ -154,6 +144,20 @@ def upgrade() -> None:
                 RAISE EXCEPTION 'worker instance context is required';
             END IF;
 
+            -- Ownership and encrypted payload are immutable to the worker.
+            IF NEW.id IS DISTINCT FROM OLD.id
+               OR NEW.user_id IS DISTINCT FROM OLD.user_id
+               OR NEW.purpose IS DISTINCT FROM OLD.purpose
+               OR NEW.idempotency_key IS DISTINCT FROM OLD.idempotency_key
+               OR NEW.payload_ciphertext IS DISTINCT FROM OLD.payload_ciphertext
+               OR NEW.payload_nonce IS DISTINCT FROM OLD.payload_nonce
+               OR NEW.payload_key_version IS DISTINCT FROM OLD.payload_key_version
+               OR NEW.payload_fingerprint IS DISTINCT FROM OLD.payload_fingerprint
+               OR NEW.created_at IS DISTINCT FROM OLD.created_at
+               OR NEW.updated_at < OLD.updated_at THEN
+                RAISE EXCEPTION 'worker cannot alter outbox identity or encrypted payload';
+            END IF;
+
             -- Claim a due pending row or reclaim an expired lease. A claim
             -- must create a new fencing token and increment attempts exactly once.
             IF OLD.status = 'pending'
@@ -164,7 +168,10 @@ def upgrade() -> None:
                    OR NEW.lease_token IS NOT DISTINCT FROM OLD.lease_token
                    OR NEW.lease_expires_at IS NULL
                    OR NEW.lease_expires_at <= clock_timestamp()
-                   OR NEW.attempt_count <> OLD.attempt_count + 1 THEN
+                   OR NEW.attempt_count <> OLD.attempt_count + 1
+                   OR NEW.available_at IS DISTINCT FROM OLD.available_at
+                   OR NEW.sent_at IS DISTINCT FROM OLD.sent_at
+                   OR NEW.last_error_code IS DISTINCT FROM OLD.last_error_code THEN
                     RAISE EXCEPTION 'invalid worker claim transition';
                 END IF;
                 RETURN NEW;
@@ -178,7 +185,10 @@ def upgrade() -> None:
                    OR NEW.lease_owner IS NOT NULL
                    OR NEW.lease_token IS NOT NULL
                    OR NEW.lease_expires_at IS NOT NULL
-                   OR NEW.attempt_count <> OLD.attempt_count THEN
+                   OR NEW.attempt_count <> OLD.attempt_count
+                   OR (NEW.status = 'sent' AND (NEW.sent_at IS NULL OR NEW.last_error_code IS NOT NULL))
+                   OR (NEW.status <> 'sent' AND NEW.sent_at IS NOT NULL)
+                   OR (NEW.status IN ('pending', 'dead_letter') AND NEW.last_error_code IS NULL) THEN
                     RAISE EXCEPTION 'invalid worker completion transition';
                 END IF;
                 RETURN NEW;
