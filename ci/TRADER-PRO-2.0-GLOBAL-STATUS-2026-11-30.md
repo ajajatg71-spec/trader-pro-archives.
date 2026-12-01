@@ -252,3 +252,42 @@ Cet addendum remplace les références de validation précédentes pour le code 
 - Garde-fous inchangés : PR #1 ouverte, en brouillon et non fusionnée ; aucune modification de `main`, aucune migration/écriture Neon, aucun déploiement, aucune clé Alpaca réelle et aucun ordre Paper/Live.
 
 **Conclusion de statut :** R280 ferme le manque de point d'entrée et de service Compose opt-in du worker email, mais ne ferme pas la mise en production de la phase 11. Les validations PostgreSQL CI ne constituent pas une validation de base hébergée ni une autorisation de production.
+
+
+## Addendum R169 — audit du worker, contrat fournisseur et état Neon (1 décembre 2026)
+
+### Finding et correction du contrat d'envoi
+
+La revue manuelle du worker R280 a identifié un risque de durée d'appel : `provider.send()` ne recevait aucun timeout et l'interface ne vérifiait pas que l'adaptateur déclarait l'idempotence fournisseur. Le bail outbox par défaut est de 120 secondes ; le heartbeat périodique maintient la liveness du processus, mais ne prolonge pas le bail d'un message. Un adaptateur bloqué pouvait donc dépasser le bail et permettre à un autre worker de reprendre le message.
+
+Correction préparée sur `ci/r120-saas-readiness` :
+- le contrat `CustomerEmailProvider` exige maintenant `supports_idempotency is True` et une méthode synchrone `send(..., idempotency_key, timeout_seconds)` ;
+- le timeout transmis par défaut est de 60 secondes et est validé comme strictement inférieur au bail (120 secondes par défaut) ;
+- l'entrypoint refuse les adaptateurs sans déclaration d'idempotence ou sans paramètre timeout explicite ;
+- tests négatifs ajoutés pour les adaptateurs sans idempotence et sans timeout, plus contrôle de la relation timeout/bail.
+
+Preuve locale sur l'artefact source complet R280 : compilation Python et **41 tests ciblés réussis** (entrypoint, D3-D5, E3, E5). Une exécution locale de toute la suite `tests/` a atteint environ 50 % avant expiration du délai de 120 secondes ; aucun résultat complet n'en est déduit.
+
+Commits : patch `6d030d9d080dfee26a0b2934bc5e70ad55501e07` ; mise à jour workflow `61df084c14cb066a8b28703c340c5614fe21e10a`. Le workflow a été étendu pour appliquer le patch après l'installation du payload et exécuter les tests D3-D5. **La CI PostgreSQL 16/18 de ce correctif reste à confirmer** : aucun nouveau run ni status check n'est encore remonté par le connecteur. La déclaration `supports_idempotency` reste une attestation de l'adaptateur ; la revue du fournisseur réel devra vérifier qu'il respecte effectivement le timeout et l'idempotency key.
+
+### Neon — inspection et environnement de validation
+
+Inspection strictement en lecture seule des bases `trader_pro_test` :
+
+| Environnement | PostgreSQL | Alembic | Tables publiques | Tables RLS / FORCE RLS |
+|---|---:|---|---:|---:|
+| Projet CI `trader-pro-ci-validation-2026-11-26`, branche `ci-validation` | 18.7 | `f19a6c3d8b42` | 17 | 0 / 0 |
+| Projet `Trader pro`, branche `trader-pro-r100-validation` | 18.7 | `f19a6c3d8b42` | 17 | 0 / 0 |
+| Projet `Trader pro`, branche `production` | 18.7 | `f19a6c3d8b42` | 17 | 0 / 0 |
+
+Ces trois environnements n'ont donc pas encore les migrations SaaS R120. Aucun schéma, aucune donnée et aucune version Alembic n'ont été modifiés pendant l'inspection.
+
+- Une branche isolée `trader-pro-r120-saas-validation` a été créée dans le projet Neon CI, enfant de `ci-validation`, **sans compute** ; elle est prête et n'a reçu aucune migration.
+- La tentative de protéger la branche Neon `production` a été refusée par le plan Free (quota maximal de branches protégées). Aucun changement de protection n'a été appliqué.
+- L'exécution directe d'Alembic depuis l'environnement de travail n'est pas encore possible : le driver PostgreSQL Python manque et l'installation de dépendances externes est bloquée par l'absence de réseau. Ne pas remplacer Alembic par une exécution SQL manuelle non équivalente.
+
+### Garde-fous et suites
+
+- Neon `production` reste intacte ; la branche de validation Neon est séparée et sans compute.
+- Aucune migration R120 n'a été exécutée sur Neon ; aucune modification de production ou de `main` ; aucun ordre Paper/Live.
+- Suite immédiate : obtenir une exécution CI du correctif R169 ; vérifier l'adaptateur fournisseur réel avant toute activation ; organiser l'exécution Alembic sur la branche Neon isolée avec un runner disposant du driver PostgreSQL et du code exact du dépôt ; puis comparer schéma, RLS/grants et sauvegarde/restauration. Ne jamais promouvoir cette branche vers Neon production sans revue indépendante et approbation explicite.
