@@ -1204,6 +1204,20 @@ jobs:
           docker exec "$cid" rm -f /tmp/trader-pro-r120.dump
           docker exec -u postgres "$cid" dropdb -U postgres traderpro_r120_restore
 
+      - name: Validate isolated Neon R120 branch online (optional, PostgreSQL 18 only)
+        if: matrix.postgres_version == '18'
+        env:
+          TRADER_PRO_R120_VALIDATION_DATABASE_URL: ${{ secrets.TRADER_PRO_R120_VALIDATION_DATABASE_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${TRADER_PRO_R120_VALIDATION_DATABASE_URL:-}" ]]; then
+            echo "::notice::Neon isolated validation DSN secret is not configured; no Neon migration was attempted."
+            exit 0
+          fi
+          python -c "import psycopg; print('psycopg 3 driver available')"
+          python "$GITHUB_WORKSPACE/ci/neon_r120_online_migration.py"
+
       - name: Generate static R120-A source inventory
         shell: bash
         run: |
