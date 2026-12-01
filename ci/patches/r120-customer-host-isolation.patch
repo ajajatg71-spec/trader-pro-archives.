@@ -33,10 +33,6 @@
 +
  
  class CandleResearchRequest(BaseModel):
-@@ -880,2 +880,2 @@
--if DB_SESSION_FACTORY is not None:
-+if DB_SESSION_FACTORY is not None and customer_host_auth_enabled(os.environ):
-
 @@ -756,2 +756,8 @@
  def _start():
 +    # A dedicated customer-only process must not restore legacy strategy state
@@ -46,6 +42,10 @@
 +            raise RuntimeError("Customer host requires a reachable PostgreSQL control plane")
 +        return
      if DB_ENGINE is not None:
+@@ -880,2 +880,2 @@
+-if DB_SESSION_FACTORY is not None:
++if DB_SESSION_FACTORY is not None and customer_host_auth_enabled(os.environ):
+
 @@ -875,6 +875,8 @@
  # R120-D3: public customer lifecycle routes are separately gated and fail closed.
  # No key material or email provider is configured by this repository by default.
