@@ -1,0 +1,99 @@
+--- a/customer_email_outbox.py
++++ b/customer_email_outbox.py
+@@ -15,7 +15,7 @@
+ from typing import Mapping
+ 
+ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+-from sqlalchemy import or_, select, update
++from sqlalchemy import func, or_, select, update
+ from sqlalchemy.orm import Session
+ from sqlalchemy.exc import IntegrityError
+ 
+@@ -279,3 +279,33 @@
+     if result.rowcount != 1:
+         raise OutboxLeaseLost("Outbox lease is no longer valid")
+     return status
++
++
++def get_customer_email_outbox_health(db: Session, *, now: datetime | None = None) -> dict[str, int]:
++    """Return PII-free queue counters and lease age diagnostics for operators."""
++    instant = _utc(now)
++    status_counts = dict(db.execute(
++        select(CustomerEmailOutboxRecord.status, func.count())
++        .group_by(CustomerEmailOutboxRecord.status)
++    ).all())
++    due_pending = db.scalar(select(func.count()).select_from(CustomerEmailOutboxRecord).where(
++        CustomerEmailOutboxRecord.status == "pending",
++        CustomerEmailOutboxRecord.available_at <= instant,
++    )) or 0
++    expired_leases = db.scalar(select(func.count()).select_from(CustomerEmailOutboxRecord).where(
++        CustomerEmailOutboxRecord.status == "in_progress",
++        CustomerEmailOutboxRecord.lease_expires_at <= instant,
++    )) or 0
++    oldest_pending = db.scalar(select(func.min(CustomerEmailOutboxRecord.created_at)).where(
++        CustomerEmailOutboxRecord.status == "pending",
++    ))
++    oldest_age = max(0, int((instant - _utc(oldest_pending)).total_seconds())) if oldest_pending else 0
++    return {
++        "pending_count": int(status_counts.get("pending", 0)),
++        "in_progress_count": int(status_counts.get("in_progress", 0)),
++        "sent_count": int(status_counts.get("sent", 0)),
++        "dead_letter_count": int(status_counts.get("dead_letter", 0)),
++        "due_pending_count": int(due_pending),
++        "expired_lease_count": int(expired_leases),
++        "oldest_pending_age_seconds": oldest_age,
++    }
+--- a/app.py
++++ b/app.py
+@@ -959,9 +959,13 @@
+     if DB_SESSION_FACTORY is None:
+         raise HTTPException(503, "Monitoring worker indisponible")
+     try:
++        from customer_email_outbox import get_customer_email_outbox_health
+         from customer_worker_heartbeat import get_customer_worker_heartbeat_health
+         with DB_SESSION_FACTORY() as db:
+-            return get_customer_worker_heartbeat_health(db)
++            return {
++                "workers": get_customer_worker_heartbeat_health(db),
++                "email_outbox": get_customer_email_outbox_health(db),
++            }
+     except Exception as exc:
+         raise HTTPException(503, "Monitoring worker indisponible") from exc
+ 
+--- a/tests/test_r120_d3_d5_lifecycle.py
++++ b/tests/test_r120_d3_d5_lifecycle.py
+@@ -212,6 +212,38 @@
+         assert "private data" not in row.last_error_code
+ 
+ 
++def test_email_outbox_health_exposes_only_aggregate_queue_and_lease_metrics(session_factory):
++    client = build_client(session_factory)
++    response = client.post("/api/customer-lifecycle/signup", headers=headers(), json={
++        "email": "private-recipient@example.test", "password": "VeryStrongPassword123!",
++    })
++    assert response.status_code == 202
++    from customer_email_outbox import get_customer_email_outbox_health
++    with session_factory() as db:
++        initial = get_customer_email_outbox_health(db)
++    assert initial["pending_count"] == 1
++    assert initial["due_pending_count"] == 1
++    assert initial["in_progress_count"] == 0
++    assert initial["expired_lease_count"] == 0
++    assert "private-recipient@example.test" not in repr(initial)
++
++    with session_factory.begin() as db:
++        row = db.scalar(select(CustomerEmailOutboxRecord))
++        row.status = "in_progress"
++        row.lease_owner = "worker-health-test"
++        row.lease_token = uuid.uuid4()
++        row.lease_expires_at = datetime.now(timezone.utc).replace(year=2020)
++    with session_factory() as db:
++        stale = get_customer_email_outbox_health(db)
++    assert stale["pending_count"] == 0
++    assert stale["in_progress_count"] == 1
++    assert stale["expired_lease_count"] == 1
++    assert set(stale) == {
++        "pending_count", "in_progress_count", "sent_count", "dead_letter_count",
++        "due_pending_count", "expired_lease_count", "oldest_pending_age_seconds",
++    }
++
