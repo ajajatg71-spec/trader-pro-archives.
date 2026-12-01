@@ -63,7 +63,6 @@ def upgrade() -> None:
                 AND worker_outbox.lease_owner = NULLIF(current_setting('app.worker_id', true), '')
                 AND worker_outbox.lease_expires_at > now()
             )
-            OR last_worker_id = NULLIF(current_setting('app.worker_id', true), '')
           )
         """
     )
