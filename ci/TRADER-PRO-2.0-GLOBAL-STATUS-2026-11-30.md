@@ -471,3 +471,41 @@ PR #1 ouverte, en brouillon et non fusionnée ; branche ci/r120-saas-readiness u
 - Pour autoriser la migration sur cette seule branche, le propriétaire doit ajouter le secret GitHub `TRADER_PRO_R120_VALIDATION_DATABASE_URL` depuis Settings → Secrets and variables → Actions, avec la DSN directe de la branche de validation, driver `postgresql+psycopg`, `sslmode=require` ou `verify-full`, base `trader_pro_test`. Ne pas coller la valeur dans la conversation et ne pas utiliser l'endpoint de production. Tant que ce secret manque, le workflow n'essaie rien.
 - La revue ciblée du nouvel endpoint GET `/api/operator/workers` est ajoutée au document de sécurité : HTTPS, Basic + TOTP, rate-limit persistant, lecture seule, erreurs 503 génériques, compteurs d'outbox agrégés sans utilisateurs/destinataires/payloads, et blocage explicite sur l'hôte client. L'audit général des routes/modèles/sorties demeure ouvert.
 - PR #1 reste ouverte en brouillon/non fusionnée, base `main`. Aucun déploiement, email réel, ordre Paper/Live ou activation SaaS.
+
+## Addendum R280/R325 — reprise vérifiée au 1 décembre 2026
+
+Cette mise à jour complète les addenda R186 précédents. La branche de continuation reste `ci/r120-saas-readiness`; les validations R113 restent sur leur branche distincte et ne sont pas fusionnées.
+
+### Preuves de livraison plus récentes
+
+- R120 #280 : **SUCCESS PostgreSQL 16 et 18**, 41 étapes par matrice ; artefacts PG16/PG18 identiques. L'artefact source PG18 #280 (`15442775710`) a été téléchargé et contrôlé : archive complète SHA-256 `6f3ab02dfe308e234148db616399cf0757f4cd4c6762e82651f6dfaa5c54a02a`.
+- R120 #325 : **SUCCESS PostgreSQL 16, 18 et 19** ; reconstruction, migrations CI, assertions tenant/RLS, sauvegarde/restauration, inventaire et frontend validés. PostgreSQL 19 reste un canari expérimental, jamais une cible Neon.
+- Le workflow R120 comprend les correctifs post-R280 (R169–R186), les tests du runner Neon, la vérification d'isolation de l'hôte client, le build TypeScript/Vite et le canari Node 26.14.0.
+- R183 : suite locale partitionnée sur la source correspondante, 1 292 passés, 15 ignorés, 1 désélectionné, 207 sous-tests passés ; les tests exigeant un rôle PostgreSQL runtime dédié restent exercés dans les lanes CI.
+- L'artefact #280 inspecté contient 560 entrées, 317 fichiers Python, 131 modules de tests ; compilation Python complète réussie. Inventaire AST : 73 routes, 27 candidats de modèles SQLAlchemy, 427 sorties externes candidates, 17 montages, 0 erreur AST. Ces candidats restent soumis à revue manuelle.
+
+### Neon — vérification en lecture seule du 1 décembre
+
+- Projet isolé : `trader-pro-ci-validation-2026-11-26`, branche `trader-pro-r120-saas-validation` (`br-long-darkness-bh7m4yby`), parent `ci-validation`.
+- État observé : READY, PostgreSQL 18.7, base `trader_pro_test`, Alembic `f19a6c3d8b42`, 17 tables publiques, 0 table avec RLS ; `written_data_bytes=0`.
+- Le rôle effectif observé par SELECT est `trader_pro_ci`. Ses attributs sont privilégiés pour les migrations ; le runner doit donc refuser tout autre rôle.
+- Le projet Neon principal `Trader pro` et sa branche `production` sont distincts de ce projet de validation. Aucune migration ni écriture Neon n'a été effectuée.
+
+### Durcissement ajouté après la vérification
+
+Le runner `ci/neon_r120_online_migration.py` vérifie maintenant le rôle PostgreSQL effectif `current_user = trader_pro_ci`, en plus de l'endpoint, de la base, du driver psycopg3, du TLS, de la version PostgreSQL et de la révision Alembic. Un test négatif refuse explicitement tout rôle inattendu.
+
+- Runner : commit `3f4ab2f6df00871796a1fb6a893fa61847a6f95e`.
+- Test de rôle inattendu : commit `b2b8a04c16f5f5182422806859b206452c64c694`.
+- Runbook : commit `9dd39c826b7ace39f90fb754a9094a9015672bdc`.
+- Les fichiers ont été relus après écriture. Les statuts CI de ces trois derniers commits ne sont pas encore confirmables avec les informations de runs exposées par le connecteur ; ne pas annoncer leur validation avant un résultat vert.
+
+### Portes encore ouvertes — ne pas les déclarer terminées
+
+1. **Neon validation :** le run #325 confirme que le secret GitHub `TRADER_PRO_R120_VALIDATION_DATABASE_URL` était absent ; le workflow n'a donc établi aucune connexion. La migration reste bloquée jusqu'à l'ajout du secret par le propriétaire dans GitHub Settings → Secrets and variables → Actions. N'utiliser que la DSN directe de la branche isolée et le rôle `trader_pro_ci`.
+2. **R120-F :** revue manuelle des 73 routes, 27 modèles et 427 sorties candidates ; test réel du proxy/TLS, cookies, Origin, CSRF, charge, abus, rollback et approbations sécurité/confidentialité.
+3. **Phase 11 :** le code superviseur et le heartbeat existent ; aucun superviseur/orchestrateur, dashboard, alertes, métriques persistantes, KMS/rotation ni restauration hébergée n'est encore attesté.
+4. **D6 :** pas d'endpoint d'export client, de téléchargement éphémère, de stockage privé/KMS ni de purge/rétention opérationnelle.
+5. **Phase 12 :** aucun secret Alpaca Paper configuré dans ce lot, aucun ordre Paper ; Live reste désactivé.
+
+Aucun changement sur `main`, aucune fusion de PR #1, aucune écriture Neon, aucun fournisseur email réel, aucun ordre broker et aucune activation publique SaaS.
