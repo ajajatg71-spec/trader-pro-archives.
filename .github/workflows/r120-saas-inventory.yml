@@ -529,6 +529,21 @@ jobs:
           npm run typecheck
           npm run build
 
+      - name: Set up exact Node.js 26.14.0 for modern frontend canary
+        if: matrix.postgres_version == '18'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26.14.0'
+
+      - name: Assert Node.js 26 runtime for modern frontend canary
+        if: matrix.postgres_version == '18'
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --version
+          npm --version
+          node -e "if (Number(process.versions.node.split('.')[0]) !== 26) process.exit(1)"
+
       - name: Modern frontend stack canary (Node 26, React 19.3, Vite 8.4, TypeScript 7)
         if: matrix.postgres_version == '18'
         shell: bash
