@@ -1,0 +1,116 @@
+"""Run the exact Alembic R120 chain on the isolated Neon validation endpoint only.
+
+Required environment:
+  TRADER_PRO_R120_VALIDATION_DATABASE_URL
+
+This script intentionally hard-pins the Neon endpoint ID hostname, database,
+PostgreSQL major version and starting Alembic revision. It refuses every other
+target, including Neon production. It does not print the DSN or SQL parameters.
+"""
+from __future__ import annotations
+
+import os
+import sys
+
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+
+EXPECTED_HOST = "ep-wild-wildflower-bh8owxcl.c-10.eu-central-1.aws.neon.tech"
+EXPECTED_DATABASE = "trader_pro_test"
+EXPECTED_PG_MAJOR = 18
+EXPECTED_START_REVISION = "f19a6c3d8b42"
+EXPECTED_HEAD_REVISION = "9f120e3a2026"
+RLS_TABLES = (
+    "users", "trading_accounts", "broker_credentials", "research_hypothesis_families",
+    "strategy_configs", "orders", "fills", "account_snapshots", "position_snapshots",
+    "strategy_proposals", "risk_events", "broker_event_inbox", "reconciliation_runs", "audit_events",
+)
+
+
+def _fail(message: str) -> "NoReturn":
+    raise SystemExit(message)
+
+
+def main() -> int:
+    raw_url = os.environ.get("TRADER_PRO_R120_VALIDATION_DATABASE_URL", "").strip()
+    if not raw_url:
+        _fail("Missing TRADER_PRO_R120_VALIDATION_DATABASE_URL")
+    try:
+        url = make_url(raw_url)
+    except Exception:
+        _fail("Validation DSN is invalid")
+
+    if (
+        url.drivername not in {"postgresql+psycopg", "postgresql"}
+        or url.host != EXPECTED_HOST
+        or url.database != EXPECTED_DATABASE
+        or not url.username
+        or not url.password
+    ):
+        _fail("Refusing migration: DSN does not identify the pinned isolated Neon validation endpoint")
+
+    engine = create_engine(url, pool_pre_ping=True, connect_args={"connect_timeout": 10})
+    try:
+        with engine.connect() as db:
+            pg_num = int(db.scalar(text("SHOW server_version_num")))
+            pg_major = pg_num // 10000
+            database = db.scalar(text("SELECT current_database()"))
+            current_user = db.scalar(text("SELECT current_user"))
+            revision = db.scalar(text("SELECT version_num FROM alembic_version"))
+            table_count = int(db.scalar(text(
+                "SELECT count(*) FROM information_schema.tables "
+                "WHERE table_schema='public' AND table_type='BASE TABLE'"
+            )))
+            rls_count = int(db.scalar(text(
+                "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+                "WHERE n.nspname='public' AND c.relkind='r' AND c.relrowsecurity"
+            )))
+        if (
+            pg_major != EXPECTED_PG_MAJOR
+            or database != EXPECTED_DATABASE
+            or not current_user
+            or revision != EXPECTED_START_REVISION
+            or table_count != 17
+            or rls_count != 0
+        ):
+            _fail("Refusing migration: isolated Neon branch preflight does not match the recorded baseline")
+
+        # Alembic env.py reads DATABASE_URL and runs migrations online. This is
+        # required: one data migration inspects and updates existing rows.
+        os.environ["DATABASE_URL"] = url.render_as_string(hide_password=False)
+        config = Config("alembic.ini")
+        command.upgrade(config, "head")
+
+        with engine.connect() as db:
+            revision = db.scalar(text("SELECT version_num FROM alembic_version"))
+            secured = db.execute(text(
+                "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity "
+                "FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+                "WHERE n.nspname='public' AND c.relname = ANY(:names)"
+            ), {"names": list(RLS_TABLES)}).all()
+        if revision != EXPECTED_HEAD_REVISION:
+            _fail("Alembic did not reach the expected R120 head revision")
+        if len(secured) != len(RLS_TABLES) or not all(
+            row.relrowsecurity and row.relforcerowsecurity for row in secured
+        ):
+            _fail("R120 postflight failed: expected customer tables are not all FORCE RLS")
+        print(
+            "R120_NEON_VALIDATION_SUCCESS "
+            f"postgres_major={EXPECTED_PG_MAJOR} "
+            f"revision={EXPECTED_HEAD_REVISION} "
+            f"force_rls_tables={len(secured)}"
+        )
+        return 0
+    except SystemExit:
+        raise
+    except Exception as exc:
+        # Keep DSNs, query parameters, customer data and provider values out of logs.
+        _fail(f"R120 Neon migration failed ({type(exc).__name__}); recreate the isolated validation branch before retrying")
+    finally:
+        engine.dispose()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
