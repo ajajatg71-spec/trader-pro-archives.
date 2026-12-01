@@ -20,7 +20,7 @@
      lifespan=lifespan,
  )
  
-+from customer_host_boundary import customer_host_path_allowed, customer_host_requires_allowlist
++from customer_host_boundary import customer_host_auth_enabled, customer_host_path_allowed, customer_host_requires_allowlist
 +
 +
 +@app.middleware("http")
@@ -33,6 +33,10 @@
 +
  
  class CandleResearchRequest(BaseModel):
+@@ -880,2 +880,2 @@
+-if DB_SESSION_FACTORY is not None:
++if DB_SESSION_FACTORY is not None and customer_host_auth_enabled(os.environ):
+
 @@ -756,2 +756,8 @@
  def _start():
 +    # A dedicated customer-only process must not restore legacy strategy state
@@ -60,7 +64,7 @@
          "TRUSTED_PROXY_IPS": "10.44.0.8/32,2001:db8:abcd::8/128",
 --- /dev/null
 +++ b/customer_host_boundary.py
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,52 @@
 +"""HTTP path allowlist for an isolated customer-facing application host.
 +
 +The legacy Trader Pro installation API shares one APP_PASSWORD identity and
@@ -107,11 +111,17 @@
 +    api_enabled = str(env.get("TRADER_CUSTOMER_API_ENABLED", "")).strip().lower() in {"1", "true", "yes"}
 +    lifecycle_enabled = str(env.get("TRADER_CUSTOMER_LIFECYCLE_ENABLED", "")).strip().lower() in {"1", "true", "yes"}
 +    return host_mode == "isolated" or api_enabled or lifecycle_enabled
++
++def customer_host_auth_enabled(env) -> bool:
++    """Mount customer auth only on the dedicated isolated application host."""
++    if not hasattr(env, "get"):
++        return False
++    return str(env.get("TRADER_CUSTOMER_HOST_MODE", "")).strip().lower() == "isolated"
 --- /dev/null
 +++ b/tests/test_r120_customer_host_boundary.py
-@@ -0,0 +1,56 @@
+@@ -0,0 +1,61 @@
 +from customer_deployment import get_customer_api_deployment_settings
-+from customer_host_boundary import customer_host_path_allowed, customer_host_requires_allowlist
++from customer_host_boundary import customer_host_auth_enabled, customer_host_path_allowed, customer_host_requires_allowlist
 +
 +
 +def _valid_env():
@@ -157,6 +167,11 @@
 +    ]
 +    assert not any(customer_host_path_allowed(path) for path in blocked)
 +
++
++def test_customer_auth_routes_are_mounted_only_on_isolated_host():
++    assert customer_host_auth_enabled({"TRADER_CUSTOMER_HOST_MODE": "isolated"}) is True
++    assert customer_host_auth_enabled({"TRADER_CUSTOMER_HOST_MODE": "shared"}) is False
++    assert customer_host_auth_enabled({}) is False
 +
 +def test_isolated_host_blocks_legacy_surface_even_when_customer_features_are_off():
 +    env = {
