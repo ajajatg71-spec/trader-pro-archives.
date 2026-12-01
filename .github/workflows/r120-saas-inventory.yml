@@ -539,6 +539,8 @@ jobs:
           install -D "$payload/customer_email_outbox_health.py" "$TRADER_PRO_SOURCE/customer_email_outbox_health.py"
           install -D "$payload/tests/test_r120_e2_outbox_health.py" "$TRADER_PRO_SOURCE/tests/test_r120_e2_outbox_health.py"
           python -m py_compile "$TRADER_PRO_SOURCE/customer_email_worker.py" "$TRADER_PRO_SOURCE/customer_email_outbox_health.py" "$TRADER_PRO_SOURCE/tests/test_r120_e2_outbox_health.py"
+          cd "$TRADER_PRO_SOURCE"
+          python -m pytest -q tests/test_r120_e2_outbox_health.py
 
       - name: Apply R120-D6 encrypted export envelope and E3 worker heartbeat
         shell: bash
@@ -687,10 +689,6 @@ jobs:
           test -s "$queue_lease_patch"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$queue_lease_patch"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$queue_lease_patch"
-          outbox_health_patch="$GITHUB_WORKSPACE/ci/patches/r120-email-outbox-health.patch"
-          test -s "$outbox_health_patch"
-          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$outbox_health_patch"
-          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$outbox_health_patch"
           python -m py_compile "$TRADER_PRO_SOURCE/app.py" "$TRADER_PRO_SOURCE/customer_email_outbox.py" "$TRADER_PRO_SOURCE/customer_email_worker.py" "$TRADER_PRO_SOURCE/scripts/run_customer_email_worker.py" "$TRADER_PRO_SOURCE/scripts/probe_customer_email_worker_health.py" "$TRADER_PRO_SOURCE/tests/test_r120_customer_email_worker_entrypoint.py" "$TRADER_PRO_SOURCE/tests/test_r120_d3_d5_lifecycle.py"
           cd "$TRADER_PRO_SOURCE"
           python -m pytest -q tests/test_r120_customer_email_worker_entrypoint.py tests/test_r120_e5_worker_runtime.py tests/test_r120_e3_worker_heartbeat.py tests/test_r120_e4_d6_export_jobs.py tests/test_r120_d3_d5_lifecycle.py
