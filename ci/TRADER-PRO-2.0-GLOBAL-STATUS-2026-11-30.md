@@ -450,3 +450,13 @@ PR #1 ouverte, en brouillon et non fusionnée ; branche ci/r120-saas-readiness u
 - Le workflow a été corrigé pour installer explicitement Node **26.14.0** avant le canari moderne, puis vérifier que le runtime majeur vaut 26. Le résultat de cette nouvelle exécution GitHub Actions doit être vérifié avant de déclarer ce canari Node 26 vert.
 - Le manifest et le lockfile de production restent inchangés par ce canari isolé.
 - Les migrations Neon restent non exécutées ; la branche `trader-pro-r120-saas-validation` conserve zéro octet écrit. PR #1 reste ouverte en brouillon, aucun merge ni déploiement.
+
+
+
+## Addendum R185 — canari moderne réellement exécuté sous Node 26 (1 décembre 2026)
+
+- Run GitHub Actions R120 **#321**, commit `b13cfcacd7ec82b0214a1ab0728735c535c65696` : succès complet sur PostgreSQL 16, 18 et 19.
+- La voie PostgreSQL 18 installe explicitement Node **26.14.0**, vérifie le runtime majeur 26, puis exécute le canari React 19.3.1 / React DOM 19.3.1 / Vite 8.4.0 / TypeScript 7.0.2 / `@vitejs/plugin-react` 6.3.0 / Lucide 1.84.0. Setup, assertion runtime, typecheck et build : succès.
+- La compilation standard de l'application reste séparée et réussit sur Node 22.23.5 sur les trois voies. Les fichiers `package.json` et `package-lock.json` de production n'ont pas été remplacés par le canari.
+- Cet addendum confirme la correction de précision R184 : le premier canari R320 était sous Node 22.23.5 ; le canari Node 26 est validé uniquement à partir de R321.
+- PR #1 reste ouverte en brouillon. Aucune migration Neon, aucun déploiement, aucun fournisseur réel ni ordre Paper/Live.
