@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import logging
+import signal
 
 import pytest
 
 import customer_email_worker_runtime as runtime
+import customer_email_worker_supervisor as supervisor
 
 
 class _Session:
@@ -160,3 +162,44 @@ def test_worker_loop_rejects_unbounded_or_invalid_settings(settings):
             settings=settings,
             batch_processor=lambda **_kwargs: {},
         )
+
+
+def test_supervisor_requires_an_orchestrator_instance_id():
+    assert supervisor.resolve_worker_instance_id({"TRADER_WORKER_INSTANCE_ID": "email-worker-01"}) == "email-worker-01"
+    for env in (
+        {},
+        {"TRADER_WORKER_INSTANCE_ID": ""},
+        {"TRADER_WORKER_INSTANCE_ID": "person@example.test"},
+        {"TRADER_WORKER_INSTANCE_ID": "worker instance"},
+        {"TRADER_WORKER_INSTANCE_ID": "x" * 129},
+    ):
+        with pytest.raises(ValueError):
+            supervisor.resolve_worker_instance_id(env)
+
+
+def test_supervisor_translates_termination_signals_and_restores_handlers(monkeypatch):
+    handlers = {
+        signal.SIGTERM: "old-term-handler",
+        signal.SIGINT: "old-int-handler",
+    }
+
+    def fake_signal(signum, handler):
+        previous = handlers[signum]
+        handlers[signum] = handler
+        return previous
+
+    monkeypatch.setattr(supervisor.signal, "signal", fake_signal)
+    with supervisor.worker_signal_stop_event() as stop_event:
+        assert stop_event.is_set() is False
+        handlers[signal.SIGTERM](signal.SIGTERM, None)
+        assert stop_event.is_set() is True
+    assert handlers[signal.SIGTERM] == "old-term-handler"
+    assert handlers[signal.SIGINT] == "old-int-handler"
+
+
+def test_supervisor_rejects_signal_installation_from_non_main_thread(monkeypatch):
+    monkeypatch.setattr(supervisor, "current_thread", lambda: object())
+    monkeypatch.setattr(supervisor, "main_thread", lambda: object())
+    with pytest.raises(RuntimeError, match="main process thread"):
+        with supervisor.worker_signal_stop_event():
+            pass
