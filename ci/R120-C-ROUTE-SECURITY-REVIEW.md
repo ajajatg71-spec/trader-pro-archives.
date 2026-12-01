@@ -136,3 +136,22 @@ Cette correction réduit l'exposition d'identifiants internes, mais ne remplace 
 - Le worker email pulse désormais le heartbeat toutes les 30 secondes pendant un appel fournisseur bloquant. Les 8 tests E3 sont verts par version ; la suite R120 globale est à 155 tests réussis par version.
 - Le heartbeat ne remplace pas un superviseur de processus, un identifiant d'instance orchestré, des métriques persistantes, un dashboard ou des alertes.
 - Le finding UUID lifecycle reste fermé. Les autres portes de revue des 73 routes, 26 candidats de modèles et 423 sorties externes restent ouvertes et exigent une revue manuelle.
+
+
+## Mise à jour R167 — vérification de la frontière hôte client (1 décembre 2026)
+
+Le run précédent #275 a correctement échoué : le test AST ajouté vérifiait le montage réel dans `app.py` et démontrait que le routeur d'authentification client restait monté sous la seule condition `DB_SESSION_FACTORY is not None`. Le patch initial ne modifiait pas la condition malgré une application partielle réussie. La correction a été isolée dans `r120-customer-host-mount-fix.patch`, avec des tests dédiés, puis validée par [R120 #279](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46551422417) : **SUCCESS PG16 et PG18**.
+
+Contrôles désormais validés dans le code reconstruit :
+
+- Le routeur `customer-auth` est monté uniquement lorsque la factory PostgreSQL existe **et** que `TRADER_CUSTOMER_HOST_MODE=isolated`.
+- Si `TRADER_CUSTOMER_LIFECYCLE_ENABLED=true` sur un hôte partagé, l'application échoue au démarrage avec une erreur explicite ; les routes lifecycle ne peuvent pas être montées sur l'hôte partagé.
+- La middleware d'hôte isolé conserve sa liste blanche de chemins client, health et assets ; les routes legacy, opérateur, trading et dashboard restent refusées sur l'hôte client.
+- Le service Compose client reste séparé, avec `BROKER=sim`, son profil dédié et des drapeaux client/lifecycle/email désactivés par défaut.
+- Le lot de tests hôte/prévol est à **31 réussis par version PostgreSQL** ; le smoke test runtime client et le test HTTP à deux tenants réussissent également dans chaque matrice.
+
+L'inventaire R279 remplace les anciennes valeurs de cet audit : **73 routes candidates, 27 modèles SQLAlchemy candidats, 426 points de sortie externes candidats, 17 montages de routeur, 314 fichiers Python analysés et zéro erreur de parsing AST**. Les 17 montages incluent deux appels de scripts de smoke/isolation ; les préfixes des routes doivent encore être revus dans le contexte de leur montage effectif.
+
+**Statut de sécurité : finding de montage client sur hôte partagé fermé au niveau du code et des tests. La revue manuelle générale reste ouverte.** Le scan AST n'est ni une analyse taint complète ni un test d'intrusion. Les 73 routes, 27 modèles et 426 sorties restent `MANUAL_REVIEW_REQUIRED` tant que les autorisations, les données retournées, les chemins d'accès indirects et les frontières réseau ne sont pas examinés individuellement.
+
+Restent obligatoires avant toute ouverture SaaS : essai du reverse proxy réel (TLS, `X-Forwarded-Proto`, CIDR de confiance, cookies, Origin, CORS et CSRF), tests d'abus/charge/rollback, classification des sorties externes, revue des modèles et validation sécurité/confidentialité. Aucun déploiement, aucune migration Neon et aucune action de trading ne sont autorisés par ce résultat CI.
