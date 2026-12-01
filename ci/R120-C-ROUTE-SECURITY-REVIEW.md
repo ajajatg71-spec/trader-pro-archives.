@@ -227,3 +227,11 @@ Aucun changement sur main, aucune fusion PR, aucune migration Neon, aucun déplo
 - Régression : test_r120_customer_host_blocks_legacy_dashboard_trading_and_operator_surfaces couvre maintenant /api/operator/workers. Le patch opérateur a été étendu et le workflow exécute aussi test_r120_customer_host_boundary.py.
 - Patch étendu : ci/patches/r120-operator-worker-health.patch, commit 25476958804b00b435f81ea2f424cf961afd580f. Workflow : commit a30b66f2ed7426f884541e788a1b05c34a8dd320.
 - Rejeu local exact des quatre patches (timeout/idempotence, claims séquentiels, HTTPS login, monitoring opérateur) : **124 tests réussis** ; compilation Python réussie. Aucun run CI PG16/18 lisible à ce stade.
+
+
+## Addendum R176 — métriques agrégées de l'outbox email
+
+- GET /api/operator/workers retourne maintenant deux sections : heartbeats workers et métriques agrégées de l'outbox email. Les métriques sont uniquement des compteurs : pending, in_progress, sent, dead_letter, messages dus, leases expirés et âge du plus ancien pending.
+- Aucun email, identifiant utilisateur, contenu chiffré, jeton, clé, exception brute ou réponse fournisseur n'est inclus.
+- Nouveau helper get_customer_email_outbox_health et test d'absence de PII + détection de lease expiré. Patch ci/patches/r120-email-outbox-health.patch ; commit 00292802ec811282b251ce2ea552466cfa510f15. Workflow : commit c15826f401557b2aefaf74b76307603d449e8199.
+- Rejeu local exact des patches : **125 tests ciblés réussis** ; compilation Python réussie. La CI PG16/18 post-R280 reste à récupérer.
