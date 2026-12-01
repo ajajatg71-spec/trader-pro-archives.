@@ -742,6 +742,23 @@ jobs:
               assert {"r120_legacy_operator_compat", "r120_customer_email_worker_select", "r120_customer_email_worker_update"} <= outbox_policies, outbox_policies
               outbox_checks = {item["name"] for item in inspector.get_check_constraints("customer_email_outbox")}
               assert "ck_customer_email_outbox_last_error_code" in outbox_checks, outbox_checks
+              assert "ck_customer_email_outbox_last_worker_id" in outbox_checks, outbox_checks
+              outbox_columns = {item["name"] for item in inspector.get_columns("customer_email_outbox")}
+              assert "last_worker_id" in outbox_columns, outbox_columns
+              outbox_indexes = {item["name"] for item in inspector.get_indexes("customer_email_outbox")}
+              assert "ix_customer_email_outbox_last_worker_status" in outbox_indexes, outbox_indexes
+              worker_select_qual = conn.scalar(text("""
+                  SELECT qual FROM pg_policies
+                  WHERE schemaname='public' AND tablename='customer_email_outbox'
+                    AND policyname='r120_customer_email_worker_select'
+              """))
+              assert "last_worker_id" in (worker_select_qual or ""), worker_select_qual
+              user_worker_qual = conn.scalar(text("""
+                  SELECT qual FROM pg_policies
+                  WHERE schemaname='public' AND tablename='users'
+                    AND policyname='r120_customer_email_worker_user_read'
+              """))
+              assert "last_worker_id" not in (user_worker_qual or ""), user_worker_qual
               outbox_trigger = conn.scalar(text("""
                   SELECT EXISTS (
                     SELECT 1 FROM pg_trigger
@@ -911,6 +928,10 @@ jobs:
                       WHERE schemaname='public' AND tablename='customer_email_outbox'
                   """)).scalars().all())
                   assert {"r120_legacy_operator_compat", "r120_customer_email_worker_select", "r120_customer_email_worker_update"} <= outbox_policies, outbox_policies
+                  restored_outbox_columns = {item["name"] for item in inspector.get_columns("customer_email_outbox")}
+                  assert "last_worker_id" in restored_outbox_columns, restored_outbox_columns
+                  restored_outbox_checks = {item["name"] for item in inspector.get_check_constraints("customer_email_outbox")}
+                  assert "ck_customer_email_outbox_last_worker_id" in restored_outbox_checks, restored_outbox_checks
                   restored_outbox_trigger = conn.scalar(text("""
                       SELECT EXISTS (
                         SELECT 1 FROM pg_trigger
