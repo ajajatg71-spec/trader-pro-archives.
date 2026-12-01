@@ -336,3 +336,14 @@ Ces trois environnements n'ont donc pas encore les migrations SaaS R120. Aucun s
 - Limites : endpoint API préparé mais aucun dashboard graphique, alerting hébergé, worker ou fournisseur email déployé ; aucune validation CI PG16/18 récupérée.
 - La revue de route et la revue worker sont détaillées dans ci/R120-C-ROUTE-SECURITY-REVIEW.md et ci/R120-WORKER-REVIEW-2026-12-01.md.
 - Garde-fous inchangés : main/production Neon intacts ; aucune migration Neon exécutée ; PR #1 non fusionnée ; aucun déploiement et aucun ordre Paper/Live.
+
+
+## Addendum R174 — runner Neon durci et CI relancée par les bons chemins (1 décembre 2026)
+
+- Le runner Alembic vérifie maintenant aussi le répertoire source reconstruit : alembic.ini, alembic/env.py, migration B2-C et migration de tête R120 doivent être présents. La racine source est injectée dans sys.path avant l'appel Alembic ; cela évite de tenter d'exécuter depuis la racine du dépôt, qui ne contient pas directement le projet reconstruit.
+- Tests de garde du runner : refus d'un hôte non autorisé, d'une autre base, d'un driver non PostgreSQL, d'une DSN absente et d'un répertoire source incomplet. Les 5 tests de garde sont intégrés au workflow.
+- Le filtre de chemins du workflow inclut maintenant ci/neon_r120_online_migration.py, ci/tests/** et le runbook Neon, afin que les modifications de ce runner déclenchent bien la matrice R120.
+- Validation locale finale combinée : **124 passed** en 14,84 s, compilation Python réussie. Cela regroupe les tests auth/opérateur, customer auth/API/host isolation, worker timeout/leases/heartbeat/runtime, contrat frontend et garde-fous du runner.
+- Commits récents : runner source-root 0d68a3853e9296eb50a015f3cb523f827ce196a6, garde source-root c21b92ff9095f2eb6c55e2942c2e13403f01fe8e, runbook a081eefb790e45c6fbd4a9b0c57fbf5b44d1dbbe, complétude chaîne Alembic 84a9fbb3c2e9ed638be11659b4cb1b316c6d7b3d, filtre workflow 2f084b6b297ded546cdc08ab8e37e2f009f41389.
+- Le push sur ci/r120-saas-readiness est configuré pour déclencher la matrice PG16/PG18 ; l'interface d'intégration disponible ne permet toujours pas de lire les runs déclenchés par push. Aucun résultat CI n'est donc revendiqué.
+- Le runner Neon est préparé, mais **aucune migration n'a été exécutée** : il faut fournir localement la DSN de l'endpoint isolé et le répertoire source R280 reconstruit. Neon production reste intacte.
