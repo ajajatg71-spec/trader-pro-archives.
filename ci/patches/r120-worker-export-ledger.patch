@@ -164,3 +164,79 @@
      elif isinstance(value, (list, tuple)):
          for child in value:
              _reject_forbidden_fields(child)
+--- /dev/null
++++ b/customer_email_worker_supervisor.py
+@@ -0,0 +1,77 @@
++"""Signal adapter for a supervisor-managed customer email worker process.
++
++The hosting platform owns restart policy. This adapter only turns SIGTERM and
++SIGINT into a graceful stop request and requires an orchestrator-supplied,
++non-personal instance identifier.
++"""
++from __future__ import annotations
++
++from contextlib import contextmanager
++import os
++import re
++import signal
++from threading import Event, current_thread, main_thread
++from typing import Iterator, Mapping
++
++from customer_email_worker import CustomerEmailProvider
++from customer_email_worker_runtime import (
++    WorkerLoopSettings,
++    run_customer_email_worker_loop,
++)
++
++_WORKER_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
++
++
++def resolve_worker_instance_id(env: Mapping[str, str] | None = None) -> str:
++    """Require a stable technical instance ID from the process orchestrator."""
++    source = os.environ if env is None else env
++    value = source.get("TRADER_WORKER_INSTANCE_ID", "")
++    if not isinstance(value, str) or not _WORKER_ID_RE.fullmatch(value) or "@" in value:
++        raise ValueError("TRADER_WORKER_INSTANCE_ID must be a non-personal stable identifier")
++    return value
++
++
++@contextmanager
++def worker_signal_stop_event() -> Iterator[Event]:
++    """Translate SIGTERM/SIGINT into the loop's cooperative stop event."""
++    if current_thread() is not main_thread():
++        raise RuntimeError("Worker signal handlers must be installed by the main process thread")
++
++    stop_event = Event()
++    previous_handlers = {}
++
++    def request_stop(_signum, _frame) -> None:
++        stop_event.set()
++
++    for signum in (signal.SIGTERM, signal.SIGINT):
++        previous_handlers[signum] = signal.signal(signum, request_stop)
++    try:
++        yield stop_event
++    finally:
++        for signum, previous_handler in previous_handlers.items():
++            signal.signal(signum, previous_handler)
++
++
++def run_supervised_customer_email_worker(
++    *,
++    session_factory,
++    provider: CustomerEmailProvider,
++    encryption_keys: Mapping[str, bytes],
++    env: Mapping[str, str] | None = None,
++    settings: WorkerLoopSettings = WorkerLoopSettings(),
++) -> dict[str, int]:
++    """Run until SIGTERM/SIGINT; the external supervisor owns restart policy."""
++    worker_id = resolve_worker_instance_id(env)
++    with worker_signal_stop_event() as stop_event:
++        return run_customer_email_worker_loop(
++            session_factory=session_factory,
++            provider=provider,
++            worker_id=worker_id,
++            encryption_keys=encryption_keys,
++            stop_event=stop_event,
++            settings=settings,
++        )
