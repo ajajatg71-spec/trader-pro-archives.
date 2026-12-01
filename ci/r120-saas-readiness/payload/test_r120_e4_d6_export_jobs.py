@@ -65,6 +65,7 @@ def test_d6_archive_rejects_secret_fields_even_with_alternate_key_spelling(field
     user_id = uuid4()
     payload = _minimal_export_payload(user_id)
     payload["datasets"]["orders"] = [{field_name: "must-not-export"}]
+    payload["counts"]["orders"] = 1
     with pytest.raises(CustomerExportArchiveError, match="forbidden"):
         encrypt_customer_export_payload(
             payload, user_id=user_id, encryption_key=b"k" * 32, key_version="k1"
