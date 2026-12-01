@@ -1,7 +1,7 @@
 # R120-D6 — conception de l'export et de la suppression contrôlée des données client
 
 Date : 30 novembre 2026  
-Statut : **service interne d'export allowlisté implémenté et testé localement ; aucune route publique ni suppression physique**.
+Statut : **service interne owner-scoped et enveloppe AES-256-GCM ; ledger D6 sous FORCE RLS validé en CI PG16/18 ; aucune route publique ni suppression physique**.
 
 ## 1. Objectifs et limites
 
@@ -66,6 +66,19 @@ Aucune durée fixe n'est codée avant validation juridique. Une demande de suppr
 
 `customer_data_export.py` fournit `build_customer_data_export(db, user_id=...)`, sans route HTTP. Le service dérive les comptes depuis `owner_user_id`, filtre tous les datasets par ces comptes, filtre les familles de recherche par propriétaire direct, applique une allowlist explicite de colonnes, exclut credentials/sessions/tokens/outbox et `strategy_proposals.pending_payload`, convertit UUID/Decimal/datetime en JSON et impose une limite par dataset.
 
-Tests locaux : **2 passed** (isolation de deux propriétaires, exclusion des secrets et payloads d'exécution, sérialisation JSON, utilisateur inconnu et limite de volume). Le test utilise SQLite ; la validation [R120 #128](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46493131725) est **PASS** avec 133 tests au total. PostgreSQL 16 valide séparément la chaîne de migrations, RLS et les privilèges du rôle client. Le service reste interne : aucune route, archive, URL de téléchargement, politique de conservation ou suppression physique n'est activée.
+Tests locaux ciblés : **27 passed** (isolation, chiffrement, intégrité, exclusion des secrets, y compris variantes de noms de champs, et limites). Le test utilise SQLite ; la validation [R120 #128](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46493131725) est **PASS** avec 133 tests au total. PostgreSQL 16 valide séparément la chaîne de migrations, RLS et les privilèges du rôle client. Le service reste interne : aucune route, archive, URL de téléchargement, politique de conservation ou suppression physique n'est activée.
 
 D5 fournit la transition `deletion_pending`, la révocation et l'audit. La suite D6 (réauthentification, export asynchrone chiffré, téléchargement éphémère, registre de rétention, approbation et purge légale) reste distincte.
+
+
+## Addendum R165 — ledger D6 et exclusion renforcée des secrets (1 décembre 2026)
+
+La validation R120 #268 confirme sur PostgreSQL 16 et 18 la migration `9f120e3a2026`, qui ajoute le registre `customer_export_jobs` :
+- états bornés (`queued`, `running`, `ready`, `failed`, `revoked`, `expired`), compteurs d'essais et baux ;
+- contraintes d'intégrité sur les références d'objet opaques, le hash et la taille du ciphertext, les dates d'expiration/révocation et les codes d'échec ;
+- index de file, propriétaire et bail ; un seul job actif par propriétaire ;
+- FORCE RLS ; aucun droit d'accès accordé au rôle client ni au worker email.
+
+Le contrôle d'archive parcourt récursivement les clés JSON et rejette aussi les variantes de casse et de séparateurs pour les mots de passe, secrets, credentials, tokens, clés privées, cookies, CSRF, TOTP/MFA, URL de base et chaînes de connexion.
+
+**Limite importante :** ce registre est une fondation de contrôle, pas un service d'export livrable. Aucun rôle worker D6, KMS/secret manager, stockage objet privé, route authentifiée, réauthentification, jeton de téléchargement à usage unique, URL éphémère, purge ou rétention hébergée n'est encore activé. La suppression physique reste interdite tant que les obligations de conservation et les gels légaux ne sont pas traités.

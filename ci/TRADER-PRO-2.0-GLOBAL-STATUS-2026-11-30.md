@@ -20,7 +20,7 @@ Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier
 |---|---|---|---|
 | 1 — Audit, sauvegarde, sécurité, non-régression | **Avancé, revue initiale validée** | Comparaison V1 de six modules financiers, contrôles auth/risk, audits R115/R120, sauvegarde/restauration en CI | L'archive V1 originale n'est pas disponible pour refaire une comparaison exhaustive ; revue indépendante complète des flux/sinks restante |
 | 2 — Backend FastAPI modulaire | **Clos pour le périmètre défini** | Composition app, routers/services, dépendances injectées, six modules de calcul historiques conservés | Séparation complète des workers et exploitation distribuée relève de la phase 11 |
-| 3 — PostgreSQL, SQLAlchemy, Alembic | **Validé en CI isolée PG16 et PG18** | Matrice R120 #160 sur PostgreSQL 16/18, assertion SQL de version serveur, chaîne Alembic jusqu'à `8e120e3a2026`, RLS, grants, isolation HTTP, heartbeat E3, sauvegarde/restauration complète et 154 tests ciblés par version | Neon reste séparé : branche `trader-pro-r100-validation` encore sur `f19a6c3d8b42`, état `RECONCILING`, sans migrations R120 ; aucune écriture Neon n'a été faite |
+| 3 — PostgreSQL, SQLAlchemy, Alembic | **Validé en CI isolée PG16 et PG18** | Matrice R120 #160 sur PostgreSQL 16/18, assertion SQL de version serveur, chaîne Alembic jusqu'à `9f120e3a2026`, RLS/grants, worker dédié, isolation HTTP, heartbeat E3 et sauvegarde/restauration complète PG16/18 ; validation finale #268 | Neon reste séparé : branche `trader-pro-r100-validation` encore sur `f19a6c3d8b42`, état `RECONCILING`, sans migrations R120 ; aucune écriture Neon n'a été faite |
 | 4 — Market Data Engine | **Implémenté, validation fournisseur incomplète** | Provider chain, pagination Alpaca, timestamps, calendrier XNYS, couverture de séances, contrôles de fraîcheur et diagnostics | Deuxième fournisseur réel/failover opérationnel, monitoring persistant et revue complète des données ajustées |
 | 5 — Quantitative Engine | **Implémenté, validation empirique ouverte** | Parité historique, diagnostics multi-actifs, métriques de risque et calculs de recherche | Validation indépendante sur données historiques réelles, provenance, biais et robustesse multi-univers/régimes |
 | 6 — Multi-strategy Engine | **Implémenté, exploitation Paper non certifiée** | Stratégies déterministes, registre, pipeline de propositions et garde-fous de sélection | Exécution multi-compte réelle, approbation et cycle complet Paper |
@@ -28,7 +28,7 @@ Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier
 | 8 — Execution & reconciliation | **Socle logiciel avancé, cycle réel incomplet** | Ordres/fills persistés, inbox d'événements, retry/backoff, dead-letter, récupération ambiguë, réconciliation et protections Paper | Worker non déployé ; cycle authentifié d'ordre/fill/annulation/réconciliation Paper non exécuté dans le lot actuel |
 | 9 — Backtesting & OOS | **Méthodes avancées présentes, preuve marché ouverte** | 7 stratégies portefeuille et 43 règles mono-actif, walk-forward, Newey-West/HAC, Bonferroni, stress coûts et attribution de régimes | Résultats sur historiques réels ajustés, survivorship/look-ahead, spread, liquidité, concentration et validation indépendante |
 | 10 — Interface React/TypeScript/PWA | **Build de production validé** | `npm ci`, typecheck TypeScript, build Vite, artefact frontend, Docker et 8 espaces de travail | Tests utilisateurs, navigateurs mobiles/installabilité PWA et déploiement sur hébergement réel |
-| 11 — Docker, workers, monitoring, backups | **Socle runtime et heartbeat testés en CI ; exploitation hébergée incomplète** | Conteneur non-root, filesystem root read-only, health check, volume persistant, image Docker (R119), backup/restore PG16/18 en CI (R120 #160), heartbeat worker PII-free et détection stale validés | Superviseur worker réel, heartbeat continu, métriques persistantes, dashboards, alertes déployées, rôle DB worker dédié, rotation des secrets et exercices de restauration hébergés |
+| 11 — Docker, workers, monitoring, backups | **Socle worker et restauration CI renforcés ; exploitation hébergée incomplète** | Conteneur non-root, filesystem root read-only, health check, volume persistant, backup/restore PG16/18, heartbeat périodique, rôle DB worker dédié, baux/fencing et transitions SQL validés | Superviseur worker réel, métriques persistantes, dashboards, alertes déployées, rotation des secrets et exercices de restauration hébergés |
 | 12 — Validation Paper puis autorisation Live séparée | **Non autorisé / incomplet** | Garde-fous Paper-only, scripts read-only et préparation d'intégration | Clés Alpaca Paper non configurées dans ce lot ; aucun ordre Paper ; Live désactivé et soumis à une autorisation séparée |
 
 ## R120 — fondation SaaS multi-tenant
@@ -52,10 +52,10 @@ Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier
 | D3 parcours client | 5 routes séparées, anti-énumération, HTTPS/Origin, Argon2id, limites persistantes |
 | D4 worker email | Déchiffrement mémoire, clé d'idempotence fournisseur, retries et erreurs expurgées |
 | D5 transitions de compte | Suspension / deletion_pending, révocation, annulation outbox et audit transactionnel |
-| D6 export interne | Service JSON allowlisté et enveloppe AES-256-GCM en mémoire, scope propriétaire, secrets exclus ; validé CI PG16/18, aucun endpoint public ni téléchargement |
+| D6 export interne | Service JSON owner-scoped, enveloppe AES-256-GCM, ledger `customer_export_jobs` sous FORCE RLS, champs secrets bloqués y compris variantes de clés ; aucun endpoint public, KMS, stockage ou téléchargement |
 | E1 readiness et logs sûrs | `/ready` fail-closed sur PostgreSQL ; compteurs worker sans PII |
 | E2 santé outbox | Pending dû, âge du plus ancien message dû, baux expirés, dead-letter ; alertes agrégées sans PII |
-| E3 heartbeat worker | Migration `8e120e3a2026`, index composite vérifié sur PG16/18, compteurs PII-free, détection stale et refus d'accès du rôle client ; run #160 vert |
+| E3 heartbeat worker | Heartbeat périodique, rôle worker distinct, accès outbox par bail/instance, résultats propres à chaque worker ; migration et restauration validées par #268 PG16/18 |
 
 
 **Preuve de validation PostgreSQL :** [GitHub Actions R120 run #140](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46523852839) — succès sur PostgreSQL 16 et 18, commit `c32f5a75ed476a6ef147516b8a6f41c3d4f9d8f5`.
@@ -192,3 +192,17 @@ Cet addendum remplace les références de validation précédentes pour le code 
 - La correction de minimisation lifecycle R162 reste incluse : aucun UUID interne `user_id` dans les réponses verify/reset.
 - Vérification locale : **139 passed, 1 skipped** sur les 15 fichiers R120 ne nécessitant pas de DSN PostgreSQL externe. Les intégrations B2-E/B2-F restent validées dans la matrice PG16/18, pas dans ce test local sans base configurée.
 - Reste ouvert : superviseur de processus réel, instance ID orchestrée, métriques persistantes, dashboard/alertes, rotation de secrets, KMS et restauration hébergée ; revue manuelle R120-F, proxy/TLS réel, D6 endpoint d'export et approbations de production.
+
+
+## Addendum consolidé — R120 #268 / R165, 1 décembre 2026
+
+- [GitHub Actions R120 #268](<https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46547421668>) : **SUCCESS sur PostgreSQL 16 et PostgreSQL 18**.
+- Chaîne Alembic complète jusqu'à `9f120e3a2026`, avec migration du rôle worker, du registre D6 et des règles de transition outbox.
+- Les deux versions valident le rôle `trader_customer_email_worker` non privilégié, les grants étroits, FORCE RLS et l'absence d'accès du rôle client aux tables de contrôle.
+- Le probe worker confirme : transition directe `pending → sent` refusée ; claim avec nouveau token de bail accepté ; acquittement `sent` accepté ; lecture du résultat propre à l'instance autorisée ; résultat d'une autre instance masqué ; hashes de mots de passe et jetons d'action inaccessibles.
+- La colonne technique `last_worker_id` est attribuée par le trigger, pas par le compte SQL worker. Elle donne une visibilité limitée aux résultats traités par cette instance ; la lecture de l'adresse email reste limitée au bail actif.
+- Sauvegarde/restauration complète du schéma validée sur PG16 et PG18, y compris `last_worker_id`, ses contraintes/index, le trigger et le registre `customer_export_jobs`.
+- Durcissement de l'hôte client : authentification client montée uniquement en mode `isolated`, chemins percent-encodés, traversées, doubles séparateurs et chemins ambigus rejetés.
+- D6 : rejet récursif des champs sensibles même sous des variantes `apiKey`, `refreshToken`, `clientSecret`, `privateKey`, cookies, MFA, URL de base et jetons.
+- Tests locaux sur l'artefact reconstruit : **169 passés, 1 ignoré** pour les fichiers R120 ne nécessitant pas de DSN PostgreSQL ; 27 tests D6 ciblés et 28 tests hôte/prévol ciblés passés. Les tests d'intégration PostgreSQL sont couverts par #268.
+- Limites inchangées : aucun endpoint public d'export, KMS, stockage privé, téléchargement éphémère, purge physique ou fournisseur email réel ; aucun worker déployé ; aucun accès/écriture Neon ; aucune clé Alpaca configurée ; aucun ordre Paper/Live envoyé.
