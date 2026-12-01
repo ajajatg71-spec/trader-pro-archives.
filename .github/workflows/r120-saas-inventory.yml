@@ -11,6 +11,9 @@ on:
       - 'ci/r119-portfolio-lab-payload/**'
       - 'ci/r119-portfolio-lab-payload.sha256'
       - 'ci/r120-saas-readiness/**'
+      - 'ci/neon_r120_online_migration.py'
+      - 'ci/tests/**'
+      - 'ci/NEON-R120-VALIDATION-RUNBOOK.md'
       - '.github/workflows/r120-saas-inventory.yml'
   workflow_dispatch:
 
