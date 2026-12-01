@@ -37,3 +37,8 @@ Aucun adaptateur email concret n'a été trouvé/configuré dans la source recon
 - Aucun fournisseur email réel, aucune clé de production, aucun worker déployé.
 - Aucun changement sur `main`, aucune fusion PR, aucune migration Neon, aucun déploiement.
 - Suite : obtenir un run CI PG16/PG18 lisible, vérifier l'adaptateur réel, puis valider le worker sous concurrence/arrêts/reprises avec fournisseur simulé et test de contrat fournisseur.
+
+
+## R173 — monitoring worker opérateur
+
+Un endpoint GET /api/operator/workers a été ajouté au domaine opérateur. Il expose uniquement le snapshot PII-free fourni par get_customer_worker_heartbeat_health : statuts, fraîcheur, compteurs et stale flags. L'endpoint exige le contrôle opérateur complet (HTTPS + Basic + TOTP + quota persistant), est en lecture seule et échoue en 503 générique si la base ou le lecteur manque. Patch : ci/patches/r120-operator-worker-health.patch ; workflow : 96e3c9e910a194d351e4174a228851b1e0d76a09. Validation locale combinée : **119 tests réussis**. Aucun dashboard graphique, alerting hébergé ou worker déployé n'est encore disponible.
