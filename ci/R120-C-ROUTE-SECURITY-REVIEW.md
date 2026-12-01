@@ -219,3 +219,11 @@ Aucun changement sur main, aucune fusion PR, aucune migration Neon, aucun déplo
 - Patch ci/patches/r120-operator-worker-health.patch ; commit 77261291e0a480e6b25b9a61a66298c2ff7e17e6. Workflow mis à jour pour appliquer le patch et tester auth/opérateur : commit 96e3c9e910a194d351e4174a228851b1e0d76a09.
 - L'inventaire de première passe passe à **69 routes HTTP explicites** après ajout de cette route (les 68 précédentes restent inchangées). Tests locaux combinés : **119 passed** ; compilation Python réussie. La CI PG16/18 reste à confirmer.
 - L'endpoint est préparé dans le code ; il n'existe pas encore de déploiement, de dashboard graphique ni d'alerting hébergé. L'accès reste réservé à l'identité opérateur hors bande.
+
+
+## Addendum R175 — isolement du endpoint opérateur sur le host client
+
+- Le nouvel endpoint GET /api/operator/workers a été ajouté explicitement à la liste des routes interdites sur l'hôte client isolé. Le garde customer_host_path_allowed n'autorise que customer-auth, lifecycle, customer API, santé et ressources statiques ; le monitoring opérateur reste hors de ce périmètre.
+- Régression : test_r120_customer_host_blocks_legacy_dashboard_trading_and_operator_surfaces couvre maintenant /api/operator/workers. Le patch opérateur a été étendu et le workflow exécute aussi test_r120_customer_host_boundary.py.
+- Patch étendu : ci/patches/r120-operator-worker-health.patch, commit 25476958804b00b435f81ea2f424cf961afd580f. Workflow : commit a30b66f2ed7426f884541e788a1b05c34a8dd320.
+- Rejeu local exact des quatre patches (timeout/idempotence, claims séquentiels, HTTPS login, monitoring opérateur) : **124 tests réussis** ; compilation Python réussie. Aucun run CI PG16/18 lisible à ce stade.
