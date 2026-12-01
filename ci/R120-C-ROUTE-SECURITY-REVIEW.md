@@ -235,3 +235,18 @@ Aucun changement sur main, aucune fusion PR, aucune migration Neon, aucun déplo
 - Aucun email, identifiant utilisateur, contenu chiffré, jeton, clé, exception brute ou réponse fournisseur n'est inclus.
 - Nouveau helper get_customer_email_outbox_health et test d'absence de PII + détection de lease expiré. Patch ci/patches/r120-email-outbox-health.patch ; commit 00292802ec811282b251ce2ea552466cfa510f15. Workflow : commit c15826f401557b2aefaf74b76307603d449e8199.
 - Rejeu local exact des patches : **125 tests ciblés réussis** ; compilation Python réussie. La CI PG16/18 post-R280 reste à récupérer.
+
+
+## R186 — revue ciblée de GET /api/operator/workers (1 décembre 2026)
+
+Le nouvel endpoint de supervision est un **GET en lecture seule** ajouté au routeur opérateur existant :
+
+- Dépendance `require_operator` obligatoire : PostgreSQL disponible, secret opérateur de longueur minimale, HTTPS, quota persistant atomique, Basic username `operator`, comparaison constante du mot de passe, TOTP vérifié et en-tête anti-CSRF `X-Trader: 1`.
+- Comme il s'agit d'un GET, il ne consomme pas le compteur TOTP monotone ; les mutations opérateur continuent de consommer ce compteur et de refuser le rejeu. Les lectures restent limitées par quota.
+- Le lecteur n'est pas configuré : l'endpoint retourne 503 générique et échoue fermé. Une exception du service est elle aussi remplacée par une réponse générique 503.
+- Les compteurs de l'outbox sont agrégés par statut et temps ; le service E2 ne sélectionne aucun utilisateur, identifiant de message, destinataire ou payload email. Les alertes ne contiennent que des codes fixes.
+- Le panneau frontend est monté dans la vue Santé système, transmet les identifiants uniquement en HTTPS same-origin, utilise `cache: no-store`, efface le mot de passe et le TOTP après la requête et ne conserve rien dans localStorage/sessionStorage.
+- Le chemin `/api/operator/workers` est explicitement refusé par la liste blanche de l'hôte client isolé ; le test `test_customer_host_blocks_legacy_dashboard_trading_and_operator_surfaces` couvre ce chemin.
+- Les tests opérateur couvrent l'authentification obligatoire, la réponse en lecture seule, le comportement fail-closed sans lecteur et l'absence de consommation du compteur TOTP sur GET. R317/R320/R321/R325 exécutent ces tests via le patch UI et les tests frontend/backend associés ; les builds React/PWA sont verts dans ces matrices.
+
+**Limite de portée :** cette revue ferme le triage de ce nouvel endpoint, pas l'audit général. Les 73 routes candidates, 27 candidats SQLAlchemy et 426 points de sortie externes de l'inventaire R279/R280 restent à examiner individuellement. Aucun test de pénétration indépendant ni test de reverse proxy hébergé n'est revendiqué. La route ne doit jamais être exposée sur l'hôte client ou publiquement sans réseau opérateur séparé.
