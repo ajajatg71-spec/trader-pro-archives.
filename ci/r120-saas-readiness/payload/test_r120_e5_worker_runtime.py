@@ -203,3 +203,26 @@ def test_supervisor_rejects_signal_installation_from_non_main_thread(monkeypatch
     with pytest.raises(RuntimeError, match="main process thread"):
         with supervisor.worker_signal_stop_event():
             pass
+
+
+def test_supervisor_restores_sigterm_if_sigint_installation_fails(monkeypatch):
+    handlers = {
+        signal.SIGTERM: "old-term-handler",
+        signal.SIGINT: "old-int-handler",
+    }
+    calls = {signal.SIGTERM: 0, signal.SIGINT: 0}
+
+    def fake_signal(signum, handler):
+        calls[signum] += 1
+        if signum == signal.SIGINT and calls[signum] == 1:
+            raise RuntimeError("signal setup failed")
+        previous = handlers[signum]
+        handlers[signum] = handler
+        return previous
+
+    monkeypatch.setattr(supervisor.signal, "signal", fake_signal)
+    with pytest.raises(RuntimeError, match="signal setup failed"):
+        with supervisor.worker_signal_stop_event():
+            pass
+    assert handlers[signal.SIGTERM] == "old-term-handler"
+    assert handlers[signal.SIGINT] == "old-int-handler"
