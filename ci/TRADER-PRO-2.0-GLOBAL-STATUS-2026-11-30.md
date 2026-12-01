@@ -416,3 +416,37 @@ PR #1 ouverte, en brouillon et non fusionnée ; branche ci/r120-saas-readiness u
 - La validation locale R178 demeure **168 passed, 1 deselected**. Le test frontend local de build n'a pas été possible car le cache npm est incomplet et l'environnement local n'a pas d'accès réseau au registre npm.
 - La suite globale reste à partitionner : 710 tests des 70 premiers modules ont passé dans un shard local ; les tests PG opt-in sont ignorés faute de DB jetable ; certains groupes suivants ont été validés séparément. Pas de résultat global 1 297 tests revendiqué.
 - Le workflow push doit maintenant exécuter le build frontend et les correctifs R169–R180 sur PG16/18. Les statuts push restent non consultables via le connecteur GitHub actuel.
+
+
+
+## Addendum R181 — contrôle de l'interface opérateur et garde-fous risque/backtest (1 décembre 2026)
+
+- Run GitHub Actions R120 **#317**, commit `969943c8670bf7dc23e2866c1acf286524effe95` : succès complet sur PostgreSQL 16, 18 et 19. PostgreSQL 19 est une voie expérimentale CI, pas une cible Neon.
+- Le composant React `OperatorWorkerMonitor` est intégré au panneau Santé système : authentification opérateur Basic + TOTP, HTTPS obligatoire, requête même origine, cache désactivé, secrets effacés en mémoire après requête, aucune donnée destinataire et aucun accès de modification. Le backend expose uniquement un état agrégé en lecture seule.
+- Correction Phase 9 : le cooldown de réentrée protège maintenant les sorties stop-loss/trailing stop, pas les take-profit ; l'ordre de priorité stop intrabar reste conservateur.
+- Correction de risque institutionnel : les limites VaR/CVaR/stress/corrélation/effective-N exigent désormais la preuve d'alignement exact des horodatages de séance ; les historiques legacy non certifiables ne peuvent plus autoriser un ordre soumis à ces limites.
+- La matrice a appliqué le patch UI, le correctif Phase 9, le garde-fou de risque, le typecheck/build React/PWA, la chaîne Alembic et le cycle backup/restore sur les trois versions.
+- Précision environnement : le canari React 19.3.1 / Vite 8.4 / TypeScript 7 / Lucide 1.84 a alors tourné sous Node **22.23.5**. Il n'est pas présenté comme un test Node 26.
+
+## Addendum R182 — intégrité chronologique des fills et contrats quantitatifs (1 décembre 2026)
+
+- Run GitHub Actions R120 **#320**, commit `6a760ba7649a935034829413ab1dedac55edf90e` : succès complet PostgreSQL 16, 18 et 19.
+- La réconciliation refuse maintenant les timestamps de fills absents, naïfs ou sans offset. Le ledger ne fabrique plus un instant UTC à partir d'une heure locale indéterminée.
+- `record_fill` exige une date explicite timezone-aware, normalisée UTC ; un rejeu du même identifiant de fill doit aussi correspondre au même instant d'exécution. Pour SQLite uniquement, le fuseau est restauré à la frontière de lecture pour comparer une valeur qui a été normalisée UTC avant stockage.
+- Le sizing, l'ATR et le TCA refusent les booléens en entrée numérique. Régressions sur `test_order_repository.py`, `test_reconciliation.py` et `test_quant_sizing.py`.
+- Validation locale sur l'archive complète de CI R317, après application exacte du patch : **101 tests passés et 15 sous-tests passés**, compilation Python réussie.
+- R320 a appliqué et testé le correctif sur les trois voies PostgreSQL. Le typecheck/build React/PWA standard et le canari de stack moderne ont aussi réussi.
+- Aucun ordre broker réel n'a été émis ; aucun fournisseur email réel n'a été activé.
+
+## Addendum R183 — suite complète partitionnée (1 décembre 2026)
+
+- Collecte sur la source exacte R317 : **1 312 tests** répartis dans 131 modules.
+- Exécution locale par 4 lots de modules : **1 292 passés**, **15 ignorés**, **1 désélectionné**, et **207 sous-tests passés**. Les 4 tests RLS nécessitant une base PostgreSQL et un rôle runtime dédié sont volontairement exclus du total local ; ils sont exercés par la matrice R120. Le test B2-F à deux DSN est également désélectionné localement.
+- Cette mesure est distincte des tentatives monolithiques précédentes qui ralentissaient vers la moitié de la suite. La suite locale sharded est exploitable, mais ne remplace pas l'exécution CI PostgreSQL dédiée.
+
+## Addendum R184 — canari Node 26 explicite en cours de validation (1 décembre 2026)
+
+- R320 avait validé React 19.3.1, Vite 8.4.0, TypeScript 7.0.2, `@vitejs/plugin-react` 6.3.0 et Lucide 1.84.0 sous Node 22.23.5.
+- Le workflow a été corrigé pour installer explicitement Node **26.14.0** avant le canari moderne, puis vérifier que le runtime majeur vaut 26. Le résultat de cette nouvelle exécution GitHub Actions doit être vérifié avant de déclarer ce canari Node 26 vert.
+- Le manifest et le lockfile de production restent inchangés par ce canari isolé.
+- Les migrations Neon restent non exécutées ; la branche `trader-pro-r120-saas-validation` conserve zéro octet écrit. PR #1 reste ouverte en brouillon, aucun merge ni déploiement.
