@@ -291,3 +291,15 @@ Ces trois environnements n'ont donc pas encore les migrations SaaS R120. Aucun s
 - Neon `production` reste intacte ; la branche de validation Neon est séparée et sans compute.
 - Aucune migration R120 n'a été exécutée sur Neon ; aucune modification de production ou de `main` ; aucun ordre Paper/Live.
 - Suite immédiate : obtenir une exécution CI du correctif R169 ; vérifier l'adaptateur fournisseur réel avant toute activation ; organiser l'exécution Alembic sur la branche Neon isolée avec un runner disposant du driver PostgreSQL et du code exact du dépôt ; puis comparer schéma, RLS/grants et sauvegarde/restauration. Ne jamais promouvoir cette branche vers Neon production sans revue indépendante et approbation explicite.
+
+
+## Addendum R170 — revue des routes, correctif HTTPS et reprise des validations (1 décembre 2026)
+
+- Correction de sécurité réelle : POST /api/login legacy n'imposait pas HTTPS avant réception du mot de passe. Le contrôle security.is_https(request) est maintenant exécuté en premier ; une requête HTTP est rejetée avant throttling/authentification. Patch ci/patches/r120-legacy-login-https.patch (commit bed400806702d2db1d641009f7fc3ba917e98c34).
+- Le workflow r120-saas-inventory.yml applique le patch et lance les 9 tests auth. Commit workflow fbaf8d9ad92187938f5c89134daca6f943acbe03.
+- Autre défaut CI corrigé : suppression d'un guillemet surnuméraire à la fin de la commande pytest du worker ; commit 8683af20f6a81ca4a5e2975a1451c84cee80624c.
+- Inventaire de première passe : 68 routes HTTP explicites dans app.py et routers/*.py (41 GET, 27 POST). Les routes métier et les routes client/opérateur ont été recoupées avec leurs gardes, limites de débit, sessions/CSRF/RLS et allowlists de réponse. Voir ci/R120-C-ROUTE-SECURITY-REVIEW.md.
+- Résultats locaux : 9 tests auth ; 75 tests ciblés auth, opérateur, customer auth/API, host isolation, Paper scope et contrat frontend — tous réussis. Cela ne remplace pas le run CI PostgreSQL 16/18.
+- État CI : le connecteur GitHub disponible ne liste que les runs déclenchés par pull request pour fetch_commit_workflow_runs ; l'absence de résultat n'établit donc pas l'absence de runs déclenchés par push. Aucun statut CI PG16/18 n'est présenté comme validé ici.
+- Limites confirmées : pas d'adaptateur fournisseur email réel, pas de test du reverse proxy/TLS, CSP encore avec unsafe-inline, migrations Neon R120 toujours non appliquées ; branche Neon de validation isolée sans compute actif.
+- Garde-fous inchangés : PR #1 non fusionnée ; main intact ; aucune migration Neon production, aucun déploiement, aucune clé Alpaca ni ordre Paper/Live.
