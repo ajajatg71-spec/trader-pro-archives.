@@ -355,3 +355,13 @@ Ces trois environnements n'ont donc pas encore les migrations SaaS R120. Aucun s
 - Le patch opérateur inclut cette régression : commit 25476958804b00b435f81ea2f424cf961afd580f. Le workflow exécute désormais aussi tests/test_r120_customer_host_boundary.py ; commit a30b66f2ed7426f884541e788a1b05c34a8dd320.
 - Rejeu local exact des patches sur la source R280 : **124 tests réussis** ; compilation Python réussie.
 - Le workflow a également été modifié pour déclencher la matrice lorsque le runner Neon et ses tests changent (commit 2f084b6b297ded546cdc08ab8e37e2f009f41389). Le dernier commit a30b... sur le workflow doit déclencher une nouvelle exécution push ; le connecteur ne permet pas de lire ces runs push.
+
+
+## Addendum R176 — métriques de file email dans le monitoring opérateur (1 décembre 2026)
+
+- Le endpoint GET /api/operator/workers retourne maintenant les heartbeats et les métriques agrégées de l'outbox : pending, in_progress, sent, dead_letter, due_pending, expired_lease et âge du plus ancien pending.
+- Les métriques ne contiennent aucune adresse, aucun user_id, aucun payload, jeton, clé ou exception brute. Test ajouté pour vérifier l'absence de PII et détecter un lease expiré.
+- Patch : ci/patches/r120-email-outbox-health.patch, commit 00292802ec811282b251ce2ea552466cfa510f15. Workflow mis à jour : commit c15826f401557b2aefaf74b76307603d449e8199.
+- Rejeu local exact des patches : **125 tests ciblés réussis** en 14,67 s ; compilation Python réussie.
+- Le workflow modifié est déclenché sur push via le chemin .github/workflows et ci/patches ; le connecteur ne permet toujours pas de consulter les runs push. Aucun succès PG16/18 post-R280 n'est revendiqué.
+- Aucun worker ni fournisseur email réel n'est activé ; aucun déploiement, migration Neon ou ordre Paper/Live.
