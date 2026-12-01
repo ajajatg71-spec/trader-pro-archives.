@@ -251,8 +251,8 @@ def main() -> int:
                 )) is not True:
                     raise RuntimeError("Email worker unexpectedly has action-token access")
 
-        # The worker intentionally cannot SELECT completed rows. Verify the
-        # persisted terminal state with the isolated administrative test role.
+        # Independently verify the committed terminal state with the
+        # isolated administrative test role after the worker's scoped read.
         with admin_engine.connect() as verify_conn:
             final_status = verify_conn.scalar(
                 text("SELECT status FROM public.customer_email_outbox WHERE id = :id"),
