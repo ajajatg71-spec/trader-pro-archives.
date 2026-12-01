@@ -212,9 +212,9 @@
 +    def request_stop(_signum, _frame) -> None:
 +        stop_event.set()
 +
-+    for signum in (signal.SIGTERM, signal.SIGINT):
-+        previous_handlers[signum] = signal.signal(signum, request_stop)
 +    try:
++        for signum in (signal.SIGTERM, signal.SIGINT):
++            previous_handlers[signum] = signal.signal(signum, request_stop)
 +        yield stop_event
 +    finally:
 +        for signum, previous_handler in previous_handlers.items():
