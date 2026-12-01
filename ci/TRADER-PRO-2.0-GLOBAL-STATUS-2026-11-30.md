@@ -460,3 +460,14 @@ PR #1 ouverte, en brouillon et non fusionnée ; branche ci/r120-saas-readiness u
 - La compilation standard de l'application reste séparée et réussit sur Node 22.23.5 sur les trois voies. Les fichiers `package.json` et `package-lock.json` de production n'ont pas été remplacés par le canari.
 - Cet addendum confirme la correction de précision R184 : le premier canari R320 était sous Node 22.23.5 ; le canari Node 26 est validé uniquement à partir de R321.
 - PR #1 reste ouverte en brouillon. Aucune migration Neon, aucun déploiement, aucun fournisseur réel ni ordre Paper/Live.
+
+
+## Addendum R186 — runner Neon idempotent et migration optionnelle secret-gated (1 décembre 2026)
+
+- GitHub Actions R120 **#325**, commit `da9a5c2de21da2a7282f66160c02a2d2d26e7231` : succès complet PostgreSQL 16, 18 et 19. Alembic, contrôles tenant/RLS, tests, frontend, sauvegarde/restauration et inventaire ont terminé sans échec.
+- Les 9 tests de garde du runner Neon passent dans les lanes CI. Le runner accepte maintenant deux états uniquement : baseline exacte `f19a6c3d8b42` (migration online vers `9f120e3a2026`) ou tête déjà présente avec contrôle positif des 14 tables attendues en RLS + FORCE RLS. Un état intermédiaire/inconnu ou un postflight incomplet est refusé. Un rerun correct à la tête ne réapplique pas Alembic.
+- Le workflow expose une migration facultative seulement en lane PostgreSQL 18 et uniquement avec le secret de dépôt `TRADER_PRO_R120_VALIDATION_DATABASE_URL`. Le run #325 confirme dans ses logs que le secret n'est pas configuré ; l'étape a donc quitté proprement sans connexion ni migration. Aucun secret n'a été demandé dans le chat ou écrit dans le dépôt.
+- Neon `trader-pro-r120-saas-validation` (branche `br-long-darkness-bh7m4yby`, parent `ci-validation`) reste `ready`, **0 octet écrit**, aucune migration R120 appliquée. La branche production et `main` n'ont pas été modifiées.
+- Pour autoriser la migration sur cette seule branche, le propriétaire doit ajouter le secret GitHub `TRADER_PRO_R120_VALIDATION_DATABASE_URL` depuis Settings → Secrets and variables → Actions, avec la DSN directe de la branche de validation, driver `postgresql+psycopg`, `sslmode=require` ou `verify-full`, base `trader_pro_test`. Ne pas coller la valeur dans la conversation et ne pas utiliser l'endpoint de production. Tant que ce secret manque, le workflow n'essaie rien.
+- La revue ciblée du nouvel endpoint GET `/api/operator/workers` est ajoutée au document de sécurité : HTTPS, Basic + TOTP, rate-limit persistant, lecture seule, erreurs 503 génériques, compteurs d'outbox agrégés sans utilisateurs/destinataires/payloads, et blocage explicite sur l'hôte client. L'audit général des routes/modèles/sorties demeure ouvert.
+- PR #1 reste ouverte en brouillon/non fusionnée, base `main`. Aucun déploiement, email réel, ordre Paper/Live ou activation SaaS.
