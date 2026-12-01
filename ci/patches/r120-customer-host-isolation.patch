@@ -42,9 +42,6 @@
 +            raise RuntimeError("Customer host requires a reachable PostgreSQL control plane")
 +        return
      if DB_ENGINE is not None:
-@@ -880,2 +880,2 @@
--if DB_SESSION_FACTORY is not None:
-+if DB_SESSION_FACTORY is not None and customer_host_auth_enabled(os.environ):
 
 @@ -875,6 +875,8 @@
  # R120-D3: public customer lifecycle routes are separately gated and fail closed.
@@ -55,6 +52,9 @@
  if CUSTOMER_LIFECYCLE_ENABLED:
      if DB_SESSION_FACTORY is None or DB_ORDER_REPOSITORY is None:
          raise RuntimeError("Customer lifecycle requires the PostgreSQL control-plane session and persistent throttle")
+@@ -880,1 +880,1 @@
+-if DB_SESSION_FACTORY is not None:
++if DB_SESSION_FACTORY is not None and customer_host_auth_enabled(os.environ):
 --- a/tests/test_r120_b2_g_deployment_preflight.py
 +++ b/tests/test_r120_b2_g_deployment_preflight.py
 @@ -11,3 +11,4 @@
