@@ -10,8 +10,6 @@ target, including Neon production. It does not print the DSN or SQL parameters.
 from __future__ import annotations
 
 import os
-import sys
-
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, text
@@ -29,7 +27,7 @@ RLS_TABLES = (
 )
 
 
-def _fail(message: str) -> "NoReturn":
+def _fail(message: str) -> None:
     raise SystemExit(message)
 
 
