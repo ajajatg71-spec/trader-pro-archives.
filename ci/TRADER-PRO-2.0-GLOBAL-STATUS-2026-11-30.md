@@ -224,3 +224,18 @@ Cet addendum remplace les références de validation précédentes pour le code 
 - L'adaptateur `customer_email_worker_supervisor.py` exige `TRADER_WORKER_INSTANCE_ID`, transforme SIGTERM/SIGINT en arrêt coopératif et restaure les handlers même si l'installation partielle échoue.
 - Tests E5/D6/E3 : 37 réussis par version PostgreSQL ; suite locale R120 hors DSN externe : 173 réussis, 1 ignoré.
 - Le superviseur externe, sa politique de redémarrage, les métriques persistantes et les alertes ne sont pas déployés. Aucun fournisseur email ni secret de production n'est configuré.
+
+
+## Addendum R167 — correction de l'isolation des routes client et validation R120 #279 (1 décembre 2026)
+
+- Commit source : `df45335453e501c9e28c8981f7098347984d4c67`, sur `ci/r120-saas-readiness`.
+- [GitHub Actions R120 #279](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46551422417) : **SUCCESS PostgreSQL 16 et PostgreSQL 18**, 40 étapes terminées par matrice.
+- Le contrôle de régression a révélé puis fermé un défaut réel : le montage de `create_customer_auth_router` dépend désormais à la fois de PostgreSQL et de `customer_host_auth_enabled(os.environ)`, donc du mode d'hôte `isolated`. L'activation de `TRADER_CUSTOMER_LIFECYCLE_ENABLED` sur un hôte partagé provoque désormais un `RuntimeError` au démarrage, avant le montage de ses routes.
+- Contrat hôte/prévol : **31 tests réussis par version PostgreSQL**. Tests D6/E5/E3 et worker : **37 réussis par version**. Suite R120 locale sans DSN PostgreSQL externe : **169 réussis, 1 avertissement non bloquant** par matrice.
+- Les deux versions ont validé la chaîne Alembic jusqu'à `9f120e3a2026`, le rôle worker restreint, FORCE RLS/grants, le probe worker, le smoke test du runtime client, l'isolation HTTP à deux tenants et la sauvegarde/restauration complète.
+- Inventaire recalculé : **314 fichiers Python analysés**, **73 routes candidates**, **17 montages de routeur** (dont les deux montages des scripts de smoke/isolation), **27 candidats de modèles SQLAlchemy**, **426 points de sortie externes candidats**, **0 erreur AST**. Ces nombres remplacent les totaux plus anciens de 26 modèles / 423 sorties pour l'état R279.
+- Les artefacts PG16 et PG18 contiennent chacun **557 fichiers** et **129 modules de tests Python**. Les sommes SHA-256 des tarballs diffèrent à cause des métadonnées de fabrication ; la comparaison après extraction a confirmé que les **557 fichiers ont un contenu identique** entre les deux artefacts.
+- Vérification complémentaire de l'archive : compilation Python complète réussie ; aucun fichier `.env` réel ni clé/certificat privé (`.pem`, `.key`, `.p12`, `.pfx`, `.crt`) ; aucun motif de secret à haute confiance détecté dans le scan ciblé. `.env.example` garde API client, lifecycle et livraison email à `false`. Compose référence uniquement l'URL Alpaca Paper ; aucune URL Alpaca Live.
+- Garde-fous inchangés : PR #1 reste ouverte en brouillon et non fusionnée ; `main` est resté au SHA `22e4c7ffc43fb0dd5d3277a4822fa17f710774f6`. Aucune écriture Neon, aucun déploiement, aucun fournisseur email réel, aucune clé Alpaca réelle et aucun ordre Paper/Live n'ont été utilisés.
+
+**Travail restant, sans requalifier les validations CI en production :** revue manuelle des 73 routes, 27 modèles candidats et 426 sorties ; test reverse proxy/TLS/CORS/CSRF sur environnement réel ; déploiement d'un superviseur de worker avec métriques, dashboards et alertes ; fournisseur email et secret manager ; KMS/stockage privé/téléchargement éphémère/purge D6 ; configuration utilisateur des clés Alpaca puis smoke test Paper strictement read-only. Live reste hors périmètre.
