@@ -155,3 +155,24 @@ L'inventaire R279 remplace les anciennes valeurs de cet audit : **73 routes cand
 **Statut de sécurité : finding de montage client sur hôte partagé fermé au niveau du code et des tests. La revue manuelle générale reste ouverte.** Le scan AST n'est ni une analyse taint complète ni un test d'intrusion. Les 73 routes, 27 modèles et 426 sorties restent `MANUAL_REVIEW_REQUIRED` tant que les autorisations, les données retournées, les chemins d'accès indirects et les frontières réseau ne sont pas examinés individuellement.
 
 Restent obligatoires avant toute ouverture SaaS : essai du reverse proxy réel (TLS, `X-Forwarded-Proto`, CIDR de confiance, cookies, Origin, CORS et CSRF), tests d'abus/charge/rollback, classification des sorties externes, revue des modèles et validation sécurité/confidentialité. Aucun déploiement, aucune migration Neon et aucune action de trading ne sont autorisés par ce résultat CI.
+
+
+## R169 — revue manuelle ciblée du worker email (1 décembre 2026)
+
+### Finding : délai d'appel fournisseur non borné par le contrat
+
+Dans la source R280, `process_customer_email_batch()` appelait `provider.send()` sans paramètre de timeout. Le bail outbox par défaut est de 120 secondes. Le pulse E3 rafraîchit le heartbeat du processus, mais ne renouvelle pas le bail du message. Un adaptateur fournisseur bloquant pouvait donc dépasser le bail ; un second worker pouvait reprendre le message. L'idempotency key était fournie, mais l'entrypoint ne vérifiait pas que l'adaptateur déclarait cette capacité.
+
+### Correction de code proposée et tests locaux
+
+- `CustomerEmailProvider` exige maintenant une déclaration `supports_idempotency=True` et un paramètre `timeout_seconds` explicite.
+- L'entrypoint refuse les adaptateurs asynchrones, sans idempotence déclarée ou sans paramètre de timeout.
+- Le worker transmet un timeout de 60 secondes par défaut et valide qu'il reste inférieur au bail (120 secondes par défaut).
+- Tests négatifs ajoutés pour les deux types d'adaptateur incompatibles et pour un timeout égal au bail.
+- Sur l'artefact complet R280, compilation et **41 tests ciblés** entrypoint/D3-D5/E3/E5 réussis.
+
+Commits de la correction : patch `6d030d9d080dfee26a0b2934bc5e70ad55501e07`, workflow `61df084c14cb066a8b28703c340c5614fe21e10a`. La CI PG16/PG18 de ce correctif n'est pas encore confirmée. L'attestation `supports_idempotency` et le paramètre de timeout ne prouvent pas à eux seuls le comportement réel du fournisseur : l'adaptateur concret devra démontrer qu'il applique réellement ces deux garanties. Ne pas activer le worker tant que cette revue fournisseur n'est pas faite.
+
+### Portée
+
+Ce finding concerne le worker email et la fiabilité des messages lifecycle ; il ne modifie pas les conclusions précédentes sur l'isolation tenant des routes. La revue manuelle globale des routes, modèles et sorties, ainsi que les tests hébergés proxy/TLS/CORS/CSRF, restent ouverts.
