@@ -437,6 +437,16 @@ jobs:
           python -m pip install -r "$TRADER_PRO_SOURCE/requirements-dev.txt"
           python -m py_compile "$TRADER_PRO_SOURCE/db/models.py" "$TRADER_PRO_SOURCE/customer_action_tokens.py" "$TRADER_PRO_SOURCE/customer_email_outbox.py" "$TRADER_PRO_SOURCE/alembic/versions/7d120d1a2026_customer_lifecycle_tokens_and_email_outbox.py" "$TRADER_PRO_SOURCE/tests/test_r120_d_account_lifecycle.py"
 
+      - name: Apply R180 operator worker monitoring frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch_file="$GITHUB_WORKSPACE/ci/patches/r120-operator-worker-monitor-ui.patch"
+          test -s "$patch_file"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          python -m py_compile "$TRADER_PRO_SOURCE/tests/test_frontend_contract.py"
+
       - name: Set up Node.js for React/PWA validation
         uses: actions/setup-node@v4
         with:
