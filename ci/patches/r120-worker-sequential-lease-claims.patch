@@ -124,4 +124,4 @@
 +
  def test_internal_suspension_revokes_sessions_tokens_and_pending_emails(session_factory):
      user_id = create_active_user(session_factory, "suspend@example.test")
-     with db.begin() as db:
+     with session_factory.begin() as db:
