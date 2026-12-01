@@ -10,7 +10,7 @@
  from .base import Base
 @@ -468,2 +468,3 @@
          CheckConstraint("(status = 'sent' AND sent_at IS NOT NULL) OR (status <> 'sent' AND sent_at IS NULL)", name="ck_customer_email_outbox_sent_state"),
-+        CheckConstraint("last_error_code IS NULL OR last_error_code ~ '^[A-Za-z0-9_.:-]{1,48}$'", name="ck_customer_email_outbox_last_error_code"),
++        CheckConstraint("last_error_code IS NULL OR last_error_code IN ('provider_timeout','account_not_eligible','invalid_payload','provider_error','account_transition_cancelled')", name="ck_customer_email_outbox_last_error_code"),
          Index("ix_customer_email_outbox_due", "status", "available_at", "created_at"),
 @@ -501,5 +501,54 @@
          CheckConstraint(
