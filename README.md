@@ -4,7 +4,7 @@ Projet de refonte institutionnelle du moteur Trader Pro V1 vers une architecture
 
 ## État de référence
 
-- **État consolidé au 30 novembre 2026 :** [rapport global des 12 phases](ci/TRADER-PRO-2.0-GLOBAL-STATUS-2026-11-30.md).
+- **État consolidé au 1 décembre 2026 :** [rapport global des 12 phases](ci/TRADER-PRO-2.0-GLOBAL-STATUS-2026-11-30.md).
 - **Architecture SaaS et sécurité :** [R120 — architecture, décisions et portes de sortie](ci/R120-SAAS-READINESS-ARCHITECTURE.md).
 - **Revue de routes :** [R120-C — classification et limites de sécurité](ci/R120-C-ROUTE-SECURITY-REVIEW.md).
 - **Prévol de déploiement client :** [R120-B2-G — rapport de validation](ci/R120-B2-G-DEPLOYMENT-PREFLIGHT.md).

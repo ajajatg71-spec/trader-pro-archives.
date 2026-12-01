@@ -73,6 +73,8 @@ D5 fournit la transition `deletion_pending`, la révocation et l'audit. La suite
 
 ## Addendum R165 — ledger D6 et exclusion renforcée des secrets (1 décembre 2026)
 
+Validation CI : [R120 #268 — PG16/PG18 SUCCESS](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46547421668).
+
 La validation R120 #268 confirme sur PostgreSQL 16 et 18 la migration `9f120e3a2026`, qui ajoute le registre `customer_export_jobs` :
 - états bornés (`queued`, `running`, `ready`, `failed`, `revoked`, `expired`), compteurs d'essais et baux ;
 - contraintes d'intégrité sur les références d'objet opaques, le hash et la taille du ciphertext, les dates d'expiration/révocation et les codes d'échec ;

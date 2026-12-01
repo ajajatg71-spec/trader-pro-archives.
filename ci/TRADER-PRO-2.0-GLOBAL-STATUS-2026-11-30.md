@@ -216,3 +216,11 @@ Cet addendum remplace les références de validation précédentes pour le code 
 - Tests ciblés D6/E5/E3 : **37 passed par version PostgreSQL** ; probe worker RLS positif/négatif toujours vert.
 - Tests locaux R120 non dépendants d'un DSN PostgreSQL : **173 passed, 1 skipped**.
 - Limite : l'adaptateur est du code validé, pas un superviseur hébergé. Aucun systemd/Kubernetes/Compose restart policy, fournisseur email, secret manager, dashboard ou alerte n'est déployé. L'identifiant doit être fourni par le futur orchestrateur.
+
+
+## Addendum R166 — adaptateur de processus worker (1 décembre 2026)
+
+- [R120 #274](<https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46548508354>) : SUCCESS PG16/PG18, y compris les migrations, le rôle worker, le probe RLS, la restauration complète et les tests runtime D6/E5/E3.
+- L'adaptateur `customer_email_worker_supervisor.py` exige `TRADER_WORKER_INSTANCE_ID`, transforme SIGTERM/SIGINT en arrêt coopératif et restaure les handlers même si l'installation partielle échoue.
+- Tests E5/D6/E3 : 37 réussis par version PostgreSQL ; suite locale R120 hors DSN externe : 173 réussis, 1 ignoré.
+- Le superviseur externe, sa politique de redémarrage, les métriques persistantes et les alertes ne sont pas déployés. Aucun fournisseur email ni secret de production n'est configuré.
