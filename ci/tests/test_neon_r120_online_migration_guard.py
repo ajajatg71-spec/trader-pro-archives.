@@ -93,7 +93,7 @@ def test_migration_runner_is_idempotent_when_head_and_force_rls_are_verified(mon
         for _ in migration.RLS_TABLES
     ]
     engine = _HeadEngine(
-        [180007, "trader_pro_test", "trader_pro_owner",
+        [180007, "trader_pro_test", "trader_pro_ci",
          migration.EXPECTED_HEAD_REVISION, 29, len(migration.RLS_TABLES)],
         secured,
     )
@@ -114,11 +114,28 @@ def test_migration_runner_refuses_head_revision_without_force_rls(monkeypatch, t
         for _ in migration.RLS_TABLES[:-1]
     ]
     engine = _HeadEngine(
-        [180007, "trader_pro_test", "trader_pro_owner",
+        [180007, "trader_pro_test", "trader_pro_ci",
          migration.EXPECTED_HEAD_REVISION, 29, len(migration.RLS_TABLES)],
         secured,
     )
     monkeypatch.setattr(migration, "create_engine", lambda *args, **kwargs: engine)
     with pytest.raises(SystemExit, match="expected customer tables are not all FORCE RLS"):
+        migration.main()
+    assert engine.disposed
+
+
+def test_migration_runner_refuses_unexpected_database_role(monkeypatch, tmp_path):
+    _prepare_head_source_root(tmp_path, monkeypatch)
+    secured = [
+        SimpleNamespace(relrowsecurity=True, relforcerowsecurity=True)
+        for _ in migration.RLS_TABLES
+    ]
+    engine = _HeadEngine(
+        [180007, "trader_pro_test", "unexpected_role",
+         migration.EXPECTED_HEAD_REVISION, 29, len(migration.RLS_TABLES)],
+        secured,
+    )
+    monkeypatch.setattr(migration, "create_engine", lambda *args, **kwargs: engine)
+    with pytest.raises(SystemExit, match="database identity, role or PostgreSQL version"):
         migration.main()
     assert engine.disposed
