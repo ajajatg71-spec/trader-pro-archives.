@@ -1,6 +1,6 @@
 --- a/app.py
 +++ b/app.py
-@@ -953,6 +953,18 @@
+@@ -953,6 +953,22 @@
              CUSTOMER_RUNTIME_ENGINE.dispose()
          raise RuntimeError("Customer API runtime preflight failed closed") from exc
  
@@ -10,16 +10,20 @@
 +    if DB_SESSION_FACTORY is None:
 +        raise HTTPException(503, "Monitoring worker indisponible")
 +    try:
++        from customer_email_outbox import get_customer_email_outbox_health
 +        from customer_worker_heartbeat import get_customer_worker_heartbeat_health
 +        with DB_SESSION_FACTORY() as db:
-+            return get_customer_worker_heartbeat_health(db)
++            return {
++                "workers": get_customer_worker_heartbeat_health(db),
++                "email_outbox": get_customer_email_outbox_health(db),
++            }
 +    except Exception as exc:
 +        raise HTTPException(503, "Monitoring worker indisponible") from exc
 +
  # Safety-state transitions require a separate, out-of-band operator identity
  # and mandatory TOTP. The ordinary application password is never sufficient.
  OPERATOR_PASSWORD = os.getenv("TRADER_OPERATOR_PASSWORD", "")
-@@ -965,6 +977,7 @@
+@@ -965,6 +981,7 @@
      totp_counter_verifier=auth.matching_totp_counter,
      history_writer=hist,
      client_ip=client_ip,
@@ -57,10 +61,11 @@
          try:
 --- a/tests/test_operator_router.py
 +++ b/tests/test_operator_router.py
-@@ -65,6 +65,35 @@
+@@ -64,6 +64,35 @@
+     def test_requires_authenticated_operator(self):
          response = self.client.get("/api/operator/system-safety")
          self.assertEqual(response.status_code, 401)
- 
++
 +    def test_worker_health_is_read_only_and_operator_protected(self):
 +        snapshot = {
 +            "worker_count": 1,
@@ -89,7 +94,9 @@
 +    def test_worker_health_fails_closed_when_reader_is_not_configured(self):
 +        response = self.client.get("/api/operator/workers", headers=self.headers)
 +        self.assertEqual(response.status_code, 503)
-+
+ 
+     def test_reads_safety_state(self):
+         response = self.client.get("/api/operator/system-safety")
 --- a/tests/test_r120_customer_host_boundary.py
 +++ b/tests/test_r120_customer_host_boundary.py
 @@ -39,7 +39,7 @@
@@ -98,6 +105,5 @@
          "/", "/login", "/api/login", "/api/orders",
 -        "/api/portfolio", "/api/operator/system-safety",
 +        "/api/portfolio", "/api/operator/system-safety", "/api/operator/workers",
-         "/api/market-data/providers", "/portfolio-lab",
-         "/api/customer/v1/../orders", "/api/customer-auth\\login",
-         "/api/customer/v1/%2e%2e/orders", "/api/customer/v1/%252e%252e/orders",
+         "/api/market-data/providers",
+         "/portfolio-lab",
