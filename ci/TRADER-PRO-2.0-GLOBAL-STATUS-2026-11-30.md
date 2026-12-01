@@ -303,3 +303,15 @@ Ces trois environnements n'ont donc pas encore les migrations SaaS R120. Aucun s
 - État CI : le connecteur GitHub disponible ne liste que les runs déclenchés par pull request pour fetch_commit_workflow_runs ; l'absence de résultat n'établit donc pas l'absence de runs déclenchés par push. Aucun statut CI PG16/18 n'est présenté comme validé ici.
 - Limites confirmées : pas d'adaptateur fournisseur email réel, pas de test du reverse proxy/TLS, CSP encore avec unsafe-inline, migrations Neon R120 toujours non appliquées ; branche Neon de validation isolée sans compute actif.
 - Garde-fous inchangés : PR #1 non fusionnée ; main intact ; aucune migration Neon production, aucun déploiement, aucune clé Alpaca ni ordre Paper/Live.
+
+
+## Addendum R171 — prévention de l'expiration des leases en lot (1 décembre 2026)
+
+- Deuxième finding manuel du worker : il réclamait jusqu'à 10 emails avec des leases de 120 secondes, puis les envoyait en série. Les messages en attente consommaient donc leur lease avant même le début de leur appel fournisseur ; un worker concurrent pouvait les reprendre.
+- Correction : claims unitaires successifs, chaque message étant réclamé immédiatement avant son envoi. Le lot reste borné, mais aucun ensemble de leases n'est ouvert en parallèle. Le timeout fournisseur reste borné à 60 secondes sous un lease par défaut de 120 secondes.
+- Régression ajoutée : test_worker_claims_each_message_only_when_ready_to_send vérifie qu'un seul message est in_progress pendant chaque appel fournisseur.
+- Patch : ci/patches/r120-worker-sequential-lease-claims.patch ; commits de dépôt/correction du contexte : 1615b9e69ba2837e3f007736eac6b07d07a52b85 et f06eb18ecba7771835a63d2173e0da67ef1b9e61. Workflow intégrant le patch : 6600486073fcf1178a86f72ccc81716da6ebb3b1.
+- Validation locale combinée sur source R280 reconstruite, avec contrat timeout/idempotence, claims séquentiels et correctif HTTPS login : **117 tests ciblés réussis** ; compilation Python réussie. Pas de validation CI PostgreSQL 16/18 revendiquée.
+- Revue détaillée : ci/R120-WORKER-REVIEW-2026-12-01.md. Aucun adaptateur fournisseur réel n'a été trouvé/configuré ; sa déclaration d'idempotence et son timeout doivent encore être audités et testés en réel avant activation.
+- Neon : la branche trader-pro-r120-saas-validation reste séparée, sans compute actif et sans migration. Le runner Alembic online demeure le blocage technique ; ne pas substituer une exécution SQL manuelle à la chaîne de migrations.
+- Garde-fous inchangés : main et Neon production intacts ; PR #1 non fusionnée ; aucun déploiement, aucune clé Alpaca et aucun ordre Paper/Live.
