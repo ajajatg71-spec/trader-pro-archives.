@@ -24,6 +24,7 @@ def main() -> int:
     owned_outbox_id = uuid.uuid4()
     foreign_outbox_id = uuid.uuid4()
     pending_outbox_id = uuid.uuid4()
+    valid_transition_outbox_id = uuid.uuid4()
     now = datetime.now(timezone.utc)
     fingerprint = hashlib.sha256(b"synthetic-r165-worker-rls-probe").hexdigest()
     lease_token_1 = uuid.uuid4()
@@ -98,6 +99,30 @@ def main() -> int:
                     "now": now,
                 },
             )
+            conn.execute(
+                text("""
+                    INSERT INTO public.customer_email_outbox (
+                      id, user_id, purpose, idempotency_key,
+                      payload_ciphertext, payload_nonce, payload_key_version,
+                      payload_fingerprint, status, attempt_count, available_at,
+                      created_at, updated_at
+                    ) VALUES (
+                      :id, :user_id, 'email_verification', :idempotency_key,
+                      :ciphertext, :nonce, 'test-r165', :fingerprint, 'pending',
+                      0, :available_at, :now, :now
+                    )
+                """),
+                {
+                    "id": valid_transition_outbox_id,
+                    "user_id": user_with_claim,
+                    "idempotency_key": f"r165-worker-valid-{valid_transition_outbox_id.hex}",
+                    "ciphertext": b"synthetic-ciphertext",
+                    "nonce": b"123456789012",
+                    "fingerprint": fingerprint,
+                    "available_at": now - timedelta(minutes=1),
+                    "now": now,
+                },
+            )
 
         with worker_engine.connect() as conn:
             with conn.begin():
@@ -139,6 +164,57 @@ def main() -> int:
                 if not denied_direct_transition:
                     raise RuntimeError("Email worker directly transitioned a pending row to sent without a lease")
 
+                valid_lease_token = uuid.uuid4()
+                claimed = conn.execute(
+                    text("""
+                        UPDATE public.customer_email_outbox
+                        SET status = 'in_progress',
+                            attempt_count = attempt_count + 1,
+                            lease_owner = :worker_id,
+                            lease_token = :lease_token,
+                            lease_expires_at = :lease_expires_at,
+                            updated_at = :now
+                        WHERE id = :message_id AND status = 'pending'
+                        RETURNING id
+                    """),
+                    {
+                        "worker_id": worker_id,
+                        "lease_token": valid_lease_token,
+                        "lease_expires_at": now + timedelta(minutes=2),
+                        "now": now,
+                        "message_id": valid_transition_outbox_id,
+                    },
+                ).scalar_one_or_none()
+                if claimed != valid_transition_outbox_id:
+                    raise RuntimeError("Worker could not claim its own due pending message")
+                sent = conn.execute(
+                    text("""
+                        UPDATE public.customer_email_outbox
+                        SET status = 'sent', sent_at = :now, updated_at = :now,
+                            lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL
+                        WHERE id = :message_id
+                          AND status = 'in_progress'
+                          AND lease_owner = :worker_id
+                          AND lease_token = :lease_token
+                          AND lease_expires_at > :now
+                        RETURNING id
+                    """),
+                    {
+                        "now": now,
+                        "message_id": valid_transition_outbox_id,
+                        "worker_id": worker_id,
+                        "lease_token": valid_lease_token,
+                    },
+                ).scalar_one_or_none()
+                if sent != valid_transition_outbox_id:
+                    raise RuntimeError("Worker could not complete its own active lease")
+                final_status = conn.scalar(
+                    text("SELECT status FROM public.customer_email_outbox WHERE id = :id"),
+                    {"id": valid_transition_outbox_id},
+                )
+                if final_status != "sent":
+                    raise RuntimeError("Valid worker completion did not persist sent status")
+
                 visible_ids = {row.id for row in rows}
                 if visible_ids != {user_with_claim}:
                     raise RuntimeError("Email worker RLS leaked a non-owned or non-live outbox owner's user row")
@@ -151,14 +227,14 @@ def main() -> int:
                 )) is not True:
                     raise RuntimeError("Email worker unexpectedly has action-token access")
 
-        print("Email worker RLS probe passed: own live outbox lease only; direct pending-to-sent transition denied; password hashes and action tokens denied.")
+        print("Email worker RLS probe passed: own live lease only; invalid direct transition denied; valid claim-to-sent transition accepted; password hashes and action tokens denied.")
         return 0
     finally:
         try:
             with admin_engine.begin() as conn:
                 conn.execute(
-                    text("DELETE FROM public.customer_email_outbox WHERE id IN (:id1, :id2, :id3)"),
-                    {"id1": owned_outbox_id, "id2": foreign_outbox_id, "id3": pending_outbox_id},
+                    text("DELETE FROM public.customer_email_outbox WHERE id IN (:id1, :id2, :id3, :id4)"),
+                    {"id1": owned_outbox_id, "id2": foreign_outbox_id, "id3": pending_outbox_id, "id4": valid_transition_outbox_id},
                 )
                 conn.execute(
                     text("DELETE FROM public.users WHERE id IN (:id1, :id2)"),
