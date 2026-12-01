@@ -365,3 +365,25 @@ Ces trois environnements n'ont donc pas encore les migrations SaaS R120. Aucun s
 - Rejeu local exact des patches : **125 tests ciblés réussis** en 14,67 s ; compilation Python réussie.
 - Le workflow modifié est déclenché sur push via le chemin .github/workflows et ci/patches ; le connecteur ne permet toujours pas de consulter les runs push. Aucun succès PG16/18 post-R280 n'est revendiqué.
 - Aucun worker ni fournisseur email réel n'est activé ; aucun déploiement, migration Neon ou ordre Paper/Live.
+
+
+## Addendum R177 — contre-validation locale indépendante des correctifs R169–R176 (1 décembre 2026)
+
+### Résultats effectivement rejoués
+
+- Source : artefact complet R120 #280 reconstruit localement, avec le contrat timeout/idempotence, claims unitaires, HTTPS login, endpoint opérateur et métriques outbox appliqués.
+- Compilation Python des modules modifiés (app, outbox, worker, entrypoint, probe, routeurs auth/opérateur et tests) : **réussie**.
+- Suite ciblée élargie : **161 passed, 1 deselected** en 14,82 s. Le test écarté est le test d'intégration B2-F qui exige DATABASE_URL et TRADER_CUSTOMER_DATABASE_URL PostgreSQL réels ; il n'est pas compté comme succès.
+- Tests de garde du runner Neon (hôte/base/driver interdits, DSN absente, source reconstruite absente) : **5 passed** en 0,29 s.
+- Total des tests locaux applicables rejoués dans cette passe : **166 passed, 1 deselected**, répartis en deux commandes ; ce n'est pas un run PostgreSQL 16/18 GitHub Actions.
+
+### Limites vérifiées
+
+- Aucun statut CI post-R280 accessible par le connecteur : son action fetch_commit_workflow_runs ne retourne que les runs déclenchés par pull request, pas les runs push. Le workflow est configuré pour déclencher sur push de la branche ci/r120-saas-readiness et inclut les patches et tests de garde.
+- Le build frontend n'a pas été rejoué : npm ci --offline a échoué car le cache local ne contient pas le tarball npm yallist@3.1.1 ; aucun changement frontend n'a été poussé dans cette passe.
+- Le test d'intégration B2-F PostgreSQL n'a pas été exécuté, faute de deux DSN de base disponibles dans l'environnement local.
+- Le runner Neon est couvert par ses cinq tests de refus, mais la migration en ligne n'est pas exécutée. Elle attend la DSN de l'endpoint isolé et la source R280 reconstruite. La branche de validation Neon est toujours idle, 0 octet écrit, compute 0 seconde depuis sa création.
+
+### Garde-fous
+
+PR #1 ouverte, en brouillon et non fusionnée ; branche ci/r120-saas-readiness uniquement ; main et Neon production inchangés ; aucune migration, aucun déploiement, aucun fournisseur email réel, aucune clé Alpaca et aucun ordre Paper/Live.
