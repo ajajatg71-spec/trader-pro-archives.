@@ -2,6 +2,7 @@
 
 Required environment:
   TRADER_PRO_R120_VALIDATION_DATABASE_URL
+  TRADER_PRO_SOURCE (reconstructed source root; defaults to the current directory)
 
 This script intentionally hard-pins the Neon endpoint ID hostname, database,
 PostgreSQL major version and starting Alembic revision. It refuses every other
@@ -57,6 +58,7 @@ def main() -> int:
         source_root / "alembic.ini",
         source_root / "alembic" / "env.py",
         source_root / "alembic" / "versions" / "4c120c2c2026_owner_scoped_research_families.py",
+        source_root / "alembic" / "versions" / "9f120e3a2026_worker_runtime_and_export_jobs.py",
     )
     if not all(path.is_file() for path in required_source):
         _fail("TRADER_PRO_SOURCE must point to the reconstructed R120 source root")
