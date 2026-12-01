@@ -197,7 +197,6 @@ def main() -> int:
                           AND lease_owner = :worker_id
                           AND lease_token = :lease_token
                           AND lease_expires_at > :now
-                        RETURNING id
                     """),
                     {
                         "now": now,
@@ -205,15 +204,9 @@ def main() -> int:
                         "worker_id": worker_id,
                         "lease_token": valid_lease_token,
                     },
-                ).scalar_one_or_none()
-                if sent != valid_transition_outbox_id:
-                    raise RuntimeError("Worker could not complete its own active lease")
-                final_status = conn.scalar(
-                    text("SELECT status FROM public.customer_email_outbox WHERE id = :id"),
-                    {"id": valid_transition_outbox_id},
                 )
-                if final_status != "sent":
-                    raise RuntimeError("Valid worker completion did not persist sent status")
+                if sent.rowcount != 1:
+                    raise RuntimeError("Worker could not complete its own active lease")
 
                 visible_ids = {row.id for row in rows}
                 if visible_ids != {user_with_claim}:
@@ -226,6 +219,16 @@ def main() -> int:
                     "SELECT NOT has_table_privilege(current_user, 'public.customer_action_tokens', 'SELECT')"
                 )) is not True:
                     raise RuntimeError("Email worker unexpectedly has action-token access")
+
+        # The worker intentionally cannot SELECT completed rows. Verify the
+        # persisted terminal state with the isolated administrative test role.
+        with admin_engine.connect() as verify_conn:
+            final_status = verify_conn.scalar(
+                text("SELECT status FROM public.customer_email_outbox WHERE id = :id"),
+                {"id": valid_transition_outbox_id},
+            )
+            if final_status != "sent":
+                raise RuntimeError("Valid worker completion did not persist sent status")
 
         print("Email worker RLS probe passed: own live lease only; invalid direct transition denied; valid claim-to-sent transition accepted; password hashes and action tokens denied.")
         return 0
