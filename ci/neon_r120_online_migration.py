@@ -21,6 +21,7 @@ from sqlalchemy.engine import make_url
 
 EXPECTED_HOST = "ep-wild-wildflower-bh8owxcl.c-10.eu-central-1.aws.neon.tech"
 EXPECTED_DATABASE = "trader_pro_test"
+EXPECTED_ROLE = "trader_pro_ci"
 EXPECTED_PG_MAJOR = 18
 EXPECTED_START_REVISION = "f19a6c3d8b42"
 EXPECTED_HEAD_REVISION = "9f120e3a2026"
@@ -84,9 +85,9 @@ def main() -> int:
         if (
             pg_major != EXPECTED_PG_MAJOR
             or database != EXPECTED_DATABASE
-            or not current_user
+            or current_user != EXPECTED_ROLE
         ):
-            _fail("Refusing migration: database identity or PostgreSQL version does not match the pinned validation target")
+            _fail("Refusing migration: database identity, role or PostgreSQL version does not match the pinned validation target")
 
         # A previous successful run is a safe no-op only when the expected head
         # and every required FORCE-RLS table are still present. This makes CI
