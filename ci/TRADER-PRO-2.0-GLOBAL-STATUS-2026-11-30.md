@@ -326,3 +326,13 @@ Ces trois environnements n'ont donc pas encore les migrations SaaS R120. Aucun s
 - CI : les derniers commits workflow intègrent le correctif HTTPS login et le correctif de leases worker. Le connecteur GitHub disponible ne permet pas de lister les runs push et n'expose pas de dispatch workflow ; aucun statut PG16/PG18 n'est revendiqué sans preuve lisible.
 - Validation locale combinée : **117 tests ciblés réussis**, compilation Python réussie. Les résultats restent locaux tant qu'un run GitHub Actions PG16/PG18 n'a pas été récupéré.
 - Garde-fous inchangés : branche ci/r120-saas-readiness uniquement ; main et PR #1 non fusionnés ; aucune migration Neon production, aucun déploiement, aucune clé Alpaca et aucun ordre Paper/Live.
+
+
+## Addendum R173 — monitoring worker protégé et nouvelle passe de tests (1 décembre 2026)
+
+- Ajout de GET /api/operator/workers, accessible uniquement avec l'authentification opérateur complète. L'endpoint renvoie les heartbeats PII-free, fraîcheur, stale flags, compteurs et codes d'erreur allowlistés ; aucun contenu email/secret n'est exposé. Si la base ou le lecteur manque, réponse 503 générique.
+- Patch : ci/patches/r120-operator-worker-health.patch, commit 77261291e0a480e6b25b9a61a66298c2ff7e17e6. Workflow mis à jour : commit 96e3c9e910a194d351e4174a228851b1e0d76a09.
+- Inventaire de première passe : 69 routes HTTP explicites après ajout de la route opérateur (68 précédentes + 1). Tests locaux combinés : **119 passed** ; compilation Python réussie.
+- Limites : endpoint API préparé mais aucun dashboard graphique, alerting hébergé, worker ou fournisseur email déployé ; aucune validation CI PG16/18 récupérée.
+- La revue de route et la revue worker sont détaillées dans ci/R120-C-ROUTE-SECURITY-REVIEW.md et ci/R120-WORKER-REVIEW-2026-12-01.md.
+- Garde-fous inchangés : main/production Neon intacts ; aucune migration Neon exécutée ; PR #1 non fusionnée ; aucun déploiement et aucun ordre Paper/Live.
