@@ -10,6 +10,9 @@ target, including Neon production. It does not print the DSN or SQL parameters.
 from __future__ import annotations
 
 import os
+import sys
+from pathlib import Path
+
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, text
@@ -49,6 +52,16 @@ def main() -> int:
     ):
         _fail("Refusing migration: DSN does not identify the pinned isolated Neon validation endpoint")
 
+    source_root = Path(os.environ.get("TRADER_PRO_SOURCE", Path.cwd())).resolve()
+    required_source = (
+        source_root / "alembic.ini",
+        source_root / "alembic" / "env.py",
+        source_root / "alembic" / "versions" / "4c120c2c2026_owner_scoped_research_families.py",
+    )
+    if not all(path.is_file() for path in required_source):
+        _fail("TRADER_PRO_SOURCE must point to the reconstructed R120 source root")
+    sys.path.insert(0, str(source_root))
+
     engine = create_engine(url, pool_pre_ping=True, connect_args={"connect_timeout": 10})
     try:
         with engine.connect() as db:
@@ -78,7 +91,7 @@ def main() -> int:
         # Alembic env.py reads DATABASE_URL and runs migrations online. This is
         # required: one data migration inspects and updates existing rows.
         os.environ["DATABASE_URL"] = url.render_as_string(hide_password=False)
-        config = Config("alembic.ini")
+        config = Config(str(source_root / "alembic.ini"))
         command.upgrade(config, "head")
 
         with engine.connect() as db:
