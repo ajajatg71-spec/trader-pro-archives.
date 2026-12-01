@@ -209,3 +209,13 @@ La route POST /api/login vérifiait l'en-tête X-Trader et appliquait le throttl
 ### Garde-fous
 
 Aucun changement sur main, aucune fusion PR, aucune migration Neon, aucun déploiement, aucun fournisseur email réel, aucune clé Alpaca et aucun ordre Paper/Live.
+
+
+## Addendum R173 — endpoint de santé worker réservé à l'opérateur (1 décembre 2026)
+
+- Ajout de GET /api/operator/workers, protégé par le même domaine opérateur que /api/operator/system-safety : HTTPS, Basic opérateur, TOTP, limitation persistante et contrôle anti-rejeu pour les mutations (la nouvelle route est en lecture seule et ne consomme pas le compteur TOTP).
+- Le snapshot est PII-free : nombre de workers, statut, âge du heartbeat, drapeaux stale, compteurs du dernier lot et codes d'erreur allowlistés. Aucun email, contenu de message, secret ou exception brute n'est retourné.
+- Sans lecteur configuré ou si PostgreSQL échoue, l'endpoint répond 503 générique.
+- Patch ci/patches/r120-operator-worker-health.patch ; commit 77261291e0a480e6b25b9a61a66298c2ff7e17e6. Workflow mis à jour pour appliquer le patch et tester auth/opérateur : commit 96e3c9e910a194d351e4174a228851b1e0d76a09.
+- L'inventaire de première passe passe à **69 routes HTTP explicites** après ajout de cette route (les 68 précédentes restent inchangées). Tests locaux combinés : **119 passed** ; compilation Python réussie. La CI PG16/18 reste à confirmer.
+- L'endpoint est préparé dans le code ; il n'existe pas encore de déploiement, de dashboard graphique ni d'alerting hébergé. L'accès reste réservé à l'identité opérateur hors bande.
