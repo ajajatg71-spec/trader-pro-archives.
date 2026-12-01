@@ -31,6 +31,23 @@ def upgrade() -> None:
     )
     op.execute("GRANT USAGE ON SCHEMA public TO trader_customer_email_worker")
 
+    # Remember which worker instance last handled the row. This lets that
+    # instance read its own terminal result without exposing other workers'
+    # completed rows through the SELECT policy.
+    op.add_column(
+        "customer_email_outbox",
+        sa.Column("last_worker_id", sa.String(length=128), nullable=True),
+    )
+    op.create_check_constraint(
+        "ck_customer_email_outbox_last_worker_id",
+        "customer_email_outbox",
+        "last_worker_id IS NULL OR length(last_worker_id) BETWEEN 1 AND 128",
+    )
+    op.create_index(
+        "ix_customer_email_outbox_last_worker_status",
+        "customer_email_outbox", ["last_worker_id", "status", "available_at"],
+    )
+
     # The worker may resolve only the user row owning its currently leased,
     # non-expired outbox record. The setting is transaction-local.
     op.execute(
@@ -46,6 +63,7 @@ def upgrade() -> None:
                 AND worker_outbox.lease_owner = NULLIF(current_setting('app.worker_id', true), '')
                 AND worker_outbox.lease_expires_at > now()
             )
+            OR last_worker_id = NULLIF(current_setting('app.worker_id', true), '')
           )
         """
     )
@@ -96,6 +114,7 @@ def upgrade() -> None:
                 OR lease_owner = NULLIF(current_setting('app.worker_id', true), '')
               )
             )
+            OR last_worker_id = NULLIF(current_setting('app.worker_id', true), '')
           )
         """
     )
@@ -174,6 +193,7 @@ def upgrade() -> None:
                    OR NEW.last_error_code IS DISTINCT FROM OLD.last_error_code THEN
                     RAISE EXCEPTION 'invalid worker claim transition';
                 END IF;
+                NEW.last_worker_id := v_worker_id;
                 RETURN NEW;
             END IF;
 
@@ -191,6 +211,7 @@ def upgrade() -> None:
                    OR (NEW.status IN ('pending', 'dead_letter') AND NEW.last_error_code IS NULL) THEN
                     RAISE EXCEPTION 'invalid worker completion transition';
                 END IF;
+                NEW.last_worker_id := v_worker_id;
                 RETURN NEW;
             END IF;
 
@@ -329,6 +350,9 @@ def downgrade() -> None:
     op.execute("DROP TRIGGER IF EXISTS trg_r120_customer_email_outbox_worker_transition ON public.customer_email_outbox")
     op.execute("DROP FUNCTION IF EXISTS public.r120_guard_customer_email_outbox_worker_update()")
     op.drop_constraint("ck_customer_email_outbox_last_error_code", "customer_email_outbox", type_="check")
+    op.drop_index("ix_customer_email_outbox_last_worker_status", table_name="customer_email_outbox")
+    op.drop_constraint("ck_customer_email_outbox_last_worker_id", "customer_email_outbox", type_="check")
+    op.drop_column("customer_email_outbox", "last_worker_id")
     op.execute("DROP POLICY IF EXISTS r120_customer_email_worker_user_read ON public.users")
     op.execute("DROP POLICY IF EXISTS r120_customer_email_worker_select ON public.customer_email_outbox")
     op.execute("DROP POLICY IF EXISTS r120_customer_email_worker_update ON public.customer_email_outbox")
