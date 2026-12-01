@@ -315,3 +315,14 @@ Ces trois environnements n'ont donc pas encore les migrations SaaS R120. Aucun s
 - Revue détaillée : ci/R120-WORKER-REVIEW-2026-12-01.md. Aucun adaptateur fournisseur réel n'a été trouvé/configuré ; sa déclaration d'idempotence et son timeout doivent encore être audités et testés en réel avant activation.
 - Neon : la branche trader-pro-r120-saas-validation reste séparée, sans compute actif et sans migration. Le runner Alembic online demeure le blocage technique ; ne pas substituer une exécution SQL manuelle à la chaîne de migrations.
 - Garde-fous inchangés : main et Neon production intacts ; PR #1 non fusionnée ; aucun déploiement, aucune clé Alpaca et aucun ordre Paper/Live.
+
+
+## Addendum R172 — runner Alembic online verrouillé sur Neon validation (1 décembre 2026)
+
+- Le blocage du driver PostgreSQL local n'est pas contourné par du SQL manuel. Un runner Python dédié a été ajouté : ci/neon_r120_online_migration.py (commit 067f98bd2050d9d800131e6cff439f4394622df3).
+- Le runner est strictement épinglé à l'hôte direct de l'endpoint Neon ep-wild-wildflower-bh8owxcl, à la base trader_pro_test, PostgreSQL majeur 18, à la révision initiale f19a6c3d8b42, à 17 tables publiques et à 0 table RLS avant migration. Il exécute ensuite la chaîne Alembic online jusqu'à 9f120e3a2026 et vérifie FORCE RLS sur les 14 tables attendues.
+- Runbook ajouté : ci/NEON-R120-VALIDATION-RUNBOOK.md (commit f482756b969b089aad8b40075b000af4e9b23bd2). La chaîne de connexion doit être fournie localement par l'utilisateur dans TRADER_PRO_R120_VALIDATION_DATABASE_URL ; elle n'est pas dans GitHub ni dans le dépôt.
+- **Aucune migration n'a encore été exécutée** : le runner est préparé, mais il manque la chaîne de connexion de l'endpoint isolé dans l'environnement d'exécution. Neon production n'est pas ciblée et reste intacte.
+- CI : les derniers commits workflow intègrent le correctif HTTPS login et le correctif de leases worker. Le connecteur GitHub disponible ne permet pas de lister les runs push et n'expose pas de dispatch workflow ; aucun statut PG16/PG18 n'est revendiqué sans preuve lisible.
+- Validation locale combinée : **117 tests ciblés réussis**, compilation Python réussie. Les résultats restent locaux tant qu'un run GitHub Actions PG16/PG18 n'a pas été récupéré.
+- Garde-fous inchangés : branche ci/r120-saas-readiness uniquement ; main et PR #1 non fusionnés ; aucune migration Neon production, aucun déploiement, aucune clé Alpaca et aucun ordre Paper/Live.
