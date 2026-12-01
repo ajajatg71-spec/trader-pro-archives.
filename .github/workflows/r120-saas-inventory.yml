@@ -29,10 +29,19 @@ jobs:
     name: Reconstruct source, validate R120-B1/C1 schemas and PostgreSQL ${{ matrix.postgres_version }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    # PostgreSQL 19 is an isolated compatibility canary: Neon currently
+    # supports PostgreSQL 18, so this never changes or targets a Neon branch.
+    continue-on-error: ${{ matrix.experimental }}
     strategy:
       fail-fast: false
       matrix:
-        postgres_version: ['16', '18']
+        include:
+          - postgres_version: '16'
+            experimental: false
+          - postgres_version: '18'
+            experimental: false
+          - postgres_version: '19'
+            experimental: true
     services:
       postgres:
         image: postgres:${{ matrix.postgres_version }}
@@ -507,6 +516,47 @@ jobs:
           npm ci --no-audit --no-fund
           npm run typecheck
           npm run build
+
+      - name: Modern frontend stack canary (Node 26, React 19.3, Vite 8.4, TypeScript 7)
+        if: matrix.postgres_version == '18'
+        shell: bash
+        run: |
+          set -euo pipefail
+          canary="$RUNNER_TEMP/frontend-modern-canary"
+          mkdir -p "$canary"
+          cp -a "$TRADER_PRO_SOURCE/frontend/." "$canary/"
+          rm -rf "$canary/node_modules" "$canary/package-lock.json" "$canary/dist" "$canary/tsconfig.tsbuildinfo"
+          cat > "$canary/package.json" <<'JSON'
+          {
+            "name": "trader-pro-modern-frontend-canary",
+            "private": true,
+            "version": "2.0.0",
+            "type": "module",
+            "scripts": {
+              "typecheck": "tsc -b --pretty false",
+              "build": "tsc -b && vite build"
+            },
+            "dependencies": {
+              "lucide-react": "1.84.0",
+              "react": "19.3.1",
+              "react-dom": "19.3.1"
+            },
+            "devDependencies": {
+              "@types/react": "^19.0.0",
+              "@types/react-dom": "^19.0.0",
+              "@vitejs/plugin-react": "6.3.0",
+              "typescript": "7.0.2",
+              "vite": "8.4.0"
+            }
+          }
+          JSON
+          echo "Node: $(node --version); npm: $(npm --version)"
+          cd "$canary"
+          npm install --no-audit --no-fund --save-exact
+          npm run typecheck
+          npm run build
+          npm ls --depth=0
+          echo "Modern frontend canary passed; original package.json and package-lock.json remain unchanged."
 
       - name: Apply R120-D3/D4/D5 lifecycle router, email worker and account transitions
         shell: bash
