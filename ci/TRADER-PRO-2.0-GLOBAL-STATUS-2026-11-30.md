@@ -347,3 +347,11 @@ Ces trois environnements n'ont donc pas encore les migrations SaaS R120. Aucun s
 - Commits récents : runner source-root 0d68a3853e9296eb50a015f3cb523f827ce196a6, garde source-root c21b92ff9095f2eb6c55e2942c2e13403f01fe8e, runbook a081eefb790e45c6fbd4a9b0c57fbf5b44d1dbbe, complétude chaîne Alembic 84a9fbb3c2e9ed638be11659b4cb1b316c6d7b3d, filtre workflow 2f084b6b297ded546cdc08ab8e37e2f009f41389.
 - Le push sur ci/r120-saas-readiness est configuré pour déclencher la matrice PG16/PG18 ; l'interface d'intégration disponible ne permet toujours pas de lire les runs déclenchés par push. Aucun résultat CI n'est donc revendiqué.
 - Le runner Neon est préparé, mais **aucune migration n'a été exécutée** : il faut fournir localement la DSN de l'endpoint isolé et le répertoire source R280 reconstruit. Neon production reste intacte.
+
+
+## Addendum R175 — séparation host client / monitoring opérateur (1 décembre 2026)
+
+- Le chemin /api/operator/workers est désormais explicitement testé comme interdit sur le host client isolé. Le endpoint de monitoring ne peut être servi que par le trust domain opérateur ; l'allowlist client reste limitée aux surfaces customer-auth, lifecycle, customer API, health et PWA statique.
+- Le patch opérateur inclut cette régression : commit 25476958804b00b435f81ea2f424cf961afd580f. Le workflow exécute désormais aussi tests/test_r120_customer_host_boundary.py ; commit a30b66f2ed7426f884541e788a1b05c34a8dd320.
+- Rejeu local exact des patches sur la source R280 : **124 tests réussis** ; compilation Python réussie.
+- Le workflow a également été modifié pour déclencher la matrice lorsque le runner Neon et ses tests changent (commit 2f084b6b297ded546cdc08ab8e37e2f009f41389). Le dernier commit a30b... sur le workflow doit déclencher une nouvelle exécution push ; le connecteur ne permet pas de lire ces runs push.
