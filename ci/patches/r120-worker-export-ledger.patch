@@ -62,7 +62,8 @@
 +            postgresql_where=text("status IN ('queued','running')"),
 +            sqlite_where=text("status IN ('queued','running')"),
 +        ),
-+    )--- a/customer_email_worker.py
++    )
+--- a/customer_email_worker.py
 +++ b/customer_email_worker.py
 @@ -15,1 +15,1 @@
 -from sqlalchemy import select
