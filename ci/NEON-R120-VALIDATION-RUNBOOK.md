@@ -48,3 +48,17 @@ Le runner n'accepte ni l'hôte Neon production, ni un autre endpoint. Il ne fait
 ## Après succès
 
 Un succès de ce runner valide uniquement la migration sur cette branche de validation. Il ne constitue pas une approbation de promotion, de déploiement, de mise en service client ou de modification de la branche Neon production.
+
+
+## Intégration CI facultative et idempotence
+
+Le workflow R120 dispose maintenant d'une étape Neon facultative, exécutée uniquement dans la voie PostgreSQL 18. Elle lit le secret GitHub de dépôt `TRADER_PRO_R120_VALIDATION_DATABASE_URL`, puis appelle ce runner. **Aucune valeur de secret n'est stockée dans le dépôt ou imprimée dans les logs.** Si le secret n'est pas configuré, l'étape affiche une notice et ne tente aucune connexion ni migration.
+
+Pour activer cette validation :
+1. Dans les paramètres *Secrets and variables → Actions* du dépôt, créer le secret `TRADER_PRO_R120_VALIDATION_DATABASE_URL`.
+2. Y enregistrer uniquement la chaîne de connexion directe de la branche `trader-pro-r120-saas-validation`, base `trader_pro_test`, avec driver `postgresql+psycopg` et `sslmode=require` (ou `verify-full`). Ne pas utiliser le pooler.
+3. Ne jamais utiliser la branche Neon `production`, `ci-validation` ni un autre endpoint.
+
+Le runner est idempotent : si la révision est déjà `9f120e3a2026`, il ne relance pas Alembic ; il vérifie d'abord les 14 tables attendues et leurs flags RLS + FORCE RLS, puis termine en succès uniquement si tout est conforme. Toute révision intermédiaire, autre base, autre hôte, mauvaise version PostgreSQL ou postflight incomplet est refusé. Une branche partiellement migrée doit être recréée depuis le parent contrôlé ; aucun SQL manuel ni downgrade automatique.
+
+L'ajout du secret reste une action d'administration GitHub à effectuer depuis le compte propriétaire. Tant qu'il n'est pas présent, l'état reste inchangé : aucune migration Neon n'est exécutée.
