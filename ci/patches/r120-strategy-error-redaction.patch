@@ -6,6 +6,39 @@
 @@ -212 +212 @@
 -                detail = f"{type(exc).__name__}: {exc}"
 +                detail = f"{type(exc).__name__}: erreur interne de stratégie"
+@@ -251,14 +251,24 @@
+     def detect(self, benchmark_closes: Sequence[float]) -> MarketRegime:
+         import risklib
+-        try:
+-            bias = risklib.regime(benchmark_closes)
+-        except (TypeError, ValueError, IndexError) as exc:
+-            raise StrategyError(f"Historique benchmark invalide: {exc}") from exc
++        if isinstance(benchmark_closes, (str, bytes)) or not isinstance(benchmark_closes, Sequence):
++            raise StrategyError("Historique benchmark invalide")
++        validated_closes: list[float] = []
++        for value in benchmark_closes:
++            if isinstance(value, bool) or not isinstance(value, (int, float)):
++                raise StrategyError("Historique benchmark invalide")
++            number = float(value)
++            if not math.isfinite(number) or number <= 0:
++                raise StrategyError("Historique benchmark invalide")
++            validated_closes.append(number)
++        try:
++            bias = risklib.regime(validated_closes)
++        except (TypeError, ValueError, IndexError):
++            raise StrategyError("Historique benchmark invalide") from None
+         if bias is None:
+-            return MarketRegime("UNKNOWN", None, len(benchmark_closes))
++            return MarketRegime("UNKNOWN", None, len(validated_closes))
+         normalized = str(bias).lower()
+         if normalized not in {"haussier", "baissier"}:
+-            return MarketRegime("UNKNOWN", None, len(benchmark_closes))
++            return MarketRegime("UNKNOWN", None, len(validated_closes))
+         # The V1 rule identifies direction, not volatility/range regimes.
+         # Do not invent a sideways/volatile classification from that signal.
+-        return MarketRegime("TRENDING", normalized, len(benchmark_closes))
++        return MarketRegime("TRENDING", normalized, len(validated_closes))
+ 
 --- a/services/strategy_engine/pipeline.py
 +++ b/services/strategy_engine/pipeline.py
 @@ -217,3 +217,7 @@
@@ -28,6 +61,13 @@
 +        self.assertNotIn("do-not-leak", run.errors[0][1])
 +        self.assertIn("erreur interne", run.errors[0][1])
          self.assertEqual(dict(run.states)["trend_following"], StrategyState.ERROR)
+@@ -193,2 +193,6 @@
+         self.assertEqual(detector.detect([100, 101]).label, "UNKNOWN")
++        for invalid in ([100.0] * 199 + [True], [100.0] * 199 + [float("nan")],
++                        [100.0] * 199 + [float("inf")], [100.0] * 199 + ["101"]):
++            with self.subTest(last_value=invalid[-1]), self.assertRaises(StrategyError):
++                detector.detect(invalid)
+ 
 @@ -275,1 +275,4 @@
          self.assertIn("error", result["results"][0])
 +        self.assertEqual(result["results"][0]["error"], "Erreur interne pendant le traitement du symbole")
