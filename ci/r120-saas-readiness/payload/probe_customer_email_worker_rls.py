@@ -124,6 +124,15 @@ def main() -> int:
                 },
             )
 
+        with admin_engine.connect() as diagnostic_conn:
+            policy_rows = diagnostic_conn.execute(text("""
+                SELECT policyname, permissive, roles, cmd, qual, with_check
+                FROM pg_policies
+                WHERE schemaname = 'public' AND tablename = 'customer_email_outbox'
+                ORDER BY policyname
+            """)).mappings().all()
+            print("R165_OUTBOX_POLICY_DIAGNOSTIC", [dict(row) for row in policy_rows])
+
         with worker_engine.connect() as conn:
             with conn.begin():
                 conn.execute(
