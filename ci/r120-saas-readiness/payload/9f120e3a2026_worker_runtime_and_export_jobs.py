@@ -71,7 +71,7 @@ def upgrade() -> None:
     op.create_check_constraint(
         "ck_customer_email_outbox_last_error_code",
         "customer_email_outbox",
-        "last_error_code IS NULL OR last_error_code ~ '^[A-Za-z0-9_.:-]{1,48}$'",
+        "last_error_code IS NULL OR last_error_code IN ('provider_timeout','account_not_eligible','invalid_payload','provider_error','account_transition_cancelled')",
     )
 
     op.execute("ALTER TABLE public.customer_email_outbox ENABLE ROW LEVEL SECURITY")
