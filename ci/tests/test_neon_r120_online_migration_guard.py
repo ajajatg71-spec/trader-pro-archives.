@@ -32,7 +32,7 @@ def test_migration_runner_requires_reconstructed_source_root(monkeypatch, tmp_pa
     host = "ep-wild-wildflower-bh8owxcl.c-10.eu-central-1.aws.neon.tech"
     monkeypatch.setenv(
         "TRADER_PRO_R120_VALIDATION_DATABASE_URL",
-        f"postgresql+psycopg://user:password@{host}/trader_pro_test",
+        f"postgresql+psycopg://user:password@{host}/trader_pro_test?sslmode=require",
     )
     monkeypatch.setenv("TRADER_PRO_SOURCE", str(tmp_path))
     with pytest.raises(SystemExit, match="TRADER_PRO_SOURCE must point"):
