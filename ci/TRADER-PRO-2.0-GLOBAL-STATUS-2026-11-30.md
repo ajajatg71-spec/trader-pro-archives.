@@ -406,3 +406,13 @@ PR #1 ouverte, en brouillon et non fusionnée ; branche ci/r120-saas-readiness u
 - Le fichier `tests/test_postgres_backup_script_contract.py` passe isolément : **9 passed** en 14,34 s. Le test d'intégration PostgreSQL destructive est explicitement opt-in et exige une base locale jetable ; il n'a pas été activé.
 - La validation ciblée R178 reste la preuve locale exploitable : **168 passed, 1 deselected** (dont 7 tests de garde Neon), compilation Python réussie. La matrice CI PostgreSQL 16/18 reste la preuve nécessaire pour la chaîne complète.
 - Prochaine action qualité : partitionner la suite par modules/familles, identifier le segment qui provoque le ralentissement global, puis réexécuter la suite en lots sans activer de base destructive.
+
+
+## Addendum R180 — validation de l'interface intégrée à la matrice R120 (1 décembre 2026)
+
+- Le workflow R120 reconstruisait le frontend et exécutait les tests de contrat Python, mais ne rejouait pas le typecheck TypeScript ni le build de production dans cette matrice. L'absence de cache npm local empêchait aussi une validation locale complète dans cette session.
+- Ajout de Node.js 22 via actions/setup-node@v4, puis `npm ci --no-audit --no-fund`, `npm run typecheck` et `npm run build` dans le répertoire frontend reconstruit.
+- Le build frontend s'exécutera dans les deux branches de matrice PostgreSQL 16 et 18 ; aucun code frontend n'a été modifié. Commit workflow : 8c54d08972cb2fee3104d8911c8fdefdc858c6f6.
+- La validation locale R178 demeure **168 passed, 1 deselected**. Le test frontend local de build n'a pas été possible car le cache npm est incomplet et l'environnement local n'a pas d'accès réseau au registre npm.
+- La suite globale reste à partitionner : 710 tests des 70 premiers modules ont passé dans un shard local ; les tests PG opt-in sont ignorés faute de DB jetable ; certains groupes suivants ont été validés séparément. Pas de résultat global 1 297 tests revendiqué.
+- Le workflow push doit maintenant exécuter le build frontend et les correctifs R169–R180 sur PG16/18. Les statuts push restent non consultables via le connecteur GitHub actuel.
