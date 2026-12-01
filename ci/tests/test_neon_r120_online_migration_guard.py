@@ -13,6 +13,8 @@ from neon_r120_online_migration import main
         "postgresql+psycopg://user:password@wrong-host.example/trader_pro_test",
         "postgresql+psycopg://user:password@ep-wild-wildflower-bh8owxcl.c-10.eu-central-1.aws.neon.tech/production",
         "sqlite:///trader_pro_test.db",
+        "postgresql://user:password@ep-wild-wildflower-bh8owxcl.c-10.eu-central-1.aws.neon.tech/trader_pro_test?sslmode=require",
+        "postgresql+psycopg://user:password@ep-wild-wildflower-bh8owxcl.c-10.eu-central-1.aws.neon.tech/trader_pro_test",
     ],
 )
 def test_migration_runner_refuses_non_validation_targets(monkeypatch, dsn):
