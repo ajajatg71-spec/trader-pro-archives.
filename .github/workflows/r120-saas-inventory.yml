@@ -560,53 +560,10 @@ jobs:
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$host_config_patch"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$host_config_patch"
           cd "$TRADER_PRO_SOURCE"
-          python - <<'PY'
-          from pathlib import Path
-
-          path = Path(".env.example")
-          lines = path.read_text(encoding="utf-8").splitlines()
-
-          def ensure_default(key: str, value: str, *, before: str | None = None) -> None:
-              prefix = key + "="
-              matches = [i for i, line in enumerate(lines) if line.startswith(prefix)]
-              if len(matches) > 1:
-                  raise SystemExit(f"Duplicate {key} in .env.example")
-              expected = prefix + value
-              if matches:
-                  if lines[matches[0]] != expected:
-                      raise SystemExit(f"Unsafe default for {key} in .env.example")
-                  return
-              if before:
-                  positions = [i for i, line in enumerate(lines) if line.startswith(before + "=")]
-                  if len(positions) != 1:
-                      raise SystemExit(f"Cannot safely place {key} in .env.example")
-                  lines.insert(positions[0], expected)
-              else:
-                  lines.append(expected)
-
-          ensure_default("TRADER_CUSTOMER_HOST_MODE", "shared")
-          for key, value in (
-              ("TRADER_CUSTOMER_APP_API_ENABLED", "false"),
-              ("TRADER_CUSTOMER_APP_LIFECYCLE_ENABLED", "false"),
-              ("TRADER_CUSTOMER_APP_EMAIL_DELIVERY_READY", "false"),
-              ("CUSTOMER_APP_PORT", "8001"),
-          ):
-              ensure_default(key, value)
-          if not any("Service Compose dédié au client" in line for line in lines):
-              lines.extend([
-                  "",
-                  "# Service Compose dédié au client : démarrer explicitement avec --profile customer.",
-                  "# Le mode est isolé et le moteur reste en simulation ; clés Alpaca non requises.",
-              ])
-          path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-          PY
           grep -Fq 'TRADER_CUSTOMER_HOST_MODE: ${TRADER_CUSTOMER_HOST_MODE:-shared}' compose.yaml
-          grep -Fq 'TRADER_CUSTOMER_HOST_MODE=shared' .env.example
           grep -Fq 'customer_app:' compose.yaml
           grep -Fq 'BROKER: sim' compose.yaml
           grep -Fq 'TRADER_CUSTOMER_HOST_MODE: isolated' compose.yaml
-          grep -Fq 'TRADER_CUSTOMER_APP_API_ENABLED=false' .env.example
-          grep -Fq 'CUSTOMER_APP_PORT=8001' .env.example
           python -m py_compile app.py customer_deployment.py customer_host_boundary.py tests/test_r120_b2_g_deployment_preflight.py tests/test_r120_customer_host_boundary.py
           python -m pytest -q tests/test_r120_b2_g_deployment_preflight.py tests/test_r120_customer_host_boundary.py
 
@@ -1091,6 +1048,11 @@ jobs:
           print(f"Compose customer lifecycle defaults verified; added {len(missing)} missing variables.")
           PY
           install -D "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/.env.example" "$TRADER_PRO_SOURCE/.env.example"
+          grep -Fq 'TRADER_CUSTOMER_HOST_MODE=shared' "$TRADER_PRO_SOURCE/.env.example"
+          grep -Fq 'TRADER_CUSTOMER_APP_API_ENABLED=false' "$TRADER_PRO_SOURCE/.env.example"
+          grep -Fq 'TRADER_CUSTOMER_APP_LIFECYCLE_ENABLED=false' "$TRADER_PRO_SOURCE/.env.example"
+          grep -Fq 'TRADER_CUSTOMER_APP_EMAIL_DELIVERY_READY=false' "$TRADER_PRO_SOURCE/.env.example"
+          grep -Fq 'CUSTOMER_APP_PORT=8001' "$TRADER_PRO_SOURCE/.env.example"
           cd "$TRADER_PRO_SOURCE"
           python - <<'PY'
           from __future__ import annotations
@@ -1113,6 +1075,14 @@ jobs:
           assert not missing, f".env.example misses Compose variables: {missing}"
           for key in ("TRADER_CUSTOMER_API_ENABLED", "TRADER_CUSTOMER_LIFECYCLE_ENABLED", "TRADER_CUSTOMER_EMAIL_DELIVERY_READY"):
               assert re.search(rf"^{key}=false$", template, re.MULTILINE), f"{key} must default to false"
+          for key, value in (
+              ("TRADER_CUSTOMER_HOST_MODE", "shared"),
+              ("TRADER_CUSTOMER_APP_API_ENABLED", "false"),
+              ("TRADER_CUSTOMER_APP_LIFECYCLE_ENABLED", "false"),
+              ("TRADER_CUSTOMER_APP_EMAIL_DELIVERY_READY", "false"),
+              ("CUSTOMER_APP_PORT", "8001"),
+          ):
+              assert re.search(rf"^{key}={re.escape(value)}$", template, re.MULTILINE), f"{key} must default to {value}"
           assert "paper-api.alpaca.markets" in compose
           assert "live-api.alpaca.markets" not in compose
 
