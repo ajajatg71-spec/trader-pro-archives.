@@ -37,3 +37,88 @@ def test_migration_runner_requires_reconstructed_source_root(monkeypatch, tmp_pa
     monkeypatch.setenv("TRADER_PRO_SOURCE", str(tmp_path))
     with pytest.raises(SystemExit, match="TRADER_PRO_SOURCE must point"):
         main()
+
+
+from types import SimpleNamespace
+import neon_r120_online_migration as migration
+
+
+def _prepare_head_source_root(tmp_path, monkeypatch):
+    (tmp_path / "alembic" / "versions").mkdir(parents=True)
+    (tmp_path / "alembic.ini").write_text("[alembic]\nscript_location = alembic\n")
+    (tmp_path / "alembic" / "env.py").write_text("# test fixture\n")
+    (tmp_path / "alembic" / "versions" / "4c120c2c2026_owner_scoped_research_families.py").write_text("# test fixture\n")
+    (tmp_path / "alembic" / "versions" / "9f120e3a2026_worker_runtime_and_export_jobs.py").write_text("# test fixture\n")
+    monkeypatch.setenv("TRADER_PRO_SOURCE", str(tmp_path))
+    monkeypatch.setenv(
+        "TRADER_PRO_R120_VALIDATION_DATABASE_URL",
+        "postgresql+psycopg://user:password@ep-wild-wildflower-bh8owxcl.c-10.eu-central-1.aws.neon.tech/trader_pro_test?sslmode=require",
+    )
+
+
+class _HeadConnection:
+    def __init__(self, values, secured):
+        self.values = iter(values)
+        self.secured = secured
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def scalar(self, _statement):
+        return next(self.values)
+
+    def execute(self, _statement, _parameters=None):
+        return SimpleNamespace(all=lambda: self.secured)
+
+
+class _HeadEngine:
+    def __init__(self, values, secured):
+        self.connection = _HeadConnection(values, secured)
+        self.disposed = False
+
+    def connect(self):
+        return self.connection
+
+    def dispose(self):
+        self.disposed = True
+
+
+def test_migration_runner_is_idempotent_when_head_and_force_rls_are_verified(monkeypatch, tmp_path, capsys):
+    _prepare_head_source_root(tmp_path, monkeypatch)
+    secured = [
+        SimpleNamespace(relrowsecurity=True, relforcerowsecurity=True)
+        for _ in migration.RLS_TABLES
+    ]
+    engine = _HeadEngine(
+        [180007, "trader_pro_test", "trader_pro_owner",
+         migration.EXPECTED_HEAD_REVISION, 29, len(migration.RLS_TABLES)],
+        secured,
+    )
+    monkeypatch.setattr(migration, "create_engine", lambda *args, **kwargs: engine)
+    monkeypatch.setattr(
+        migration.command, "upgrade",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("head must not rerun Alembic")),
+    )
+    assert migration.main() == 0
+    assert engine.disposed
+    assert "R120_NEON_VALIDATION_ALREADY_CURRENT" in capsys.readouterr().out
+
+
+def test_migration_runner_refuses_head_revision_without_force_rls(monkeypatch, tmp_path):
+    _prepare_head_source_root(tmp_path, monkeypatch)
+    secured = [
+        SimpleNamespace(relrowsecurity=True, relforcerowsecurity=True)
+        for _ in migration.RLS_TABLES[:-1]
+    ]
+    engine = _HeadEngine(
+        [180007, "trader_pro_test", "trader_pro_owner",
+         migration.EXPECTED_HEAD_REVISION, 29, len(migration.RLS_TABLES)],
+        secured,
+    )
+    monkeypatch.setattr(migration, "create_engine", lambda *args, **kwargs: engine)
+    with pytest.raises(SystemExit, match="expected customer tables are not all FORCE RLS"):
+        migration.main()
+    assert engine.disposed
