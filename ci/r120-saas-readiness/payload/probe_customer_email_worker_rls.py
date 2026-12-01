@@ -8,6 +8,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import DBAPIError
 
 
 def main() -> int:
@@ -22,6 +23,7 @@ def main() -> int:
     user_with_other_worker_claim = uuid.uuid4()
     owned_outbox_id = uuid.uuid4()
     foreign_outbox_id = uuid.uuid4()
+    pending_outbox_id = uuid.uuid4()
     now = datetime.now(timezone.utc)
     fingerprint = hashlib.sha256(b"synthetic-r165-worker-rls-probe").hexdigest()
     lease_token_1 = uuid.uuid4()
@@ -72,6 +74,30 @@ def main() -> int:
                         "lease_expires_at": now + timedelta(minutes=2),
                     },
                 )
+            conn.execute(
+                text("""
+                    INSERT INTO public.customer_email_outbox (
+                      id, user_id, purpose, idempotency_key,
+                      payload_ciphertext, payload_nonce, payload_key_version,
+                      payload_fingerprint, status, attempt_count, available_at,
+                      created_at, updated_at
+                    ) VALUES (
+                      :id, :user_id, 'email_verification', :idempotency_key,
+                      :ciphertext, :nonce, 'test-r165', :fingerprint, 'pending',
+                      0, :available_at, :now, :now
+                    )
+                """),
+                {
+                    "id": pending_outbox_id,
+                    "user_id": user_with_claim,
+                    "idempotency_key": f"r165-worker-pending-{pending_outbox_id.hex}",
+                    "ciphertext": b"synthetic-ciphertext",
+                    "nonce": b"123456789012",
+                    "fingerprint": fingerprint,
+                    "available_at": now - timedelta(minutes=1),
+                    "now": now,
+                },
+            )
 
         with worker_engine.connect() as conn:
             with conn.begin():
@@ -97,6 +123,22 @@ def main() -> int:
                     """),
                     {"id1": user_with_claim, "id2": user_with_other_worker_claim},
                 ).all()
+                denied_direct_transition = False
+                try:
+                    with conn.begin_nested():
+                        conn.execute(
+                            text("""
+                                UPDATE public.customer_email_outbox
+                                SET status = 'sent', sent_at = :now, updated_at = :now
+                                WHERE id = :pending_id
+                            """),
+                            {"now": now, "pending_id": pending_outbox_id},
+                        )
+                except DBAPIError:
+                    denied_direct_transition = True
+                if not denied_direct_transition:
+                    raise RuntimeError("Email worker directly transitioned a pending row to sent without a lease")
+
                 visible_ids = {row.id for row in rows}
                 if visible_ids != {user_with_claim}:
                     raise RuntimeError("Email worker RLS leaked a non-owned or non-live outbox owner's user row")
@@ -109,14 +151,14 @@ def main() -> int:
                 )) is not True:
                     raise RuntimeError("Email worker unexpectedly has action-token access")
 
-        print("Email worker RLS probe passed: only its own live outbox lease and owner row visible; password hashes and action tokens denied.")
+        print("Email worker RLS probe passed: own live outbox lease only; direct pending-to-sent transition denied; password hashes and action tokens denied.")
         return 0
     finally:
         try:
             with admin_engine.begin() as conn:
                 conn.execute(
-                    text("DELETE FROM public.customer_email_outbox WHERE id IN (:id1, :id2)"),
-                    {"id1": owned_outbox_id, "id2": foreign_outbox_id},
+                    text("DELETE FROM public.customer_email_outbox WHERE id IN (:id1, :id2, :id3)"),
+                    {"id1": owned_outbox_id, "id2": foreign_outbox_id, "id3": pending_outbox_id},
                 )
                 conn.execute(
                     text("DELETE FROM public.users WHERE id IN (:id1, :id2)"),
