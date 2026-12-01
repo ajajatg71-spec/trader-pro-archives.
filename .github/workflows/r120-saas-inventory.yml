@@ -627,6 +627,22 @@ jobs:
           print("R120-F control-plane denial assertions installed.")
           PY
 
+      - name: Prepare opt-in customer email worker process and Compose supervision
+        shell: bash
+        run: |
+          set -euo pipefail
+          payload="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload"
+          patch_file="$GITHUB_WORKSPACE/ci/patches/r120-worker-email-supervisor-compose.patch"
+          test -s "$patch_file"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          install -D "$payload/run_customer_email_worker.py" "$TRADER_PRO_SOURCE/scripts/run_customer_email_worker.py"
+          install -D "$payload/probe_customer_email_worker_health.py" "$TRADER_PRO_SOURCE/scripts/probe_customer_email_worker_health.py"
+          install -D "$payload/test_r120_customer_email_worker_entrypoint.py" "$TRADER_PRO_SOURCE/tests/test_r120_customer_email_worker_entrypoint.py"
+          python -m py_compile "$TRADER_PRO_SOURCE/scripts/run_customer_email_worker.py" "$TRADER_PRO_SOURCE/scripts/probe_customer_email_worker_health.py" "$TRADER_PRO_SOURCE/tests/test_r120_customer_email_worker_entrypoint.py"
+          cd "$TRADER_PRO_SOURCE"
+          python -m pytest -q tests/test_r120_customer_email_worker_entrypoint.py tests/test_r120_e5_worker_runtime.py tests/test_r120_e3_worker_heartbeat.py tests/test_r120_e4_d6_export_jobs.py
+
       - name: Validate full Alembic chain on isolated PostgreSQL ${{ matrix.postgres_version }}
         shell: bash
         run: |
@@ -1060,6 +1076,9 @@ jobs:
           assert any(f["path"] == "alembic/versions/9f120e3a2026_worker_runtime_and_export_jobs.py" for f in d["files"])
           assert any(f["path"] == "customer_email_worker_runtime.py" for f in d["files"])
           assert any(f["path"] == "scripts/probe_customer_email_worker_rls.py" for f in d["files"])
+          assert any(f["path"] == "scripts/run_customer_email_worker.py" for f in d["files"])
+          assert any(f["path"] == "scripts/probe_customer_email_worker_health.py" for f in d["files"])
+          assert any(f["path"] == "tests/test_r120_customer_email_worker_entrypoint.py" for f in d["files"])
           print("R120-A/B1/C1/C2/B2-A/B2-B/B2-C/B2-D/B2-E/B2-F/B2-G/D1/D2/D3/D4/D5/D6/E1/E2/E3 inventory integrity checks passed.")
           PY
 
@@ -1104,6 +1123,13 @@ jobs:
           grep -Fq 'TRADER_CUSTOMER_APP_LIFECYCLE_ENABLED=false' "$TRADER_PRO_SOURCE/.env.example"
           grep -Fq 'TRADER_CUSTOMER_APP_EMAIL_DELIVERY_READY=false' "$TRADER_PRO_SOURCE/.env.example"
           grep -Fq 'CUSTOMER_APP_PORT=8001' "$TRADER_PRO_SOURCE/.env.example"
+          grep -Fq 'TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_URL=' "$TRADER_PRO_SOURCE/.env.example"
+          grep -Fq 'TRADER_CUSTOMER_EMAIL_PROVIDER_FACTORY=' "$TRADER_PRO_SOURCE/.env.example"
+          grep -Fq 'TRADER_WORKER_INSTANCE_ID=' "$TRADER_PRO_SOURCE/.env.example"
+          grep -Fq 'TRADER_WORKER_BATCH_LIMIT=10' "$TRADER_PRO_SOURCE/.env.example"
+          grep -Fq 'TRADER_WORKER_IDLE_POLL_SECONDS=5' "$TRADER_PRO_SOURCE/.env.example"
+          grep -Fq 'TRADER_WORKER_ERROR_BACKOFF_SECONDS=15' "$TRADER_PRO_SOURCE/.env.example"
+          grep -Fq 'TRADER_WORKER_MAX_CONSECUTIVE_FAILURES=5' "$TRADER_PRO_SOURCE/.env.example"
           cd "$TRADER_PRO_SOURCE"
           python - <<'PY'
           from __future__ import annotations
