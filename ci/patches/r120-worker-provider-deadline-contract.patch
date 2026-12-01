@@ -1,0 +1,199 @@
+--- a/customer_email_worker.py
++++ b/customer_email_worker.py
+@@ -63,8 +63,24 @@
+         thread.join(timeout=min(interval_seconds + 1.0, 10.0))
+ 
+ 
++# Keep the provider call deadline strictly below the default 120-second lease.
++# Provider adapters must honor this deadline and the idempotency key at the provider.
++DEFAULT_PROVIDER_SEND_TIMEOUT_SECONDS = 60
++DEFAULT_OUTBOX_LEASE_SECONDS = 120
++
++
+ class CustomerEmailProvider(Protocol):
+-    def send(self, *, to: str, subject: str, text_body: str, idempotency_key: str) -> None: ...
++    supports_idempotency: bool
++
++    def send(
++        self,
++        *,
++        to: str,
++        subject: str,
++        text_body: str,
++        idempotency_key: str,
++        timeout_seconds: int,
++    ) -> None: ...
+ 
+ 
+ @dataclass(frozen=True)
+@@ -87,10 +103,25 @@
+     worker_id: str,
+     encryption_keys: Mapping[str, bytes],
+     limit: int = 10,
+-    lease_seconds: int = 120,
++    lease_seconds: int = DEFAULT_OUTBOX_LEASE_SECONDS,
+     max_attempts: int = 8,
++    provider_timeout_seconds: int = DEFAULT_PROVIDER_SEND_TIMEOUT_SECONDS,
+ ) -> dict[str, int]:
+-    """Claim and deliver a batch; return counts only, never message data."""
++    """Claim and deliver a batch; return counts only, never message data.
++
++    The provider's enforced request deadline must remain shorter than the outbox
++    lease so a normal timeout cannot leave a live send running after lease expiry.
++    """
++    if (
++        not isinstance(provider_timeout_seconds, int)
++        or isinstance(provider_timeout_seconds, bool)
++        or not 1 <= provider_timeout_seconds <= 60
++        or not isinstance(lease_seconds, int)
++        or isinstance(lease_seconds, bool)
++        or not 15 <= lease_seconds <= 900
++        or provider_timeout_seconds >= lease_seconds
++    ):
++        raise ValueError("Provider timeout must be 1..60 seconds and shorter than the outbox lease")
+     # Persist a PII-free liveness marker before touching the outbox. If the
+     # worker crashes mid-batch, the row remains running and becomes stale.
+     with session_factory.begin() as db:
+@@ -167,6 +198,7 @@
+                     provider.send(
+                         to=payload["to"], subject=payload["subject"], text_body=payload["text_body"],
+                         idempotency_key=claim.idempotency_key,
++                        timeout_seconds=provider_timeout_seconds,
+                     )
+             except Exception:
+                 with session_factory.begin() as db:
+
+--- a/scripts/run_customer_email_worker.py
++++ b/scripts/run_customer_email_worker.py
+@@ -1,7 +1,8 @@
+ """Fail-closed process entrypoint for the optional customer email worker.
+ 
+-The hosting operator supplies an idempotent, time-bounded provider adapter.
+-The worker connects only with the dedicated PostgreSQL worker role.
++The hosting operator supplies a provider adapter that explicitly attests to
++provider-side idempotency and accepts a bounded request timeout. The worker
++connects only with the dedicated PostgreSQL worker role.
+ """
+ from __future__ import annotations
+ 
+@@ -62,6 +63,20 @@
+         provider = factory()
+         send = getattr(provider, "send", None)
+         if not callable(send) or inspect.iscoroutinefunction(send):
+             raise TypeError
++        if getattr(provider, "supports_idempotency", False) is not True:
++            raise TypeError
++        parameters = inspect.signature(send).parameters
++        required = {"to", "subject", "text_body", "idempotency_key", "timeout_seconds"}
++        if not required.issubset(parameters):
++            raise TypeError
++        if any(
++            parameters[name].kind not in {
++                inspect.Parameter.POSITIONAL_OR_KEYWORD,
++                inspect.Parameter.KEYWORD_ONLY,
++            }
++            for name in required
++        ):
++            raise TypeError
+         return provider
+     except Exception:
+         raise RuntimeError("Configured customer email provider is unavailable or incompatible") from None
+
+--- a/tests/test_r120_customer_email_worker_entrypoint.py
++++ b/tests/test_r120_customer_email_worker_entrypoint.py
+@@ -20,12 +20,28 @@
+ 
+ 
+ class _Provider:
+-    def send(self, **_kwargs):
++    supports_idempotency = True
++
++    def send(self, *, to, subject, text_body, idempotency_key, timeout_seconds):
+         return None
+ 
+ 
+ class _AsyncProvider:
+-    async def send(self, **_kwargs):
++    supports_idempotency = True
++
++    async def send(self, *, to, subject, text_body, idempotency_key, timeout_seconds):
++        return None
++
++
++class _NoIdempotencyProvider:
++    def send(self, *, to, subject, text_body, idempotency_key, timeout_seconds):
++        return None
++
++
++class _UnboundedProvider:
++    supports_idempotency = True
++
++    def send(self, *, to, subject, text_body, idempotency_key):
+         return None
+ 
+ 
+@@ -97,6 +113,8 @@
+     fake_module = types.ModuleType("example_provider")
+     fake_module.build_provider = lambda: _Provider()
+     fake_module.build_async_provider = lambda: _AsyncProvider()
++    fake_module.build_no_idempotency_provider = lambda: _NoIdempotencyProvider()
++    fake_module.build_unbounded_provider = lambda: _UnboundedProvider()
+     monkeypatch.setitem(sys.modules, "example_provider", fake_module)
+     assert isinstance(entrypoint._load_provider(_env()), _Provider)
+     with pytest.raises(ValueError):
+@@ -112,6 +130,14 @@
+     with pytest.raises(RuntimeError):
+         entrypoint._load_provider(_env(
+             TRADER_CUSTOMER_EMAIL_PROVIDER_FACTORY="example_provider:build_async_provider"
++        ))
++    with pytest.raises(RuntimeError):
++        entrypoint._load_provider(_env(
++            TRADER_CUSTOMER_EMAIL_PROVIDER_FACTORY="example_provider:build_no_idempotency_provider"
++        ))
++    with pytest.raises(RuntimeError):
++        entrypoint._load_provider(_env(
++            TRADER_CUSTOMER_EMAIL_PROVIDER_FACTORY="example_provider:build_unbounded_provider"
+         ))
+ 
+ 
+
+--- a/tests/test_r120_d3_d5_lifecycle.py
++++ b/tests/test_r120_d3_d5_lifecycle.py
+@@ -157,13 +157,27 @@
+ 
+ 
+ class FakeProvider:
++    supports_idempotency = True
++
+     def __init__(self, fail=False):
+         self.fail = fail
+         self.sent = []
+-    def send(self, *, to, subject, text_body, idempotency_key):
++    def send(self, *, to, subject, text_body, idempotency_key, timeout_seconds):
+         if self.fail:
+             raise RuntimeError("provider failure contains private data")
+-        self.sent.append((to, subject, text_body, idempotency_key))
++        self.sent.append((to, subject, text_body, idempotency_key, timeout_seconds))
++
++
++def test_worker_provider_timeout_must_be_shorter_than_outbox_lease():
++    with pytest.raises(ValueError):
++        process_customer_email_batch(
++            session_factory=None,
++            provider=FakeProvider(),
++            worker_id="worker-timeout-check",
++            encryption_keys={},
++            lease_seconds=60,
++            provider_timeout_seconds=60,
++        )
+ 
+ 
+ def test_worker_sends_using_idempotency_key_and_sanitizes_errors(session_factory):
+@@ -178,6 +192,7 @@
+     assert counts == {"claimed": 1, "sent": 1, "retry": 0, "dead_letter": 0, "lease_lost": 0}
+     assert provider.sent[0][0] == "worker@example.test"
+     assert provider.sent[0][3].startswith("email_verification:")
++    assert provider.sent[0][4] == 60
+     with session_factory() as db:
+         row = db.scalar(select(CustomerEmailOutboxRecord))
+         assert row.status == "sent"
