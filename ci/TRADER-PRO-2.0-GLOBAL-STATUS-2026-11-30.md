@@ -239,3 +239,16 @@ Cet addendum remplace les références de validation précédentes pour le code 
 - Garde-fous inchangés : PR #1 reste ouverte en brouillon et non fusionnée ; `main` est resté au SHA `22e4c7ffc43fb0dd5d3277a4822fa17f710774f6`. Aucune écriture Neon, aucun déploiement, aucun fournisseur email réel, aucune clé Alpaca réelle et aucun ordre Paper/Live n'ont été utilisés.
 
 **Travail restant, sans requalifier les validations CI en production :** revue manuelle des 73 routes, 27 modèles candidats et 426 sorties ; test reverse proxy/TLS/CORS/CSRF sur environnement réel ; déploiement d'un superviseur de worker avec métriques, dashboards et alertes ; fournisseur email et secret manager ; KMS/stockage privé/téléchargement éphémère/purge D6 ; configuration utilisateur des clés Alpaca puis smoke test Paper strictement read-only. Live reste hors périmètre.
+
+
+## Addendum R168 — worker email opt-in / Compose, R120 #280 (1 décembre 2026)
+
+- Commit vérifié : `9409ae9e16fc262d3ff7e3ea3e6f311f7b16f223` sur `ci/r120-saas-readiness`.
+- [GitHub Actions R120 #280](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46552837217) : **SUCCESS PostgreSQL 16 et PostgreSQL 18** ; les deux jobs ont terminé toutes leurs étapes.
+- Le lot ajoute un point d'entrée de worker email opt-in, un probe de santé basé sur le heartbeat et un service Compose activable uniquement via le profil `customer-worker`. Le worker refuse les DSN qui n'utilisent pas le rôle PostgreSQL dédié `trader_customer_email_worker`, exige une fabrique fournisseur explicite et une clé AES configurée ; aucun fournisseur réel ni secret n'est inclus.
+- La CI a exécuté les tests ciblés du point d'entrée/runtime/heartbeat/export, validé la chaîne Alembic complète sur chaque version PostgreSQL, effectué la sauvegarde/restauration du schéma, contrôlé l'inventaire et vérifié le contrat `.env.example`/Compose.
+- Artefacts de source complète : PG16 ID `15442790294` (SHA-256 `875d850b9bc84c023744da1e7f50a6ee6db4bdcbd055c6d40c0adf5edde60ab5`) ; PG18 ID `15442775710` (SHA-256 `fa22d1361ed5153a6778b6a02390ba08cc7863cb31a243f0a8e162cb5adb0495`).
+- Portée réelle : le service Compose est seulement préparé et testé en CI ; aucun conteneur worker n'a été déployé. Le rendu de configuration Docker Compose avec le CLI n'a pas été exécuté dans ce runner. Le fournisseur email, les secrets, le KMS, le monitoring hébergé et les alertes restent à configurer/déployer.
+- Garde-fous inchangés : PR #1 ouverte, en brouillon et non fusionnée ; aucune modification de `main`, aucune migration/écriture Neon, aucun déploiement, aucune clé Alpaca réelle et aucun ordre Paper/Live.
+
+**Conclusion de statut :** R280 ferme le manque de point d'entrée et de service Compose opt-in du worker email, mais ne ferme pas la mise en production de la phase 11. Les validations PostgreSQL CI ne constituent pas une validation de base hébergée ni une autorisation de production.
