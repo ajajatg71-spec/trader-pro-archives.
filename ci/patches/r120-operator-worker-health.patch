@@ -10,7 +10,7 @@
 +    if DB_SESSION_FACTORY is None:
 +        raise HTTPException(503, "Monitoring worker indisponible")
 +    try:
-+        from customer_email_outbox import get_customer_email_outbox_health
++        from customer_email_outbox_health import get_customer_email_outbox_health
 +        from customer_worker_heartbeat import get_customer_worker_heartbeat_health
 +        with DB_SESSION_FACTORY() as db:
 +            return {
