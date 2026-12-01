@@ -1,15 +1,10 @@
 --- a/app.py
 +++ b/app.py
-@@ -878,4 +878,4 @@
- # Customer authentication is a separate trust domain backed by PostgreSQL.
- # Without both the database and an exact configured Origin, the router fails closed.
- CUSTOMER_ORIGIN = os.getenv("TRADER_CUSTOMER_ORIGIN", "").strip()
+@@ -881,1 +881,1 @@
 -if DB_SESSION_FACTORY is not None:
 +if DB_SESSION_FACTORY is not None and customer_host_auth_enabled(os.environ):
-@@ -890,4 +890,6 @@
- # R120-D3: public customer lifecycle routes are separately gated and fail closed.
- # No key material or email provider is configured by this repository by default.
- CUSTOMER_LIFECYCLE_ENABLED = os.getenv("TRADER_CUSTOMER_LIFECYCLE_ENABLED", "false").strip().lower() in {"1", "true", "yes"}
+@@ -893,1 +893,3 @@
+-if CUSTOMER_LIFECYCLE_ENABLED:
 +if CUSTOMER_LIFECYCLE_ENABLED and os.getenv("TRADER_CUSTOMER_HOST_MODE", "").strip().lower() != "isolated":
 +    raise RuntimeError("Customer lifecycle requires TRADER_CUSTOMER_HOST_MODE=isolated")
- if CUSTOMER_LIFECYCLE_ENABLED:
++if CUSTOMER_LIFECYCLE_ENABLED:
