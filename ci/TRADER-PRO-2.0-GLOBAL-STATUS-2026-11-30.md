@@ -1,6 +1,6 @@
 # Trader Pro 2.0 — état global vérifié
 
-Date de référence : **30 novembre 2026**  
+Date de référence : **1 décembre 2026** (addenda R120 #268 et #274 ; historique conservé)  
 Branche de travail : `ci/r120-saas-readiness`  
 HEAD de référence : suivre le HEAD live de `ci/r120-saas-readiness` (actualisé à chaque lot)  
 SHA du lot de code vérifié par R120 #160 : `c0ae5d19590fe93d79d65c12065765a7867d075b`  
@@ -28,7 +28,7 @@ Je ne donne pas artificiellement un pourcentage global de 90 % au produit entier
 | 8 — Execution & reconciliation | **Socle logiciel avancé, cycle réel incomplet** | Ordres/fills persistés, inbox d'événements, retry/backoff, dead-letter, récupération ambiguë, réconciliation et protections Paper | Worker non déployé ; cycle authentifié d'ordre/fill/annulation/réconciliation Paper non exécuté dans le lot actuel |
 | 9 — Backtesting & OOS | **Méthodes avancées présentes, preuve marché ouverte** | 7 stratégies portefeuille et 43 règles mono-actif, walk-forward, Newey-West/HAC, Bonferroni, stress coûts et attribution de régimes | Résultats sur historiques réels ajustés, survivorship/look-ahead, spread, liquidité, concentration et validation indépendante |
 | 10 — Interface React/TypeScript/PWA | **Build de production validé** | `npm ci`, typecheck TypeScript, build Vite, artefact frontend, Docker et 8 espaces de travail | Tests utilisateurs, navigateurs mobiles/installabilité PWA et déploiement sur hébergement réel |
-| 11 — Docker, workers, monitoring, backups | **Socle worker et restauration CI renforcés ; exploitation hébergée incomplète** | Conteneur non-root, filesystem root read-only, health check, volume persistant, backup/restore PG16/18, heartbeat périodique, rôle DB worker dédié, baux/fencing et transitions SQL validés | Superviseur worker réel, métriques persistantes, dashboards, alertes déployées, rotation des secrets et exercices de restauration hébergés |
+| 11 — Docker, workers, monitoring, backups | **Socle worker et restauration CI renforcés ; exploitation hébergée incomplète** | Conteneur non-root, filesystem root read-only, health check, volume persistant, backup/restore PG16/18, heartbeat périodique, rôle DB worker dédié, baux/fencing et transitions SQL validés | Déploiement du superviseur externe, métriques persistantes, dashboards, alertes déployées, rotation des secrets et exercices de restauration hébergés ; l'adaptateur SIGTERM/SIGINT et l'identité d'instance sont implémentés/testés |
 | 12 — Validation Paper puis autorisation Live séparée | **Non autorisé / incomplet** | Garde-fous Paper-only, scripts read-only et préparation d'intégration | Clés Alpaca Paper non configurées dans ce lot ; aucun ordre Paper ; Live désactivé et soumis à une autorisation séparée |
 
 ## R120 — fondation SaaS multi-tenant
@@ -206,3 +206,13 @@ Cet addendum remplace les références de validation précédentes pour le code 
 - D6 : rejet récursif des champs sensibles même sous des variantes `apiKey`, `refreshToken`, `clientSecret`, `privateKey`, cookies, MFA, URL de base et jetons.
 - Tests locaux sur l'artefact reconstruit : **169 passés, 1 ignoré** pour les fichiers R120 ne nécessitant pas de DSN PostgreSQL ; 27 tests D6 ciblés et 28 tests hôte/prévol ciblés passés. Les tests d'intégration PostgreSQL sont couverts par #268.
 - Limites inchangées : aucun endpoint public d'export, KMS, stockage privé, téléchargement éphémère, purge physique ou fournisseur email réel ; aucun worker déployé ; aucun accès/écriture Neon ; aucune clé Alpaca configurée ; aucun ordre Paper/Live envoyé.
+
+
+## Addendum Phase 11 — adaptateur d'arrêt supervisé, R120 #274 (1 décembre 2026)
+
+- [GitHub Actions R120 #274](<https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46548508354>) : **SUCCESS PostgreSQL 16 et 18**, avec chaîne Alembic complète, rôle worker, trigger/RLS, sauvegarde/restauration complète et archive de revue.
+- Nouveau module `customer_email_worker_supervisor.py` : exige un identifiant technique `TRADER_WORKER_INSTANCE_ID` fourni par l'orchestrateur ; aucun fallback depuis email, utilisateur ou PID.
+- `SIGTERM` et `SIGINT` déclenchent un arrêt coopératif du worker ; les handlers précédents sont restaurés, y compris si l'installation partielle échoue.
+- Tests ciblés D6/E5/E3 : **37 passed par version PostgreSQL** ; probe worker RLS positif/négatif toujours vert.
+- Tests locaux R120 non dépendants d'un DSN PostgreSQL : **173 passed, 1 skipped**.
+- Limite : l'adaptateur est du code validé, pas un superviseur hébergé. Aucun systemd/Kubernetes/Compose restart policy, fournisseur email, secret manager, dashboard ou alerte n'est déployé. L'identifiant doit être fourni par le futur orchestrateur.

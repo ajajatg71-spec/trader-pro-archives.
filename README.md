@@ -9,7 +9,7 @@ Projet de refonte institutionnelle du moteur Trader Pro V1 vers une architecture
 - **Revue de routes :** [R120-C — classification et limites de sécurité](ci/R120-C-ROUTE-SECURITY-REVIEW.md).
 - **Prévol de déploiement client :** [R120-B2-G — rapport de validation](ci/R120-B2-G-DEPLOYMENT-PREFLIGHT.md).
 - **Cycle de vie client :** [R120-D — conception](ci/R120-D-ACCOUNT-LIFECYCLE-DESIGN.md), [D1/D2 — jetons et outbox chiffrée](ci/R120-D1-D2-IMPLEMENTATION.md), [D3/D4/D5 — routes, worker et transitions](ci/R120-D3-D4-D5-LIFECYCLE.md) et [D6 — export et suppression contrôlée](ci/R120-D6-EXPORT-AND-DELETION-DESIGN.md).
-- **Dernière mise à jour D6/E3 :** [ledger d'export D6, rôle worker dédié et RLS, validation #268](ci/R120-D6-E3-INCREMENT-2026-11-30.md).
+- **Dernière mise à jour D6/E3 :** [ledger d'export D6, rôle worker dédié, RLS et adaptateur SIGTERM/SIGINT, validation #274](ci/R120-D6-E3-INCREMENT-2026-11-30.md).
 - **Restauration et frontend :** [R120 #160 — PG16/18, sauvegarde/restauration complète, 23 tests React/PWA par version](ci/R120-R160-RESTORE-FRONTEND-VALIDATION-2026-11-30.md).
 - **Dernière progression parallèle :** [R165 — sécurité des routes, supervision worker et export D6](ci/R120-R165-THREE-TRACKS-2026-12-01.md).
 - **Observabilité :** [R120-E1 — readiness et logs sûrs](ci/R120-E1-READINESS-AND-WORKER-LOGGING.md) et [R120-E2 — santé de l'outbox et runbooks](ci/R120-E2-OUTBOX-HEALTH-AND-RUNBOOKS.md).
@@ -31,10 +31,11 @@ Projet de refonte institutionnelle du moteur Trader Pro V1 vers une architecture
 - [R120 #160 — 154 tests R120 et 23 tests frontend/PWA par version, restauration complète et inventaire assaini](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46531914394).
 - [R120 #164 — heartbeat périodique E3 pendant les appels fournisseur, 155 tests R120 et restauration complète PG16/18](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46534185764).
 - [R120 #268 — rôle worker dédié, transitions outbox RLS, ledger D6 et restauration complète PG16/18](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46547421668).
+- [R120 #274 — adaptateur SIGTERM/SIGINT, identité d'instance, 37 tests D6/E5/E3 par version et restauration PG16/18](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46548508354).
 
 Branche active : `ci/r120-saas-readiness`. Les travaux restent isolés dans la PR brouillon #1 vers `main`.
 
-Dernière preuve CI de référence : **R120 #268 — PG16 et PG18 SUCCESS**. Le résultat ne signifie pas que le service client, le worker email ou l'export D6 sont déployés en production.
+Dernière preuve CI de référence : **R120 #274 — PG16 et PG18 SUCCESS**. Le résultat ne signifie pas que le service client, le worker email ou l'export D6 sont déployés en production.
 
 ## Frontières de sécurité non négociables
 
