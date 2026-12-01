@@ -1,4 +1,4 @@
---- a/frontend/src/OperatorWorkerMonitor.tsx
+--- /dev/null
 +++ b/frontend/src/OperatorWorkerMonitor.tsx
 @@ -0,0 +1,200 @@
 +import { useState, type FormEvent } from 'react';
@@ -208,12 +208,19 @@
  import './style.css';
  import { ResearchRegistry } from './ResearchRegistry';
 +import { OperatorWorkerMonitor } from './OperatorWorkerMonitor';
+ 
+ type Section = 'overview' | 'markets' | 'portfolio' | 'strategies' | 'risk' | 'execution' | 'backtesting' | 'health';
+ type InstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }> };
 @@ -439,6 +440,7 @@
      <div className="dashboard-grid"><Panel title="Broker & session" subtitle="Informations d’état non sensibles"><div className="health-grid"><HealthItem label="Provider" value={health?.provider || '—'}/><HealthItem label="Paper explicitement confirmé" value={health?.paper_confirmed ? 'Oui' : 'Non'} good={health?.paper_confirmed}/><HealthItem label="Connexion" value={health?.connection_health || '—'} good={health?.broker_ok}/><HealthItem label="TOTP activé" value={health?.totp ? 'Oui' : 'Non'}/><HealthItem label="Pause opérationnelle" value={health?.paused ? 'Activée' : 'Non'} good={health?.paused === false}/><HealthItem label="Mode" value={health?.mode || '—'}/></div></Panel>
      <Panel title="Base de données" subtitle="Diagnostic de persistance et accessibilité"><div className="health-grid"><HealthItem label="Configurée" value={database?.configured ? 'Oui' : 'Non'}/><HealthItem label="Accessible" value={database?.reachable ? 'Oui' : 'Non'} good={database?.reachable}/><HealthItem label="Mode" value={database?.mode || '—'}/><HealthItem label="Tables" value={database?.tables !== undefined ? String(database.tables) : '—'}/></div>{database?.note && <p className="footnote">{database.note}</p>}</Panel>
      <Panel title="Chaîne de données de marché" subtitle="Compteurs et dernier fournisseur sélectionné" className="span-two"><div className="health-grid"><HealthItem label="Fournisseurs configurés" value={String(providers?.configured_provider_count ?? '—')}/><HealthItem label="Dernière source sélectionnée" value={providers?.last_selected_source || '—'}/><HealthItem label="Dernière sélection" value={providers?.last_selection_at ? new Date(providers.last_selection_at).toLocaleString('fr-FR') : '—'}/></div>{providers?.note && <p className="footnote">{providers.note}</p>}</Panel></div>
 +    <OperatorWorkerMonitor/>
      <div className="disclaimer-bar"><AlertTriangle size={15}/>Un statut non confirmé n’est pas interprété comme un succès. Les tests de CI ne remplacent pas une vérification du runtime de l’application.</div>
+   </>;
+ }
+--- a/frontend/src/style.css
++++ b/frontend/src/style.css
 @@ -17,3 +17,7 @@
  .install-dialog ol{padding-left:22px;color:#a8b8ca;font-size:12px;line-height:1.9}
  .install-dialog p{margin:14px 0;color:#8296ab;font-size:10px;line-height:1.6}
