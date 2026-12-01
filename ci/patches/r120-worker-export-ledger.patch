@@ -100,3 +100,24 @@
                  eligible = user is not None and (
                      (claim.purpose == "email_verification" and user.status == "pending_verification")
                      or (claim.purpose == "password_reset" and user.status == "active" and user.email_verified_at is not None)
+--- a/customer_email_worker.py
++++ b/customer_email_worker.py
+@@ -128,3 +128,4 @@
+             if not eligible or not recipient:
+                 with session_factory.begin() as db:
++                    _set_worker_context(db, worker_id)
+                     mark_customer_email_failed(
+@@ -154,3 +155,4 @@
+             except Exception:
+                 with session_factory.begin() as db:
++                    _set_worker_context(db, worker_id)
+                     mark_customer_email_failed(
+@@ -170,3 +172,4 @@
+             except Exception:
+                 with session_factory.begin() as db:
++                    _set_worker_context(db, worker_id)
+                     status = mark_customer_email_failed(
+@@ -178,2 +181,3 @@
+             with session_factory.begin() as db:
++                _set_worker_context(db, worker_id)
+                 mark_customer_email_sent(
