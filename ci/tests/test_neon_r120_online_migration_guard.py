@@ -25,3 +25,13 @@ def test_migration_runner_requires_explicit_validation_dsn(monkeypatch):
     monkeypatch.delenv("TRADER_PRO_R120_VALIDATION_DATABASE_URL", raising=False)
     with pytest.raises(SystemExit, match="Missing TRADER_PRO_R120_VALIDATION_DATABASE_URL"):
         main()
+
+def test_migration_runner_requires_reconstructed_source_root(monkeypatch, tmp_path):
+    host = "ep-wild-wildflower-bh8owxcl.c-10.eu-central-1.aws.neon.tech"
+    monkeypatch.setenv(
+        "TRADER_PRO_R120_VALIDATION_DATABASE_URL",
+        f"postgresql+psycopg://user:password@{host}/trader_pro_test",
+    )
+    monkeypatch.setenv("TRADER_PRO_SOURCE", str(tmp_path))
+    with pytest.raises(SystemExit, match="TRADER_PRO_SOURCE must point"):
+        main()
