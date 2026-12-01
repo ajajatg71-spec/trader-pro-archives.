@@ -446,6 +446,22 @@ jobs:
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
           python -m py_compile "$TRADER_PRO_SOURCE/tests/test_frontend_contract.py"
+          python - "$TRADER_PRO_SOURCE/frontend/src/OperatorWorkerMonitor.tsx" "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/r120-e2-source/customer_email_outbox_health.py" <<'PY'
+          import sys
+          from pathlib import Path
+          frontend = Path(sys.argv[1]).read_text(encoding="utf-8")
+          backend = Path(sys.argv[2]).read_text(encoding="utf-8")
+          fields = (
+              "pending_count", "in_progress_count", "sent_count", "dead_letter_count",
+              "due_pending_count", "expired_lease_count", "oldest_due_pending_age_seconds",
+              "pending_sla_seconds", "pending_over_sla", "alert_codes",
+              "pending_backlog_sla_breached", "expired_worker_lease", "dead_letter_present",
+          )
+          missing = [field for field in fields if field not in frontend or field not in backend]
+          if missing:
+              raise SystemExit("Operator UI / E2 payload contract mismatch: " + ", ".join(missing))
+          print("Operator UI and R120-E2 payload contract: aligned")
+          PY
 
       - name: Apply Phase 9 take-profit cooldown policy fix
         shell: bash
