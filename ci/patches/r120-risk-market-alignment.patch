@@ -133,6 +133,8 @@
      def test_zero_equity_does_not_divide_by_zero(self):
          self.account = {"equity": 0.0, "last_equity": 0.0, "cash": 0.0}
          self.positions = []
+--- a/tests/test_institutional_risk.py
++++ b/tests/test_institutional_risk.py
 @@ -120,16 +120,35 @@
  
      def test_var_gate_blocks_stale_snapshot(self):
