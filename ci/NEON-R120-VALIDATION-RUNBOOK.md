@@ -32,12 +32,12 @@ Le runner vérifie la présence de `alembic.ini`, `alembic/env.py` et de la migr
 Depuis un checkout du dépôt sur `ci/r120-saas-readiness` :
 
 ```bash
-export TRADER_PRO_R120_VALIDATION_DATABASE_URL='postgresql+psycopg://...'
+export TRADER_PRO_R120_VALIDATION_DATABASE_URL='postgresql+psycopg://.../trader_pro_test?sslmode=require'
 python ci/neon_r120_online_migration.py
 unset TRADER_PRO_R120_VALIDATION_DATABASE_URL
 ```
 
-Récupérer la chaîne de connexion directement dans la console Neon pour la branche de validation ci-dessus, base `trader_pro_test`, en connexion directe (pas le pooler). Ne jamais la coller dans une conversation, un commit ou un journal. La variable n'est pas stockée dans le dépôt.
+Récupérer la chaîne de connexion directement dans la console Neon pour la branche de validation ci-dessus, base `trader_pro_test`, en connexion directe (pas le pooler). Le runner impose le driver psycopg 3 explicite et `sslmode=require` ou `sslmode=verify-full` ; il refuse le driver implicite psycopg2 et les connexions sans TLS. Ne jamais la coller dans une conversation, un commit ou un journal. La variable n'est pas stockée dans le dépôt.
 
 ## Garde-fous intégrés au runner
 
