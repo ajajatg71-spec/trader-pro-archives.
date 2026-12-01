@@ -1,0 +1,36 @@
+--- a/services/strategy_engine/orchestration.py
++++ b/services/strategy_engine/orchestration.py
+@@ -179 +179 @@
+-                self.audit_logger("strategy_error", f"{strategy_id}: {type(exc).__name__}: {exc}")
++                self.audit_logger("strategy_error", f"{strategy_id}: {type(exc).__name__}: erreur interne")
+@@ -212 +212 @@
+-                detail = f"{type(exc).__name__}: {exc}"
++                detail = f"{type(exc).__name__}: erreur interne de stratégie"
+--- a/services/strategy_engine/pipeline.py
++++ b/services/strategy_engine/pipeline.py
+@@ -217,3 +217,6 @@
+             except Exception as exc:
+-                output.append({"symbol": symbol, "status": "SYMBOL_ERROR",
+-                               "error": f"{type(exc).__name__}: {exc}"})
++                # Never return provider, database, or credential-bearing exception
++                # messages to API clients. Keep only a stable diagnostic category.
++                output.append({"symbol": symbol, "status": "SYMBOL_ERROR",
++                               "error": "Erreur interne pendant le traitement du symbole",
++                               "error_code": "INTERNAL_ERROR",
++                               "error_type": type(exc).__name__})
+--- a/tests/test_strategy_engine.py
++++ b/tests/test_strategy_engine.py
+@@ -162 +162 @@
+-        bad.generate_signal = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom"))
++        bad.generate_signal = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("secret=do-not-leak"))
+@@ -171,2 +171,4 @@
+         self.assertEqual(len(run.errors), 1)
++        self.assertNotIn("do-not-leak", run.errors[0][1])
++        self.assertIn("erreur interne", run.errors[0][1])
+         self.assertEqual(dict(run.states)["trend_following"], StrategyState.ERROR)
+@@ -275,1 +275,4 @@
+         self.assertIn("error", result["results"][0])
++        self.assertEqual(result["results"][0]["error"], "Erreur interne pendant le traitement du symbole")
++        self.assertEqual(result["results"][0]["error_code"], "INTERNAL_ERROR")
++        self.assertNotIn("database unavailable", str(result["results"][0]))
+         self.assertEqual(self.state["pending"], {})
