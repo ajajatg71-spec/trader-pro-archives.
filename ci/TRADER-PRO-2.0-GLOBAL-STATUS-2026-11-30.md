@@ -282,7 +282,7 @@ Inspection strictement en lecture seule des bases `trader_pro_test` :
 
 Ces trois environnements n'ont donc pas encore les migrations SaaS R120. Aucun schéma, aucune donnée et aucune version Alembic n'ont été modifiés pendant l'inspection.
 
-- Une branche isolée `trader-pro-r120-saas-validation` a été créée dans le projet Neon CI, enfant de `ci-validation`, **sans compute** ; elle est prête et n'a reçu aucune migration.
+- Une branche isolée `trader-pro-r120-saas-validation` a été créée dans le projet Neon CI, enfant de `ci-validation`. Un endpoint de test à 0,25 CU a été créé pour une seule lecture de contrôle, puis suspendu immédiatement ; aucun endpoint n'est actuellement actif et aucune migration n'a été appliquée.
 - La tentative de protéger la branche Neon `production` a été refusée par le plan Free (quota maximal de branches protégées). Aucun changement de protection n'a été appliqué.
 - L'exécution directe d'Alembic depuis l'environnement de travail n'est pas encore possible : le driver PostgreSQL Python manque et l'installation de dépendances externes est bloquée par l'absence de réseau. Ne pas remplacer Alembic par une exécution SQL manuelle non équivalente.
 
