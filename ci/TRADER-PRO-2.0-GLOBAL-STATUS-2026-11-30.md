@@ -387,3 +387,13 @@ Ces trois environnements n'ont donc pas encore les migrations SaaS R120. Aucun s
 ### Garde-fous
 
 PR #1 ouverte, en brouillon et non fusionnée ; branche ci/r120-saas-readiness uniquement ; main et Neon production inchangés ; aucune migration, aucun déploiement, aucun fournisseur email réel, aucune clé Alpaca et aucun ordre Paper/Live.
+
+
+## Addendum R178 — runner Neon strictement TLS + psycopg3 (1 décembre 2026)
+
+- Revue du runner : il acceptait encore `postgresql://` sans driver explicite, ce qui sélectionne psycopg2 par défaut alors que le projet installe psycopg 3. Il acceptait aussi une DSN sans `sslmode` explicite.
+- Correction : driver exigé `postgresql+psycopg` et TLS exigé via `sslmode=require` ou `sslmode=verify-full`. Les URLs avec driver implicite et les connexions sans TLS sont refusées avant toute tentative de connexion.
+- Régressions ajoutées : refus du driver implicite psycopg2 et du DSN sans TLS ; fixture source-root ajustée pour respecter le contrat TLS. Commits runner/tests/runbook : ce89ade5d249f0b8adb69a7a3815937ed476b00d, 38e446a264d24c552d66bf95ceb9da5803f7b1f0, 7f19a4db97512f84f8bce4d0bf05edca87b16575, f974850f6a990cc8d83ab1416e185eaf8c7116bc.
+- Validation locale combinée rejouée : **168 passed, 1 deselected** en 14,25 s. Le test écarté est le test d'intégration B2-F nécessitant les deux DSN PostgreSQL réelles. Compilation Python des modules modifiés et du runner réussie.
+- Les sept tests de garde Neon couvrent maintenant : hôte non autorisé, base non autorisée, SQLite, driver implicite, absence de TLS, DSN absente et répertoire source incomplet.
+- Aucun accès Neon n'a été tenté pendant ces tests. Branche de validation toujours idle ; aucune migration, aucun changement de production. Le workflow push doit valider ces derniers commits sur PG16/18 ; les statuts push restent non consultables via le connecteur GitHub actuel.
