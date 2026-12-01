@@ -216,6 +216,16 @@ def main() -> int:
                 )
                 if sent.rowcount != 1:
                     raise RuntimeError("Worker could not complete its own active lease")
+                completed_row = conn.execute(
+                    text("""
+                        SELECT status, last_worker_id
+                        FROM public.customer_email_outbox
+                        WHERE id = :message_id
+                    """),
+                    {"message_id": valid_transition_outbox_id},
+                ).one_or_none()
+                if completed_row is None or completed_row.status != "sent" or completed_row.last_worker_id != worker_id:
+                    raise RuntimeError("Worker cannot read only its own completed outbox result")
 
                 visible_ids = {row.id for row in rows}
                 if visible_ids != {user_with_claim}:
@@ -239,7 +249,7 @@ def main() -> int:
             if final_status != "sent":
                 raise RuntimeError("Valid worker completion did not persist sent status")
 
-        print("Email worker RLS probe passed: own live lease only; invalid direct transition denied; valid claim-to-sent transition accepted; password hashes and action tokens denied.")
+        print("Email worker RLS probe passed: own live lease and own completed result only; invalid direct transition denied; valid claim-to-sent accepted; password hashes and action tokens denied.")
         return 0
     finally:
         try:
