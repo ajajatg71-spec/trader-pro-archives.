@@ -85,7 +85,33 @@ def main() -> int:
             pg_major != EXPECTED_PG_MAJOR
             or database != EXPECTED_DATABASE
             or not current_user
-            or revision != EXPECTED_START_REVISION
+        ):
+            _fail("Refusing migration: database identity or PostgreSQL version does not match the pinned validation target")
+
+        # A previous successful run is a safe no-op only when the expected head
+        # and every required FORCE-RLS table are still present. This makes CI
+        # reruns idempotent without accepting a partially migrated database.
+        if revision == EXPECTED_HEAD_REVISION:
+            with engine.connect() as db:
+                secured = db.execute(text(
+                    "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity "
+                    "FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+                    "WHERE n.nspname='public' AND c.relname = ANY(:names)"
+                ), {"names": list(RLS_TABLES)}).all()
+            if len(secured) != len(RLS_TABLES) or not all(
+                row.relrowsecurity and row.relforcerowsecurity for row in secured
+            ):
+                _fail("R120 postflight failed: expected customer tables are not all FORCE RLS")
+            print(
+                "R120_NEON_VALIDATION_ALREADY_CURRENT "
+                f"postgres_major={EXPECTED_PG_MAJOR} "
+                f"revision={EXPECTED_HEAD_REVISION} "
+                f"force_rls_tables={len(secured)}"
+            )
+            return 0
+
+        if (
+            revision != EXPECTED_START_REVISION
             or table_count != 17
             or rls_count != 0
         ):
