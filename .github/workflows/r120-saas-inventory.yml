@@ -655,6 +655,10 @@ jobs:
           test -s "$provider_patch_file"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$provider_patch_file"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$provider_patch_file"
+          queue_lease_patch="$GITHUB_WORKSPACE/ci/patches/r120-worker-sequential-lease-claims.patch"
+          test -s "$queue_lease_patch"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$queue_lease_patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$queue_lease_patch"
           python -m py_compile "$TRADER_PRO_SOURCE/customer_email_worker.py" "$TRADER_PRO_SOURCE/scripts/run_customer_email_worker.py" "$TRADER_PRO_SOURCE/scripts/probe_customer_email_worker_health.py" "$TRADER_PRO_SOURCE/tests/test_r120_customer_email_worker_entrypoint.py" "$TRADER_PRO_SOURCE/tests/test_r120_d3_d5_lifecycle.py"
           cd "$TRADER_PRO_SOURCE"
           python -m pytest -q tests/test_r120_customer_email_worker_entrypoint.py tests/test_r120_e5_worker_runtime.py tests/test_r120_e3_worker_heartbeat.py tests/test_r120_e4_d6_export_jobs.py tests/test_r120_d3_d5_lifecycle.py
