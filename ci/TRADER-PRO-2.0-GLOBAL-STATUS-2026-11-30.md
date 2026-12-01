@@ -397,3 +397,12 @@ PR #1 ouverte, en brouillon et non fusionnée ; branche ci/r120-saas-readiness u
 - Validation locale combinée rejouée : **168 passed, 1 deselected** en 14,25 s. Le test écarté est le test d'intégration B2-F nécessitant les deux DSN PostgreSQL réelles. Compilation Python des modules modifiés et du runner réussie.
 - Les sept tests de garde Neon couvrent maintenant : hôte non autorisé, base non autorisée, SQLite, driver implicite, absence de TLS, DSN absente et répertoire source incomplet.
 - Aucun accès Neon n'a été tenté pendant ces tests. Branche de validation toujours idle ; aucune migration, aucun changement de production. Le workflow push doit valider ces derniers commits sur PG16/18 ; les statuts push restent non consultables via le connecteur GitHub actuel.
+
+
+## Addendum R179 — tentative de suite globale et limites d'exécution locale (1 décembre 2026)
+
+- La collecte pytest complète détecte **1 297 tests**.
+- Une exécution de `pytest -q tests` a été tentée avec une limite de 300 secondes ; elle s'est arrêtée vers 50 % sans produire de rapport final. Une seconde exécution verbeuse limitée à 120 secondes s'est arrêtée vers 55 %, sans assertion en échec visible au point d'interruption. Ce n'est donc ni un succès ni un échec fonctionnel complet ; la cause du ralentissement cumulatif reste à isoler.
+- Le fichier `tests/test_postgres_backup_script_contract.py` passe isolément : **9 passed** en 14,34 s. Le test d'intégration PostgreSQL destructive est explicitement opt-in et exige une base locale jetable ; il n'a pas été activé.
+- La validation ciblée R178 reste la preuve locale exploitable : **168 passed, 1 deselected** (dont 7 tests de garde Neon), compilation Python réussie. La matrice CI PostgreSQL 16/18 reste la preuve nécessaire pour la chaîne complète.
+- Prochaine action qualité : partitionner la suite par modules/familles, identifier le segment qui provoque le ralentissement global, puis réexécuter la suite en lots sans activer de base destructive.
