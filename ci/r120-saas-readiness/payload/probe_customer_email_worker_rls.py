@@ -45,9 +45,9 @@ def main() -> int:
                 """),
                 {"id1": user_with_claim, "email1": emails[0], "id2": user_with_other_worker_claim, "email2": emails[1]},
             )
-            for outbox_id, owner_id, lease_owner, lease_token in (
-                (owned_outbox_id, user_with_claim, worker_id, lease_token_1),
-                (foreign_outbox_id, user_with_other_worker_claim, "different-worker-instance", lease_token_2),
+            for outbox_id, owner_id, lease_owner, lease_token, last_worker_id in (
+                (owned_outbox_id, user_with_claim, worker_id, lease_token_1, None),
+                (foreign_outbox_id, user_with_other_worker_claim, "different-worker-instance", lease_token_2, "different-worker-instance"),
             ):
                 conn.execute(
                     text("""
@@ -55,11 +55,13 @@ def main() -> int:
                           id, user_id, purpose, idempotency_key,
                           payload_ciphertext, payload_nonce, payload_key_version,
                           payload_fingerprint, status, attempt_count, available_at,
-                          created_at, updated_at, lease_owner, lease_token, lease_expires_at
+                          created_at, updated_at, lease_owner, lease_token, lease_expires_at,
+                          last_worker_id
                         ) VALUES (
                           :id, :user_id, 'email_verification', :idempotency_key,
                           :ciphertext, :nonce, 'test-r165', :fingerprint, 'in_progress',
-                          1, :now, :now, :now, :lease_owner, :lease_token, :lease_expires_at
+                          1, :now, :now, :now, :lease_owner, :lease_token, :lease_expires_at,
+                          :last_worker_id
                         )
                     """),
                     {
@@ -73,6 +75,7 @@ def main() -> int:
                         "lease_owner": lease_owner,
                         "lease_token": lease_token,
                         "lease_expires_at": now + timedelta(minutes=2),
+                        "last_worker_id": last_worker_id,
                     },
                 )
             conn.execute(
@@ -226,6 +229,15 @@ def main() -> int:
                 ).one_or_none()
                 if completed_row is None or completed_row.status != "sent" or completed_row.last_worker_id != worker_id:
                     raise RuntimeError("Worker cannot read only its own completed outbox result")
+                completed_visible_ids = set(conn.execute(
+                    text("""
+                        SELECT id FROM public.customer_email_outbox
+                        WHERE id IN (:own_id, :foreign_id)
+                    """),
+                    {"own_id": valid_transition_outbox_id, "foreign_id": foreign_outbox_id},
+                ).scalars().all())
+                if completed_visible_ids != {valid_transition_outbox_id}:
+                    raise RuntimeError("Email worker can see another worker's outbox result")
 
                 visible_ids = {row.id for row in rows}
                 if visible_ids != {user_with_claim}:
