@@ -166,7 +166,7 @@
              _reject_forbidden_fields(child)
 --- /dev/null
 +++ b/customer_email_worker_supervisor.py
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,73 @@
 +"""Signal adapter for a supervisor-managed customer email worker process.
 +
 +The hosting platform owns restart policy. This adapter only turns SIGTERM and
