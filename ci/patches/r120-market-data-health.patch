@@ -1,6 +1,6 @@
 --- a/services/market_data.py
 +++ b/services/market_data.py
-@@ -27,17 +27,28 @@
+@@ -27,17 +27,29 @@
      def __init__(self, providers, *, monotonic_clock=time.monotonic,
                   utc_clock=lambda: datetime.now(timezone.utc),
                   failure_threshold: int = 3, cooldown_seconds: float = 30.0):
