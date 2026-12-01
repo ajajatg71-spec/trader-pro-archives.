@@ -2,6 +2,11 @@
 from __future__ import annotations
 
 from db.models import CustomerExportJobRecord
+from uuid import uuid4
+
+import pytest
+
+from customer_export_archive import CustomerExportArchiveError, encrypt_customer_export_payload
 
 
 def test_customer_export_job_ledger_has_only_opaque_storage_and_token_references():
@@ -32,3 +37,35 @@ def test_customer_export_job_model_has_owner_and_state_constraints():
     assert "ix_customer_export_jobs_queue" in indexes
     assert "ix_customer_export_jobs_lease" in indexes
     assert "uq_customer_export_jobs_one_active_per_owner" in indexes
+
+def _minimal_export_payload(user_id):
+    return {
+        "schema_version": "trader-pro-customer-export-v1",
+        "generated_at": "2026-12-01T00:00:00+00:00",
+        "customer": {
+            "id": str(user_id), "email": "customer@example.invalid", "status": "active",
+            "email_verified_at": None, "created_at": None, "updated_at": None,
+        },
+        "trading_accounts": [],
+        "datasets": {"orders": []},
+        "counts": {"orders": 0, "trading_accounts": 0},
+        "excluded_security_material": ["password_hash", "broker_credentials"],
+    }
+
+
+@pytest.mark.parametrize(
+    "field_name",
+    [
+        "apiKey", "API_KEY", "refreshToken", "refresh_token",
+        "clientSecret", "privateKey", "authorization", "sessionCookie",
+        "csrfToken", "totpSecret", "databaseUrl", "downloadTokenDigest",
+    ],
+)
+def test_d6_archive_rejects_secret_fields_even_with_alternate_key_spelling(field_name):
+    user_id = uuid4()
+    payload = _minimal_export_payload(user_id)
+    payload["datasets"]["orders"] = [{field_name: "must-not-export"}]
+    with pytest.raises(CustomerExportArchiveError, match="forbidden"):
+        encrypt_customer_export_payload(
+            payload, user_id=user_id, encryption_key=b"k" * 32, key_version="k1"
+        )
