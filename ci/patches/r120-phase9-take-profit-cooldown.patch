@@ -1,0 +1,104 @@
+--- a/backtest.py
++++ b/backtest.py
+@@ -141,7 +141,13 @@
+             pos = want
+         eq.append(cash + qty * px); ps.append(pos)
+         if pos: hi = max(hi, px)
+-        if pos and rules and risklib.stops(ent_px, px, hi, rules): want, cool = 0, int(rules.get("cooldown", 5))
++        stop_reason = risklib.stops(ent_px, px, hi, rules) if pos and rules else ""
++        if stop_reason:
++            want = 0
++            # Cooldown protects against immediate re-entry after a loss-control
++            # exit. A take-profit is a planned exit and must not trigger it.
++            if not stop_reason.startswith("objectif de gain"):
++                cool = int(rules.get("cooldown", 5))
+         else:
+             want = fn(c, i, p, pos)
+             if cool > 0 and not pos:
+@@ -249,17 +255,18 @@
+                           if rules.get("take_profit_pct", 0) > 0 else None)
+ 
+             exit_fill = None
++            exit_reason = None
+             # Gap-through protection: fill at the open, not at the stale stop level.
+             if stop_level is not None and op <= stop_level:
+-                exit_fill = op * (1 - slip)
++                exit_fill, exit_reason = op * (1 - slip), "stop"
+             elif take_level is not None and op >= take_level:
+-                exit_fill = op * (1 - slip)
++                exit_fill, exit_reason = op * (1 - slip), "take_profit"
+             else:
+                 # Conservative intrabar ordering: if both are touched, stop wins.
+                 if stop_level is not None and low <= stop_level:
+-                    exit_fill = stop_level * (1 - slip)
++                    exit_fill, exit_reason = stop_level * (1 - slip), "stop"
+                 elif take_level is not None and hi >= take_level:
+-                    exit_fill = take_level * (1 - slip)
++                    exit_fill, exit_reason = take_level * (1 - slip), "take_profit"
+ 
+             if exit_fill is not None:
+                 proceeds = qty * exit_fill * (1 - fee)
+@@ -273,7 +280,8 @@
+                 qty = 0.0
+                 pos = 0
+                 stopped = True
+-                cooldown_left = int(rules.get("cooldown", 5))
++                # Take-profit exits do not activate the loss-control cooldown.
++                cooldown_left = int(rules.get("cooldown", 5)) if exit_reason == "stop" else 0
+             else:
+                 highest_close_or_high = max(highest_close_or_high, hi)
+ 
+--- a/research_v1/backtesting/backtest.py
++++ b/research_v1/backtesting/backtest.py
+@@ -50,7 +50,11 @@
+             pos = want
+         eq.append(cash + qty * px); ps.append(pos)
+         if pos: hi = max(hi, px)
+-        if pos and rules and risklib.stops(ent_px, px, hi, rules): want, cool = 0, int(rules.get("cooldown", 5))
++        stop_reason = risklib.stops(ent_px, px, hi, rules) if pos and rules else ""
++        if stop_reason:
++            want = 0
++            if not stop_reason.startswith("objectif de gain"):
++                cool = int(rules.get("cooldown", 5))
+         else:
+             want = fn(c, i, p, pos)
+             if cool > 0 and not pos:
+--- a/tests/test_backtest.py
++++ b/tests/test_backtest.py
+@@ -474,3 +474,24 @@
+         self.assertIn("sortino", result)
+         self.assertIn("calmar", result)
+         self.assertEqual(result["max_drawdown_duration_bars"], 0)
++
++
++class TakeProfitCooldownPolicyTests(unittest.TestCase):
++    def test_close_only_take_profit_does_not_activate_stop_cooldown(self):
++        result = B.run(
++            [100, 100, 106, 106, 106, 106], "bh", {},
++            rules={"take_profit_pct": 5, "cooldown": 2},
++        )
++        # The target is reached at index 2, the exit fills at index 3,
++        # and the standing buy signal may re-enter at index 4.
++        self.assertEqual(result["pos"][2:5], [1, 0, 1])
++
++    def test_ohlc_take_profit_does_not_activate_stop_cooldown(self):
++        result = B.run_ohlc(
++            [100] * 6,
++            [100, 110, 101, 101, 101, 101],
++            [100, 99, 99, 99, 99, 99],
++            [100] * 6,
++            "bh", {}, rules={"take_profit_pct": 5, "cooldown": 2},
++        )
++        self.assertEqual(result["pos"][1:4], [0, 0, 1])
+--- /dev/null
++++ b/tests/test_research_v1_backtest_stop_cooldown.py
+@@ -0,0 +1,9 @@
++from research_v1.backtesting import backtest
++
++
++def test_research_close_only_take_profit_does_not_activate_stop_cooldown():
++    result = backtest.run(
++        [100, 100, 106, 106, 106, 106], "bh", {},
++        rules={"take_profit_pct": 5, "cooldown": 2},
++    )
++    assert result["pos"][2:5] == [1, 0, 1]
