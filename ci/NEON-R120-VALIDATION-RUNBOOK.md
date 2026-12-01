@@ -8,6 +8,7 @@
 - Endpoint de validation : `ep-wild-wildflower-bh8owxcl`
 - Hôte direct attendu : `ep-wild-wildflower-bh8owxcl.c-10.eu-central-1.aws.neon.tech`
 - Base : `trader_pro_test`
+- Rôle de connexion attendu : `trader_pro_ci` (confirmé en lecture seule sur la branche isolée ; tout autre rôle est refusé).
 - État initial vérifié : PostgreSQL 18.7, Alembic `f19a6c3d8b42`, 17 tables publiques, 0 table RLS.
 - Aucun endpoint actif et aucune migration R120 appliquée au moment de la préparation.
 
@@ -41,7 +42,7 @@ Récupérer la chaîne de connexion directement dans la console Neon pour la bra
 
 ## Garde-fous intégrés au runner
 
-Le script refuse de démarrer si l'hôte n'est pas exactement l'endpoint de validation épinglé, si la base n'est pas `trader_pro_test`, si PostgreSQL n'est pas en version majeure 18, si la révision initiale n'est pas exactement `f19a6c3d8b42`, si le nombre de tables publiques diffère de 17 ou si RLS est déjà activé. Il exécute ensuite la chaîne Alembic **en mode online**, indispensable à la migration de données B2-C, puis vérifie la tête `9f120e3a2026` et FORCE RLS sur les 14 tables client attendues.
+Le script refuse de démarrer si l'hôte n'est pas exactement l'endpoint de validation épinglé, si la base n'est pas `trader_pro_test`, si le rôle de connexion n'est pas `trader_pro_ci`, si PostgreSQL n'est pas en version majeure 18, si la révision initiale n'est pas exactement `f19a6c3d8b42`, si le nombre de tables publiques diffère de 17 ou si RLS est déjà activé. Il exécute ensuite la chaîne Alembic **en mode online**, indispensable à la migration de données B2-C, puis vérifie la tête `9f120e3a2026` et FORCE RLS sur les 14 tables client attendues.
 
 Le runner n'accepte ni l'hôte Neon production, ni un autre endpoint. Il ne fait aucun downgrade automatique. Si une migration échoue, arrêter et recréer une branche de validation isolée depuis le parent contrôlé avant toute nouvelle tentative ; ne jamais corriger en exécutant un SQL manuel qui contourne Alembic.
 
