@@ -176,3 +176,36 @@ Commits de la correction : patch `6d030d9d080dfee26a0b2934bc5e70ad55501e07`, wor
 ### Portée
 
 Ce finding concerne le worker email et la fiabilité des messages lifecycle ; il ne modifie pas les conclusions précédentes sur l'isolation tenant des routes. La revue manuelle globale des routes, modèles et sorties, ainsi que les tests hébergés proxy/TLS/CORS/CSRF, restent ouverts.
+
+
+## Addendum R170 — première revue manuelle des routes et HTTPS login (1 décembre 2026)
+
+### Portée vérifiée
+
+- Relecture du point de composition FastAPI app.py et des routeurs routers/*.py reconstruits depuis l'artefact complet R280.
+- Inventaire indépendant : **68 déclarations HTTP explicites** dans app.py et les routeurs (41 GET, 27 POST). Ce décompte est distinct des 73 candidats AST de l'inventaire R279, qui couvre un périmètre plus large.
+- Les routes métier legacy (ordres, planification, stratégie, configuration, portefeuille, risque, historique, réconciliation, recherche et diagnostics DB) sont reliées au garde guard ou à une dépendance injectée équivalente. Les routes opérateur exigent HTTPS, Basic + mot de passe opérateur, TOTP, limitation persistante et anti-rejeu pour les mutations.
+- Les routes client sont montées derrière des drapeaux opt-in ; l'authentification client utilise des sessions PostgreSQL persistées, cookies Secure/HttpOnly/SameSite=Strict, origine HTTPS canonique, limitation persistante, contexte RLS et sélecteurs de colonnes/DTO en liste blanche. La mutation de pré-enregistrement vérifie le CSRF lié à la session.
+- Les routes lifecycle publiques vérifient HTTPS, origine exacte, Content-Type JSON et quotas persistants. /health et /ready ne révèlent que des états booléens ; les pages Portfolio Lab publiques servent des fichiers statiques fixes.
+
+### Finding fermé : transport de la connexion legacy
+
+La route POST /api/login vérifiait l'en-tête X-Trader et appliquait le throttling, mais ne vérifiait pas HTTPS avant de recevoir le mot de passe. Le cookie de session était Secure, mais cela ne protégeait pas le mot de passe envoyé sur une requête HTTP.
+
+- Correction : routers/authentication.py appelle désormais security.is_https(request) en premier et rejette HTTP avec 400 avant le throttle ou la comparaison du mot de passe.
+- Régression ajoutée : test_login_rejects_plaintext_http_before_rate_limit_or_password_check vérifie le rejet et l'absence de réservation du quota.
+- Patch : ci/patches/r120-legacy-login-https.patch ; commit bed400806702d2db1d641009f7fc3ba917e98c34.
+- Workflow : étape dédiée qui applique le patch et exécute tests/test_auth_router.py ; commit fbaf8d9ad92187938f5c89134daca6f943acbe03.
+- Tests locaux : **9 tests auth** et **75 tests ciblés de sécurité/authentification/client/opérateur/frontend** réussis. Le workflow PG16/PG18 n'est pas encore confirmé par un run lisible.
+
+### Risques et vérifications encore ouverts
+
+1. Le reverse proxy/TLS réel n'a pas été testé. TRUSTED_PROXY_IPS doit contenir uniquement les pairs ingress immédiats ; le proxy doit écraser X-Forwarded-Proto. Le code ignore volontairement X-Forwarded-For pour l'identité de limitation, donc la configuration des quotas derrière proxy partagé doit être testée.
+2. La CSP globale conserve unsafe-inline pour scripts/styles ; passer à des nonces ou hashes reste un durcissement à planifier avec le frontend.
+3. L'absence actuelle de middleware CORS est restrictive par défaut ; toute future activation devra utiliser une allowlist d'origines exacte et être testée avec les cookies.
+4. Le contrat email exige désormais une déclaration d'idempotence et un timeout, mais aucun adaptateur fournisseur réel n'est présent/configuré dans la source inspectée. Cette déclaration seule ne prouve pas l'application effective du timeout ou de la clé d'idempotence.
+5. Cette passe est une revue de premier niveau des routes déclarées, pas une certification complète : tests d'abus multi-tenant, reverse proxy, charge, journaux, rotation de secrets, restauration hébergée et approbations indépendantes restent nécessaires.
+
+### Garde-fous
+
+Aucun changement sur main, aucune fusion PR, aucune migration Neon, aucun déploiement, aucun fournisseur email réel, aucune clé Alpaca et aucun ordre Paper/Live.
