@@ -47,3 +47,8 @@ Un endpoint GET /api/operator/workers a été ajouté au domaine opérateur. Il 
 ## R175 — cloisonnement du monitoring opérateur
 
 La route GET /api/operator/workers est maintenant explicitement ajoutée à la liste des chemins interdits sur le host client isolé. Le test de boundary couvre ce chemin ; le workflow lance ce test après application du patch. Patch opérateur étendu : 25476958804b00b435f81ea2f424cf961afd580f ; workflow : a30b66f2ed7426f884541e788a1b05c34a8dd320. Rejeu local exact des patches : **124 tests réussis**.
+
+
+## R176 — observabilité de la file email
+
+Le snapshot opérateur inclut désormais les compteurs agrégés de l'outbox : pending, in_progress, sent, dead_letter, due_pending, expired_lease et âge du plus ancien message pending. Aucune donnée destinataire ou contenu de message n'est retourné. Test ajouté pour la non-exposition PII et la détection d'un bail expiré. Patch 00292802ec811282b251ce2ea552466cfa510f15 ; workflow c15826f401557b2aefaf74b76307603d449e8199. Validation locale combinée : **125 tests réussis**.
