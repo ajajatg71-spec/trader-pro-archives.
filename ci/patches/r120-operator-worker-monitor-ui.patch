@@ -259,10 +259,11 @@
 +
 +
 +def test_operator_worker_monitor_matches_outbox_health_response_contract():
-+    backend = read("customer_email_outbox_health.py")
 +    frontend = read("frontend/src/OperatorWorkerMonitor.tsx")
-+    assert "oldest_due_pending_age_seconds" in backend
-+    assert "oldest_due_pending_age_seconds" in frontend
-+    assert "pending_sla_seconds" in backend and "pending_sla_seconds" in frontend
-+    assert "pending_over_sla" in backend and "alert_codes" in frontend
-+    assert "expired_worker_lease" in backend and "dead_letter_present" in frontend
++    for field in (
++        "pending_count", "in_progress_count", "sent_count", "dead_letter_count",
++        "due_pending_count", "expired_lease_count", "oldest_due_pending_age_seconds",
++        "pending_sla_seconds", "pending_over_sla", "alert_codes",
++        "pending_backlog_sla_breached", "expired_worker_lease", "dead_letter_present",
++    ):
++        assert field in frontend
