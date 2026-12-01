@@ -45,7 +45,8 @@ def main() -> int:
         _fail("Validation DSN is invalid")
 
     if (
-        url.drivername not in {"postgresql+psycopg", "postgresql"}
+        url.drivername != "postgresql+psycopg"
+        or url.query.get("sslmode") not in {"require", "verify-full"}
         or url.host != EXPECTED_HOST
         or url.database != EXPECTED_DATABASE
         or not url.username
