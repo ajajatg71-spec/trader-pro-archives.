@@ -740,6 +740,17 @@ jobs:
                   WHERE schemaname='public' AND tablename='customer_email_outbox'
               """)).scalars().all())
               assert {"r120_legacy_operator_compat", "r120_customer_email_worker_select", "r120_customer_email_worker_update"} <= outbox_policies, outbox_policies
+              outbox_checks = {item["name"] for item in inspector.get_check_constraints("customer_email_outbox")}
+              assert "ck_customer_email_outbox_last_error_code" in outbox_checks, outbox_checks
+              outbox_trigger = conn.scalar(text("""
+                  SELECT EXISTS (
+                    SELECT 1 FROM pg_trigger
+                    WHERE tgrelid = 'public.customer_email_outbox'::regclass
+                      AND tgname = 'trg_r120_customer_email_outbox_worker_transition'
+                      AND NOT tgisinternal
+                  )
+              """))
+              assert outbox_trigger is True, outbox_trigger
               user_policies = set(conn.execute(text("""
                   SELECT policyname FROM pg_policies
                   WHERE schemaname='public' AND tablename='users'
@@ -900,6 +911,15 @@ jobs:
                       WHERE schemaname='public' AND tablename='customer_email_outbox'
                   """)).scalars().all())
                   assert {"r120_legacy_operator_compat", "r120_customer_email_worker_select", "r120_customer_email_worker_update"} <= outbox_policies, outbox_policies
+                  restored_outbox_trigger = conn.scalar(text("""
+                      SELECT EXISTS (
+                        SELECT 1 FROM pg_trigger
+                        WHERE tgrelid = 'public.customer_email_outbox'::regclass
+                          AND tgname = 'trg_r120_customer_email_outbox_worker_transition'
+                          AND NOT tgisinternal
+                      )
+                  """))
+                  assert restored_outbox_trigger is True, restored_outbox_trigger
                   assert conn.scalar(text("SELECT count(*) FROM customer_export_jobs")) == 0
                   export_rls = conn.execute(text("""
                       SELECT relrowsecurity, relforcerowsecurity
