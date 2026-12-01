@@ -60,7 +60,7 @@
          "TRUSTED_PROXY_IPS": "10.44.0.8/32,2001:db8:abcd::8/128",
 --- /dev/null
 +++ b/customer_host_boundary.py
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,46 @@
 +"""HTTP path allowlist for an isolated customer-facing application host.
 +
 +The legacy Trader Pro installation API shares one APP_PASSWORD identity and
@@ -83,7 +83,16 @@
 +
 +def customer_host_path_allowed(path: str) -> bool:
 +    """Allow only customer auth/data/lifecycle, liveness and static PWA assets."""
-+    if not isinstance(path, str) or not path.startswith("/") or "\\" in path or ".." in path.split("/"):
++    if (
++        not isinstance(path, str)
++        or not path.startswith("/")
++        or "\\" in path
++        or "%" in path
++        or "\x00" in path
++        or "//" in path
++        or ".." in path.split("/")
++        or "." in path.split("/")
++    ):
 +        return False
 +    if path in _ALLOWED_EXACT:
 +        return True
@@ -100,7 +109,7 @@
 +    return host_mode == "isolated" or api_enabled or lifecycle_enabled
 --- /dev/null
 +++ b/tests/test_r120_customer_host_boundary.py
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,56 @@
 +from customer_deployment import get_customer_api_deployment_settings
 +from customer_host_boundary import customer_host_path_allowed, customer_host_requires_allowlist
 +
@@ -143,6 +152,8 @@
 +        "/api/portfolio", "/api/operator/system-safety",
 +        "/api/market-data/providers", "/portfolio-lab",
 +        "/api/customer/v1/../orders", "/api/customer-auth\\login",
++        "/api/customer/v1/%2e%2e/orders", "/api/customer/v1/%252e%252e/orders",
++        "/api/customer-auth/%2F..%2Forders", "/api//customer-auth/login",
 +    ]
 +    assert not any(customer_host_path_allowed(path) for path in blocked)
 +
