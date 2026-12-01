@@ -42,3 +42,8 @@ Aucun adaptateur email concret n'a été trouvé/configuré dans la source recon
 ## R173 — monitoring worker opérateur
 
 Un endpoint GET /api/operator/workers a été ajouté au domaine opérateur. Il expose uniquement le snapshot PII-free fourni par get_customer_worker_heartbeat_health : statuts, fraîcheur, compteurs et stale flags. L'endpoint exige le contrôle opérateur complet (HTTPS + Basic + TOTP + quota persistant), est en lecture seule et échoue en 503 générique si la base ou le lecteur manque. Patch : ci/patches/r120-operator-worker-health.patch ; workflow : 96e3c9e910a194d351e4174a228851b1e0d76a09. Validation locale combinée : **119 tests réussis**. Aucun dashboard graphique, alerting hébergé ou worker déployé n'est encore disponible.
+
+
+## R175 — cloisonnement du monitoring opérateur
+
+La route GET /api/operator/workers est maintenant explicitement ajoutée à la liste des chemins interdits sur le host client isolé. Le test de boundary couvre ce chemin ; le workflow lance ce test après application du patch. Patch opérateur étendu : 25476958804b00b435f81ea2f424cf961afd580f ; workflow : a30b66f2ed7426f884541e788a1b05c34a8dd320. Rejeu local exact des patches : **124 tests réussis**.
