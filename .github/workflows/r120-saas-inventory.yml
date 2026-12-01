@@ -871,6 +871,7 @@ jobs:
           base = make_url(os.environ["DATABASE_URL"])
           restored_url = base.set(database="traderpro_r120_restore")
           engine = create_engine(restored_url, pool_pre_ping=True)
+          restore_inspector = inspect(engine)
           try:
               with engine.connect() as conn:
                   version = conn.scalar(text("SELECT version_num FROM alembic_version"))
@@ -928,10 +929,12 @@ jobs:
                       WHERE schemaname='public' AND tablename='customer_email_outbox'
                   """)).scalars().all())
                   assert {"r120_legacy_operator_compat", "r120_customer_email_worker_select", "r120_customer_email_worker_update"} <= outbox_policies, outbox_policies
-                  restored_outbox_columns = {item["name"] for item in inspector.get_columns("customer_email_outbox")}
+                  restored_outbox_columns = {item["name"] for item in restore_inspector.get_columns("customer_email_outbox")}
                   assert "last_worker_id" in restored_outbox_columns, restored_outbox_columns
-                  restored_outbox_checks = {item["name"] for item in inspector.get_check_constraints("customer_email_outbox")}
+                  restored_outbox_checks = {item["name"] for item in restore_inspector.get_check_constraints("customer_email_outbox")}
                   assert "ck_customer_email_outbox_last_worker_id" in restored_outbox_checks, restored_outbox_checks
+                  restored_outbox_indexes = {item["name"] for item in restore_inspector.get_indexes("customer_email_outbox")}
+                  assert "ix_customer_email_outbox_last_worker_status" in restored_outbox_indexes, restored_outbox_indexes
                   restored_outbox_trigger = conn.scalar(text("""
                       SELECT EXISTS (
                         SELECT 1 FROM pg_trigger
