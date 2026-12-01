@@ -121,3 +121,38 @@
              with session_factory.begin() as db:
 +                _set_worker_context(db, worker_id)
                  mark_customer_email_sent(
+--- a/customer_export_archive.py
++++ b/customer_export_archive.py
+@@ -33,17 +33,31 @@
+ _FORBIDDEN_FIELD_NAMES = {
+     "password_hash", "broker_credentials", "user_sessions", "customer_action_tokens",
+     "customer_email_outbox", "auth_attempts", "operator_totp_state", "system_safety_state",
+     "raw_payload", "pending_payload", "api_key", "api_secret", "secret_key",
+ }
+ 
++_FORBIDDEN_FIELD_FRAGMENTS = (
++    "password", "secret", "credential", "token", "privatekey", "signingkey",
++    "authorization", "cookie", "csrf", "totp", "mfa",
++)
++
++
++def _normalized_field_name(value: str) -> str:
++    """Normalize key spelling so camelCase and punctuation cannot bypass checks."""
++    return re.sub(r"[^a-z0-9]", "", value.lower())
++
+ 
+ def _reject_forbidden_fields(value: Any) -> None:
+     """Reject secret-bearing keys anywhere in the export payload."""
+     if isinstance(value, Mapping):
+         for key, child in value.items():
+-            if isinstance(key, str) and key.lower() in _FORBIDDEN_FIELD_NAMES:
+-                raise CustomerExportArchiveError("Export payload contains a forbidden security field")
++            if isinstance(key, str):
++                normalized = _normalized_field_name(key)
++                forbidden_names = {_normalized_field_name(name) for name in _FORBIDDEN_FIELD_NAMES}
++                if normalized in forbidden_names or any(fragment in normalized for fragment in _FORBIDDEN_FIELD_FRAGMENTS):
++                    raise CustomerExportArchiveError("Export payload contains a forbidden security field")
+             _reject_forbidden_fields(child)
+     elif isinstance(value, (list, tuple)):
+         for child in value:
+             _reject_forbidden_fields(child)
