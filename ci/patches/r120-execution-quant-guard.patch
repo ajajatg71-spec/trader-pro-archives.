@@ -182,7 +182,7 @@
      volatility_pct = float(volatility_pct)
 --- a/tests/test_quant_sizing.py
 +++ b/tests/test_quant_sizing.py
-@@ -46,3 +46,31 @@
+@@ -46,3 +46,30 @@
          estimate_pretrade_tca(notional=1000, spread_pct=float("nan"))
      with pytest.raises(ValueError):
          estimate_pretrade_tca(notional=1000, adv_usd=0)
