@@ -51,7 +51,7 @@ def _drawdown_diagnostics(equity_curve: list[float]) -> dict:
             "start_index": row["start_index"], "peak_index": row["peak_index"],
             "trough_index": row["trough_index"],
             "recovery_index": recovery_index if recovered else None,
-            "duration_bars": max(0, end_index - row["start_index"]),
+            "duration_bars": max(0, end_index - row["start_index"] + (0 if recovered else 1)),
             "depth_pct": round((row["trough_equity"] / row["peak_equity"] - 1.0) * 100.0, 4),
             "recovered": recovered,
         })
@@ -93,6 +93,9 @@ def _drawdown_diagnostics(equity_curve: list[float]) -> dict:
 
 def _tail_risk_diagnostics(returns: list[float]) -> dict:
     """Historical daily VaR/CVaR at 95%; loss magnitudes are positive percentages."""
+    if any(isinstance(value, bool) or not isinstance(value, (int, float))
+           or not isfinite(float(value)) or value <= -1.0 for value in returns):
+        raise ValueError("returns must be finite numeric values greater than -100%")
     risk = var_cvar(returns, level=0.95)
     if risk is None:
         return {"status": "INSUFFICIENT_OBSERVATIONS", "observations": len(returns),
