@@ -554,6 +554,18 @@ jobs:
           cd "$TRADER_PRO_SOURCE"
           DATABASE_URL="" python -m pytest -q tests/test_strategy_engine.py tests/test_strategy_service.py tests/test_strategy_router.py
 
+      - name: Redact research-cycle strategy exceptions
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch_file="$GITHUB_WORKSPACE/ci/patches/r120-research-cycle-error-redaction.patch"
+          test -s "$patch_file"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          python -m py_compile "$TRADER_PRO_SOURCE/research_v1/strategies/cycle.py" "$GITHUB_WORKSPACE/ci/tests/test_research_cycle_error_redaction.py"
+          cd "$TRADER_PRO_SOURCE"
+          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q "$GITHUB_WORKSPACE/ci/tests/test_research_cycle_error_redaction.py"
+
       - name: Set up Node.js for React/PWA validation
         uses: actions/setup-node@v4
         with:
