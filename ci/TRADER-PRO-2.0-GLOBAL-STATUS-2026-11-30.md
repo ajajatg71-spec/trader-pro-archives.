@@ -509,3 +509,14 @@ Le runner `ci/neon_r120_online_migration.py` vérifie maintenant le rôle Postgr
 5. **Phase 12 :** aucun secret Alpaca Paper configuré dans ce lot, aucun ordre Paper ; Live reste désactivé.
 
 Aucun changement sur `main`, aucune fusion de PR #1, aucune écriture Neon, aucun fournisseur email réel, aucun ordre broker et aucune activation publique SaaS.
+
+
+## Addendum R187 — verrou de rôle Neon, contre-test avant Alembic (2 décembre 2026)
+
+- Le runner Neon refuse désormais tout `current_user` différent de `trader_pro_ci`, en plus de ses contrôles d'endpoint, base, pilote psycopg3, TLS, version PostgreSQL, révision Alembic et FORCE RLS.
+- Nouveau test `test_migration_runner_refuses_unexpected_role_before_alembic_upgrade` : sur la révision de départ `f19a6c3d8b42`, un rôle inattendu doit être refusé avant tout appel à `command.upgrade`. Le test fait échouer explicitement Alembic s'il est appelé.
+- Publication sur `ci/r120-saas-readiness` : commit `f3974dc6478092e07fc7a40c4dc5c5d707ba406d`. Le fichier a été relu après publication.
+- Contre-validation locale isolée du runner et de ses tests : **11 passed** (0,28 s) ; `py_compile` réussi. Les accès DB sont simulés par des objets de test ; aucune connexion Neon ni migration réelle n'a été tentée.
+- Le workflow R120 inclut `ci/tests/**` dans ses déclencheurs et exécute explicitement `py_compile` puis `pytest` sur ce fichier. Le résultat de l'exécution GitHub Actions déclenchée par ce push n'est pas accessible dans les résultats remontés au moment de ce rapport : **ne pas annoncer de succès CI post-commit**.
+- R120 est à 603 commits devant `main` et à zéro derrière ; SHA de `main` inchangé : `22e4c7ffc43fb0dd5d3277a4822fa17f710774f6`. PR #1 reste ouverte en brouillon et non fusionnée.
+- Garde-fous inchangés : aucune écriture/migration Neon, aucun changement de `main`, aucun email réel, aucun ordre Paper/Live et aucune activation publique SaaS.
