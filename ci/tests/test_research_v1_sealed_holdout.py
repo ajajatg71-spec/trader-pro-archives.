@@ -99,3 +99,20 @@ def test_holdout_evaluator_cannot_return_raw_dataset_fields(tmp_path):
         vault.evaluate_once(family_id="momentum-vault", fingerprint=sealed["fingerprint"],
                             evaluator=lambda raw: {"net_return_pct": 1.0, "bars": raw.decode()})
     assert vault.report("momentum-vault")["status"] == "FAILED"
+
+
+def test_holdout_refuses_evaluation_if_staging_plaintext_reappears(tmp_path):
+    registry = _registry(tmp_path)
+    source = tmp_path / "holdout.bin"
+    source.write_bytes(b"unique holdout bytes")
+    vault = SealedHoldoutVault(tmp_path / "vault", registry)
+    sealed = vault.seal_dataset(source, family_id="momentum-vault")
+    source.write_bytes(b"reintroduced plaintext copy")
+    with pytest.raises(ValueError, match="plaintext source has reappeared"):
+        vault.evaluate_once(family_id="momentum-vault", fingerprint=sealed["fingerprint"],
+                            evaluator=lambda raw: {"net_return_pct": 1.0})
+    assert vault.report("momentum-vault")["attempted"] is False
+    source.unlink()
+    result = vault.evaluate_once(family_id="momentum-vault", fingerprint=sealed["fingerprint"],
+                                 evaluator=lambda raw: {"net_return_pct": 1.0})
+    assert result["status"] == "SUCCEEDED"
