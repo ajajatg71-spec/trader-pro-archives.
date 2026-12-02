@@ -50,3 +50,14 @@ class ExecutionCostTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_sell_quote_is_adverse_and_exact_participation_cap_is_allowed():
+    model = {"spread_bps": 10, "impact_bps": 20,
+             "min_commission": 0.0, "max_participation": 0.1}
+    sell = quote_execution(side="sell", reference_price=100, quantity=10, volume=100,
+                           fee_rate=0.0001, base_slippage=0.0001, model=model)
+    assert sell["fill_price"] < 100
+    assert sell["participation_rate"] == 0.1
+    assert sell["spread_cost"] > 0
+    assert sell["market_impact_cost"] > 0
