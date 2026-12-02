@@ -592,6 +592,16 @@ jobs:
           cd "$TRADER_PRO_SOURCE"
           PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q tests/test_research_v1_execution_costs.py tests/test_research_v1_experiment_registry.py tests/test_research_v1_sealed_holdout.py tests/test_continuous_oos_cost_stress.py tests/test_walk_forward_parameter_search.py tests/test_research_v1_portfolio_backtest.py
 
+      - name: Validate historical FX and point-in-time universe contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          install -D "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/historical_data_contract.py" "$TRADER_PRO_SOURCE/research_v1/validation/historical_data_contract.py"
+          install -D "$GITHUB_WORKSPACE/ci/tests/test_historical_data_contract.py" "$TRADER_PRO_SOURCE/tests/test_historical_data_contract.py"
+          python -m py_compile "$TRADER_PRO_SOURCE/research_v1/validation/historical_data_contract.py" "$TRADER_PRO_SOURCE/tests/test_historical_data_contract.py"
+          cd "$TRADER_PRO_SOURCE"
+          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q tests/test_historical_data_contract.py tests/test_research_v1_execution_costs.py tests/test_research_v1_experiment_registry.py tests/test_research_v1_sealed_holdout.py tests/test_continuous_oos_cost_stress.py
+
       - name: Set up Node.js for React/PWA validation
         uses: actions/setup-node@v4
         with:
