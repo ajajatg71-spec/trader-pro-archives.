@@ -151,14 +151,6 @@ jobs:
           python -m py_compile "$TRADER_PRO_SOURCE/routers/portfolio_lab_public.py"
           echo "R119 payload checksum verified and installed."
 
-      - name: Verify provider exception redaction in legacy 13F endpoint
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$TRADER_PRO_SOURCE"
-          python -m py_compile routers/dashboard.py tests/test_dashboard_router.py
-          python -m pytest -q tests/test_dashboard_router.py
-
       - name: Apply additive R120-B1 identity models, migration and tests
         shell: bash
         run: |
@@ -408,6 +400,15 @@ jobs:
           # application routes must never be treated as part of the customer API.
           export TRADER_CUSTOMER_HOST_MODE=isolated
           TRADER_CUSTOMER_HOST_MODE=isolated python "$TRADER_PRO_SOURCE/scripts/customer_deployment_preflight.py"
+
+      - name: Verify provider exception redaction in legacy 13F endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$TRADER_PRO_SOURCE"
+          python -m py_compile routers/dashboard.py tests/test_dashboard_router.py
+          python -m pytest -q tests/test_dashboard_router.py
+
       - name: Apply R120 tenant-security hardening and expanded regression gates
         shell: bash
         run: |
