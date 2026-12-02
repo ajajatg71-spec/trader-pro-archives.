@@ -22,7 +22,8 @@ def apply_corporate_actions(*, positions: Mapping, cash_by_currency: Mapping, ev
     batch=validate_corporate_action_batch(events)
     pos=deepcopy(dict(positions)); cash={str(k):_num(v,f"cash.{k}") for k,v in cash_by_currency.items()}
     applied=set(applied_event_ids)
-    # Apply splits before cash dividends on the same ex-date so dividend entitlement uses post-split shares.\n    for e in sorted(batch,key=lambda x:(x.ex_date,x.symbol,0 if x.action_type=="split" else 1,x.event_id or "")):
+    # Apply splits before cash dividends on the same ex-date so dividend entitlement uses post-split shares.
+    for e in sorted(batch,key=lambda x:(x.ex_date,x.symbol,0 if x.action_type=="split" else 1,x.event_id or "")):
         if not e.event_id: raise ValueError("stable provider event_id required")
         identity=f"{e.source.strip()}:{e.event_id.strip()}"
         if identity in applied or e.ex_date!=session_date: continue
