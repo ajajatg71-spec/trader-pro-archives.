@@ -21,7 +21,7 @@ def main() -> int:
     lines = source.splitlines(keepends=True)
     candidates: list[tuple[int, int, str]] = []
     for index, line in enumerate(lines):
-        if re.search(r"except\\s+Exception\\s+as\\s+e\\s*:", line):
+        if re.search(r"except\s+Exception\s+as\s+e\s*:", line):
             for target in range(index + 1, min(index + 9, len(lines))):
                 if "errors.append({" in lines[target]:
                     candidates.append((index, target, lines[target]))
@@ -33,7 +33,7 @@ def main() -> int:
         )
 
     _, target, line = candidates[0]
-    expression = re.compile(r"errors\\.append\\(\\{[^\\n]*?\\}\\)")
+    expression = re.compile(r"errors\.append\(\{[^\n]*?\}\)")
     replacement = (
         'errors.append({"strategy": name, "error": "Erreur interne de stratégie", '
         '"error_code": "STRATEGY_INTERNAL_ERROR", '
