@@ -89,3 +89,29 @@ Le coffre garantit le flux de scellement et les règles de lecture/évaluation d
 
 ### Réserve Neon
 Dans le job PG18 du run #386, le smoke Neon facultatif a encore refusé la DSN avec `pinned Neon DSN preflight mismatch (sslmode, host, database, username_present, password_present)`. Le contrôle est toléré pour ne pas bloquer les validations locales indépendantes ; aucune migration ou écriture Neon n'a été tentée. Le succès global CI ne signifie pas que Neon est connecté ou migré.
+
+
+## 5. R201 — correction des comparaisons multiples
+
+Le registre d'expériences stocke désormais `validation_p_value` avec chaque essai lorsqu'une p-value de validation pré-spécifiée est fournie. Cette p-value fait partie de l'empreinte immuable de l'essai. Le code ne fabrique pas de p-values : leur calcul statistique et leur validité restent sous la responsabilité du protocole qui enregistre l'essai.
+
+Le rapport de famille calcule et expose :
+- les p-values ajustées **Holm** (contrôle du risque familial) ;
+- les q-values **Benjamini–Hochberg** (contrôle FDR, avec ses hypothèses de dépendance) ;
+- les indicateurs de seuil à 5 %, sans activer automatiquement une stratégie ;
+- le nombre total d'essais de la famille, le nombre de p-values enregistrées et le nombre d'essais sans p-value.
+
+Le dénominateur des corrections inclut **tous les essais enregistrés** dans la famille. Les essais sans p-value sont conservativement considérés comme non significatifs (`p=1`) pour le dénominateur, afin de ne pas réduire artificiellement le nombre de comparaisons. Les p-values doivent provenir de tests pré-spécifiés valides ; les essais manuels ou non enregistrés restent une source de biais. L'extension SQLite ajoute la colonne `validation_p_value` aux bases existantes sans réécrire leurs anciens enregistrements ni leurs hashes.
+
+### Preuve R201
+- CI [#388](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46926487418) : **SUCCESS**, première intégration des corrections Holm/BH.
+- CI [#390](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46927031117) : **SUCCESS**, commit `f7e93d8d83495e8ee8a762a0dd57fcfee88a9efb`.
+- Trois jobs terminés avec succès : PostgreSQL 16, 18 et 19 (19 reste un canary expérimental).
+- **49 tests ciblés réussis par version**, incluant les coûts/liquidité, le replay OOS, le drawdown/CVaR, le coffre sealed holdout, l'append-only, les migrations de schéma, les valeurs de référence Holm/BH et le dénominateur couvrant les essais sans p-value.
+- Contrôle croisé local : les exemples de référence Holm/BH concordent avec `statsmodels`. Ce contrôle indépendant complète les tests, sans remplacer la validation des hypothèses des p-values.
+
+### Limites statistiques
+Les corrections ne corrigent pas des p-values mal spécifiées, des données biaisées, le survivorship bias, des essais non consignés ou une stratégie choisie après consultation répétée du holdout. Holm fournit un contrôle familial robuste à la dépendance sous ses conditions usuelles ; Benjamini–Hochberg suppose l'indépendance ou une dépendance positive appropriée. Les rapports restent des diagnostics de recherche, pas une preuve de performance future.
+
+### Réserve Neon — run #390
+Le smoke Neon facultatif de la lane PG18 affiche encore dans les logs le refus du runner strict : `pinned Neon DSN preflight mismatch (sslmode, host, database, username_present, password_present)`. Le job global reste vert parce que ce contrôle externe est facultatif et toléré ; **aucune migration Neon n'a été tentée**. Le résultat CI valide la matrice locale PostgreSQL, pas la connexion en ligne Neon.
