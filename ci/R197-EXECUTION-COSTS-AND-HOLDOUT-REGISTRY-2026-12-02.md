@@ -34,7 +34,7 @@ Limite : ce registre est une preuve d'audit locale, pas une frontière de sécur
 ## Validation
 - Tests locaux sur source R280 reconstruite et patch R197 : **51 tests réussis** (coûts, registre, continuité OOS, walk-forward, portefeuille et scoreboard).
 - Rejeu exact des étapes CI R197 sur une reconstruction propre de l'archive de base : patch dry-run/application, installation des payloads et **34 tests réussis**.
-- GitHub Actions R120 #365 déclenché sur le commit `0297e50c775f75f950f5fa9f7938dff7f2c20576` ; statut à vérifier avant de déclarer la CI verte.
+- GitHub Actions R120 #367 (run `46918119648`) déclenché sur le commit `5c17abceabf38dfd2e6800e0ae9539f01b3fc0e7` ; statut `in_progress` à la dernière vérification. Les runs #365 et #366 ont été annulés par les pushes successifs avant d'achever la matrice. Ne pas annoncer CI verte avant le résultat #367.
 
 ## Portes restantes
 1. Fournir des données de spread et volume de meilleure granularité (intraday/quote), et calibrer l'impact sur fills réels Paper sans envoyer d'ordres.
