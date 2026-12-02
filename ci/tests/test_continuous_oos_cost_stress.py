@@ -76,3 +76,21 @@ def test_rejects_non_contiguous_oos_folds(continuous_inputs):
     broken[1]["test_start_index"] += 1
     with pytest.raises(ValueError, match="contiguës"):
         run_continuous_oos("low_volatility", bars, broken, cost_multipliers=(1.0,))
+
+
+def test_continuous_oos_passes_spread_impact_and_minimum_commission_to_fills(continuous_inputs):
+    bars, folds = continuous_inputs
+    report = run_continuous_oos(
+        "low_volatility", bars, folds, initial_cash=50000, warmup=60,
+        cost_multipliers=(1.0, 2.0),
+        execution_cost_model={
+            "spread_bps": 8, "impact_bps": 12,
+            "min_commission": 1.0, "max_participation": 0.1,
+        },
+        bootstrap_samples=200, bootstrap_block_size=5,
+    )
+    base, stress = report["cost_scenarios"]
+    assert base["spread_cost_total"] > 0
+    assert base["market_impact_cost_total"] > 0
+    assert stress["spread_cost_total"] >= base["spread_cost_total"]
+    assert stress["market_impact_cost_total"] >= base["market_impact_cost_total"]
