@@ -206,7 +206,7 @@ class SealedHoldoutVault:
         claim_id = str(uuid.uuid4())
         with self._connect() as db:
             dataset = db.execute("""
-                SELECT d.object_name, d.byte_size, r.fingerprint AS retired_fingerprint
+                SELECT d.object_name, d.byte_size, d.source_path, r.fingerprint AS retired_fingerprint
                 FROM sealed_datasets d LEFT JOIN source_retirements r ON r.fingerprint=d.fingerprint
                 WHERE d.fingerprint=?
             """, (fingerprint,)).fetchone()
@@ -214,6 +214,9 @@ class SealedHoldoutVault:
                 raise ValueError("sealed holdout dataset not found")
             if dataset["retired_fingerprint"] is None:
                 raise ValueError("staging plaintext source has not been retired")
+            staged_source = Path(dataset["source_path"])
+            if staged_source.exists() or staged_source.is_symlink():
+                raise ValueError("staging plaintext source has reappeared")
             db.execute("INSERT INTO holdout_attempts VALUES (?, ?, ?, ?)",
                        (claim_id, family_id, fingerprint, _utc_now()))
 
