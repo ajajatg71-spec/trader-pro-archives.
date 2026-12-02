@@ -533,3 +533,23 @@ Aucun changement sur `main`, aucune fusion de PR #1, aucune écriture Neon, aucu
 - À ce point, la branche était 608 commits devant `main`, zéro derrière ; SHA `main` inchangé. Le présent addendum ne change aucun garde-fou de déploiement, DB ou broker.
 
 Ce correctif ne clôt pas R120-F : la revue exhaustive des 73 routes, 27 candidats SQLAlchemy et 427 sorties externes candidates reste ouverte, de même que les tests réels proxy/TLS/cookies/Origin/CSRF, charge/abus/rollback, et les approbations sécurité/confidentialité. Aucun changement `main`, aucune fusion PR #1, aucune écriture Neon, aucun email réel, aucun ordre Paper/Live et aucune activation SaaS publique.
+
+
+## Addendum R189 — revue de fuite 13F et statut de la migration Neon (2 décembre 2026)
+
+### Code et validation ciblée
+
+- R120-F : revue manuelle de `routers/dashboard.py` a confirmé que POST `/api/follow` exposait le texte d'exception 13F côté réponse et dans l'historique.
+- Le correctif maintenant publié supprime le texte fournisseur de la réponse, écrit un message fixe et seulement le nom de classe dans l'historique, et supprime le chaînage de l'exception avec `from None`.
+- Commits : patch `76f5fde312f2a2abbd90f34fc9f2a03ceb24770e`, mise à jour workflow `09b327a6ae72acaabe738540b53b71aea97ca4e4`, suppression du contexte d'exception `87be33e4b693369b2e6dda3d1978e5396c78ba2b`.
+- La source complète R280 a été téléchargée ; checksum vérifié : `6f3ab02dfe308e234148db616399cf0757f4cd4c6762e82651f6dfaa5c54a02a`. Le patch passe en dry-run et s'applique ; `py_compile` passe ; le module ciblé passe **3 tests** sous Python local 3.13.5.
+- Le workflow applique le patch avant le test dashboard dédié. La CI post-push reste à confirmer ; aucun succès PostgreSQL 16/18 n'est revendiqué pour ce correctif.
+
+### Neon — décision opérationnelle
+
+- La branche `trader-pro-r120-saas-validation` du projet isolé `trader-pro-ci-validation-2026-11-26` a été relue : READY, PostgreSQL 18.7, rôle `trader_pro_ci`, DB `trader_pro_test`, Alembic `f19a6c3d8b42`, 17 tables, 0 table RLS, `written_data_bytes=0`.
+- La migration vers `9f120e3a2026` est toujours nécessaire pour attester la chaîne Alembic sur Neon. Elle **n'a pas été lancée** : le run R120 #325 avait confirmé l'absence du secret `TRADER_PRO_R120_VALIDATION_DATABASE_URL`, et l'état actuel de la base montre toujours la révision initiale.
+- Ne pas contourner le runner officiel avec du SQL manuel. Le runner vérifie l'endpoint isolé, le nom de base, le rôle exact `trader_pro_ci`, PostgreSQL 18, le pilote psycopg3, TLS, la révision de départ et les 14 tables FORCE RLS.
+- Le secret doit être ajouté dans GitHub Settings → Secrets and variables → Actions, sur le dépôt `ajajatg71-spec/trader-pro-archives.`, avec la DSN directe de la branche de validation ; ne jamais la partager dans le chat. Une fois ce secret présent, le workflow R120 peut exécuter le runner.
+- Aucune migration, aucune écriture Neon, aucune modification de `main`, aucun merge PR #1, aucun ordre broker, aucun email réel.
+
