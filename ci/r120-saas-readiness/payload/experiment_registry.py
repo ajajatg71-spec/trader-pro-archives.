@@ -39,6 +39,16 @@ class ResearchExperimentRegistry:
                     claim_id TEXT PRIMARY KEY, family_id TEXT NOT NULL UNIQUE,
                     holdout_fingerprint TEXT NOT NULL, claimed_at TEXT NOT NULL
                 );
+                CREATE UNIQUE INDEX IF NOT EXISTS ux_final_holdout_claims_fingerprint
+                    ON final_holdout_claims(holdout_fingerprint);
+                CREATE TRIGGER IF NOT EXISTS research_trials_no_holdout_reuse
+                BEFORE INSERT ON research_trials
+                WHEN EXISTS (SELECT 1 FROM final_holdout_claims WHERE holdout_fingerprint = NEW.dataset_fingerprint)
+                BEGIN SELECT RAISE(ABORT, 'dataset fingerprint is reserved as final holdout'); END;
+                CREATE TRIGGER IF NOT EXISTS final_holdout_no_development_reuse
+                BEFORE INSERT ON final_holdout_claims
+                WHEN EXISTS (SELECT 1 FROM research_trials WHERE dataset_fingerprint = NEW.holdout_fingerprint)
+                BEGIN SELECT RAISE(ABORT, 'holdout fingerprint was used by development'); END;
                 CREATE TABLE IF NOT EXISTS final_holdout_results (
                     claim_id TEXT PRIMARY KEY REFERENCES final_holdout_claims(claim_id),
                     result_json TEXT NOT NULL, result_hash TEXT NOT NULL, recorded_at TEXT NOT NULL
@@ -75,6 +85,9 @@ class ResearchExperimentRegistry:
         with self._connect() as db:
             if db.execute("SELECT 1 FROM final_holdout_claims WHERE family_id=?", (record["family_id"],)).fetchone():
                 raise ValueError("research family is frozen after final holdout claim")
+            if db.execute("SELECT 1 FROM final_holdout_claims WHERE holdout_fingerprint=?",
+                          (record["dataset_fingerprint"],)).fetchone():
+                raise ValueError("dataset fingerprint is reserved as a final holdout")
             db.execute("INSERT INTO research_trials VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (record["trial_id"], record["family_id"], record["strategy"], record["parameter_hash"],
                  record["dataset_fingerprint"], record["validation_score"], created_at, record_hash))
@@ -89,9 +102,14 @@ class ResearchExperimentRegistry:
         with self._connect() as db:
             count = db.execute("SELECT COUNT(*) FROM research_trials WHERE family_id=?", (family_id.strip(),)).fetchone()[0]
             if not count: raise ValueError("at least one registered development trial is required before holdout claim")
-            overlap = db.execute("SELECT 1 FROM research_trials WHERE family_id=? AND dataset_fingerprint=?",
-                                 (family_id.strip(), holdout_fingerprint.strip())).fetchone()
-            if overlap: raise ValueError("final holdout fingerprint was already used by a development trial")
+            overlap = db.execute("SELECT 1 FROM research_trials WHERE dataset_fingerprint=? LIMIT 1",
+                                 (holdout_fingerprint.strip(),)).fetchone()
+            if overlap:
+                raise ValueError("final holdout fingerprint was used by development data in a research family")
+            already_claimed = db.execute("SELECT 1 FROM final_holdout_claims WHERE holdout_fingerprint=?",
+                                         (holdout_fingerprint.strip(),)).fetchone()
+            if already_claimed:
+                raise ValueError("final holdout fingerprint has already been claimed by another research family")
             db.execute("INSERT INTO final_holdout_claims VALUES (?, ?, ?, ?)",
                 (claim_id, family_id.strip(), holdout_fingerprint.strip(), datetime.now(timezone.utc).isoformat()))
         return claim_id
