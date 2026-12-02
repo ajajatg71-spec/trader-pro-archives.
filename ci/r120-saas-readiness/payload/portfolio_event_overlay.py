@@ -15,9 +15,10 @@ def _num(value, label, positive=False):
     return n
 
 def apply_corporate_actions(*, positions: Mapping, cash_by_currency: Mapping, events: Iterable[CorporateActionEvent],
-                            session_date: date, applied_event_ids: Iterable[str]=()) -> dict:
+                            session_date: date, as_of: datetime, applied_event_ids: Iterable[str]=()) -> dict:
     """Apply ex-date splits/dividends to a copied snapshot; event IDs make resume idempotent."""
     if isinstance(session_date,datetime) or not isinstance(session_date,date): raise ValueError("session_date must be a date")
+    if not isinstance(as_of,datetime) or as_of.tzinfo is None or as_of.utcoffset() is None: raise ValueError("as_of must be a timezone-aware session timestamp")
     batch=validate_corporate_action_batch(events)
     pos=deepcopy(dict(positions)); cash={str(k):_num(v,f"cash.{k}") for k,v in cash_by_currency.items()}
     applied=set(applied_event_ids)
@@ -25,6 +26,7 @@ def apply_corporate_actions(*, positions: Mapping, cash_by_currency: Mapping, ev
         if not e.event_id: raise ValueError("stable provider event_id required")
         identity=f"{e.source.strip()}:{e.event_id.strip()}"
         if identity in applied or e.ex_date!=session_date: continue
+        if e.available_at>as_of: raise ValueError("corporate action was not yet available at the session timestamp")
         p=pos.get(e.symbol)
         if p is None: applied.add(identity); continue
         if not isinstance(p,dict) or set(p)!={"qty","avg","held_since","currency"}:
@@ -81,3 +83,38 @@ def apply_universe_transitions(*, active_symbols: Iterable[str], membership_even
         cash[c]=cash.get(c,0.0)+proceeds; pos.pop(symbol)
         settled.append({"symbol":symbol,"qty":qty,"price":price,"currency":c,"source":s["source"].strip(),"proceeds":proceeds})
     return {"active_symbols":sorted(target),"positions":pos,"cash_by_currency":cash,"delisting_settlements":settled}
+
+
+def apply_session_event_batch(*, state: Mapping, session_date: date, session_timestamp: datetime,
+                              corporate_action_events: Iterable[CorporateActionEvent],
+                              membership_events: Iterable[Mapping], universe_id: str,
+                              base_currency: str, fx_quotes: Iterable[Mapping],
+                              max_fx_age_seconds: int, delisting_settlements: Mapping|None=None) -> dict:
+    """Compose event handlers into a serializable per-session overlay.
+
+    This composes existing research helpers; it does not replace simulate_portfolio
+    or claim order/fill engine integration.
+    """
+    required={"active_symbols","positions","cash_by_currency","applied_event_ids"}
+    if not isinstance(state,Mapping) or not required.issubset(state) or set(state)-required-{"last_session_date"}:
+        raise ValueError("event state schema invalid")
+    if not isinstance(session_timestamp,datetime) or session_timestamp.tzinfo is None or session_timestamp.utcoffset() is None:
+        raise ValueError("session_timestamp must be timezone-aware")
+    if isinstance(session_date,datetime) or not isinstance(session_date,date):
+        raise ValueError("session_date must be a date")
+    previous=state.get("last_session_date")
+    if previous is not None and session_date<=date.fromisoformat(previous):
+        raise ValueError("session dates must be strictly increasing across resumes")
+    actions=apply_corporate_actions(positions=state["positions"],cash_by_currency=state["cash_by_currency"],
+        events=corporate_action_events,session_date=session_date,as_of=session_timestamp,
+        applied_event_ids=state["applied_event_ids"])
+    universe=apply_universe_transitions(active_symbols=state["active_symbols"],membership_events=membership_events,
+        universe_id=universe_id,as_of=session_timestamp,positions=actions["positions"],
+        delisting_settlements=delisting_settlements,cash_by_currency=actions["cash_by_currency"])
+    valuation=value_cash_balances(universe["cash_by_currency"],base_currency=base_currency,
+        decision_time=session_timestamp,fx_quotes=fx_quotes,max_age_seconds=max_fx_age_seconds)
+    next_state={"active_symbols":universe["active_symbols"],"positions":universe["positions"],
+        "cash_by_currency":universe["cash_by_currency"],"applied_event_ids":actions["applied_event_ids"],
+        "last_session_date":session_date.isoformat()}
+    return {"state":next_state,"cash_valuation":valuation,
+        "delisting_settlements":universe["delisting_settlements"]}
