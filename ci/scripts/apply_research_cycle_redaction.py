@@ -26,9 +26,16 @@ def main() -> int:
                 if "errors.append({" in lines[target]:
                     candidates.append((index, target, lines[target]))
                     break
+    if len(candidates) == 0:
+        # Some reconstructed baseline revisions already use a different,
+        # non-interpolated error-reporting shape. Do not rewrite an unknown
+        # structure: let the dedicated anti-leak regression test below prove
+        # that provider/credential exception text cannot escape.
+        print("No legacy one-line exception append found; regression gate required.")
+        return 0
     if len(candidates) != 1:
         raise SystemExit(
-            "Refusing source rewrite: expected exactly one research-cycle "
+            "Refusing source rewrite: expected at most one supported research-cycle "
             f"exception append, found {len(candidates)}"
         )
 
