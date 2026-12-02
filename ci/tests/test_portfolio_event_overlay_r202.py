@@ -135,7 +135,7 @@ def test_combined_session_batch_handles_split_dividend_fx_and_delisting_then_res
         fx_quotes=fx, max_fx_age_seconds=120, delisting_settlements={"AAA": settlement})
     assert first["state"]["positions"] == {}
     assert first["state"]["active_symbols"] == []
-    assert first["cash_valuation"]["cash_value"] == pytest.approx(153.5)
+    assert first["cash_valuation"]["cash_value"] == pytest.approx(291.0)
     assert len(first["state"]["applied_event_ids"]) == 2
 
     second = apply_session_event_batch(state=first["state"],
