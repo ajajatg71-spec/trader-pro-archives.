@@ -566,10 +566,15 @@ jobs:
           cd "$TRADER_PRO_SOURCE"
           PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q "$GITHUB_WORKSPACE/ci/tests/test_research_cycle_error_redaction.py"
 
-      - name: Install continuous OOS research validation payload
+      - name: Install continuous OOS and liquidity-aware execution cost payload
         shell: bash
         run: |
           set -euo pipefail
+          install -D "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/execution_costs.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/execution_costs.py"
+          patch_file="$GITHUB_WORKSPACE/ci/patches/r197-portfolio-execution-costs.patch"
+          test -s "$patch_file"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
           install -D "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/continuous_validation.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_validation.py"
           install -D "$GITHUB_WORKSPACE/ci/tests/test_continuous_oos_cost_stress.py" "$TRADER_PRO_SOURCE/tests/test_continuous_oos_cost_stress.py"
           python -m py_compile "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_validation.py" "$TRADER_PRO_SOURCE/tests/test_continuous_oos_cost_stress.py"
@@ -580,12 +585,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          install -D "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/execution_costs.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/execution_costs.py"
           install -D "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/experiment_registry.py" "$TRADER_PRO_SOURCE/research_v1/validation/experiment_registry.py"
-          patch_file="$GITHUB_WORKSPACE/ci/patches/r197-portfolio-execution-costs.patch"
-          test -s "$patch_file"
-          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
-          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
           install -D "$GITHUB_WORKSPACE/ci/tests/test_research_v1_execution_costs.py" "$TRADER_PRO_SOURCE/tests/test_research_v1_execution_costs.py"
           install -D "$GITHUB_WORKSPACE/ci/tests/test_research_v1_experiment_registry.py" "$TRADER_PRO_SOURCE/tests/test_research_v1_experiment_registry.py"
           python -m py_compile "$TRADER_PRO_SOURCE/research_v1/backtesting/execution_costs.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/portfolio_backtest.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_validation.py" "$TRADER_PRO_SOURCE/research_v1/validation/experiment_registry.py"
