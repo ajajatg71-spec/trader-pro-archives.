@@ -62,8 +62,13 @@ class SealedHoldoutVault:
                 CREATE TABLE IF NOT EXISTS sealed_datasets (
                     fingerprint TEXT PRIMARY KEY,
                     object_name TEXT NOT NULL UNIQUE,
+                    source_path TEXT NOT NULL,
                     byte_size INTEGER NOT NULL CHECK(byte_size > 0),
                     sealed_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS source_retirements (
+                    fingerprint TEXT PRIMARY KEY REFERENCES sealed_datasets(fingerprint),
+                    retired_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS holdout_attempts (
                     claim_id TEXT PRIMARY KEY,
@@ -86,6 +91,10 @@ class SealedHoldoutVault:
                 CREATE TRIGGER IF NOT EXISTS sealed_datasets_no_delete_after_attempt BEFORE DELETE ON sealed_datasets
                 WHEN EXISTS (SELECT 1 FROM holdout_attempts WHERE fingerprint=OLD.fingerprint)
                 BEGIN SELECT RAISE(ABORT, 'attempted holdout datasets are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS source_retirements_no_update BEFORE UPDATE ON source_retirements
+                BEGIN SELECT RAISE(ABORT, 'source retirement records are immutable'); END;
+                CREATE TRIGGER IF NOT EXISTS source_retirements_no_delete BEFORE DELETE ON source_retirements
+                BEGIN SELECT RAISE(ABORT, 'source retirement records are immutable'); END;
                 CREATE TRIGGER IF NOT EXISTS holdout_attempts_no_update BEFORE UPDATE ON holdout_attempts
                 BEGIN SELECT RAISE(ABORT, 'holdout attempts are immutable'); END;
                 CREATE TRIGGER IF NOT EXISTS holdout_attempts_no_delete BEFORE DELETE ON holdout_attempts
@@ -101,10 +110,11 @@ class SealedHoldoutVault:
         return "sha256:" + hashlib.sha256(payload).hexdigest()
 
     def seal_dataset(self, source_path: str | Path, *, family_id: str) -> dict:
-        """Copy a final dataset into the vault and reserve its exact-byte hash."""
+        """Move a staged final dataset into the vault and reserve its exact-byte hash."""
         source = Path(source_path)
         if source.is_symlink() or not source.is_file():
             raise ValueError("holdout source must be a regular, non-symlink file")
+        source = source.resolve()
         payload = source.read_bytes()
         if not payload:
             raise ValueError("holdout dataset must not be empty")
@@ -113,6 +123,7 @@ class SealedHoldoutVault:
         object_name = digest + ".sealed"
         target = self.root / object_name
         temp = self.root / ("." + object_name + "." + uuid.uuid4().hex + ".tmp")
+        registry_claimed = False
 
         fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
@@ -131,24 +142,54 @@ class SealedHoldoutVault:
             finally:
                 os.close(dir_fd)
             with self._connect() as db:
-                db.execute("INSERT INTO sealed_datasets VALUES (?, ?, ?, ?)",
-                           (fingerprint, object_name, len(payload), _utc_now()))
+                db.execute("INSERT INTO sealed_datasets VALUES (?, ?, ?, ?, ?)",
+                           (fingerprint, object_name, str(source), len(payload), _utc_now()))
             try:
                 self.registry.claim_final_holdout(family_id=family_id, holdout_fingerprint=fingerprint)
+                registry_claimed = True
             except Exception:
                 with self._connect() as db:
                     db.execute("DELETE FROM sealed_datasets WHERE fingerprint=?", (fingerprint,))
                 target.unlink(missing_ok=True)
                 raise
+
+            source_retired = False
+            try:
+                source.unlink()
+                source_retired = not source.exists()
+                if source_retired:
+                    with self._connect() as db:
+                        db.execute("INSERT INTO source_retirements VALUES (?, ?)", (fingerprint, _utc_now()))
+            except Exception:
+                # The sealed object and unique registry claim remain reserved;
+                # evaluation is blocked until confirm_source_retired succeeds.
+                source_retired = False
         except Exception:
             temp.unlink(missing_ok=True)
+            if not registry_claimed:
+                target.unlink(missing_ok=True)
             raise
         return {
             "fingerprint": fingerprint,
             "byte_size": len(payload),
             "storage_mode": "read_only_file_in_separate_vault_directory",
             "raw_dataset_returned": False,
+            "source_retired": source_retired,
+            "evaluation_ready": source_retired,
         }
+
+    def confirm_source_retired(self, fingerprint: str) -> dict:
+        """Confirm the original staging plaintext has been removed before evaluation."""
+        with self._connect() as db:
+            row = db.execute("SELECT source_path FROM sealed_datasets WHERE fingerprint=?",
+                             (fingerprint,)).fetchone()
+            if row is None:
+                raise ValueError("sealed holdout dataset not found")
+            source = Path(row["source_path"])
+            if source.exists() or source.is_symlink():
+                raise ValueError("staging plaintext source still exists")
+            db.execute("INSERT OR IGNORE INTO source_retirements VALUES (?, ?)", (fingerprint, _utc_now()))
+        return {"fingerprint": fingerprint, "source_retired": True, "evaluation_ready": True}
 
     def evaluate_once(self, *, family_id: str, fingerprint: str,
                       evaluator: Callable[[bytes], dict]) -> dict:
@@ -164,10 +205,15 @@ class SealedHoldoutVault:
             raise ValueError("holdout is not reserved for this research family")
         claim_id = str(uuid.uuid4())
         with self._connect() as db:
-            dataset = db.execute("SELECT object_name, byte_size FROM sealed_datasets WHERE fingerprint=?",
-                                 (fingerprint,)).fetchone()
+            dataset = db.execute("""
+                SELECT d.object_name, d.byte_size, r.fingerprint AS retired_fingerprint
+                FROM sealed_datasets d LEFT JOIN source_retirements r ON r.fingerprint=d.fingerprint
+                WHERE d.fingerprint=?
+            """, (fingerprint,)).fetchone()
             if dataset is None:
                 raise ValueError("sealed holdout dataset not found")
+            if dataset["retired_fingerprint"] is None:
+                raise ValueError("staging plaintext source has not been retired")
             db.execute("INSERT INTO holdout_attempts VALUES (?, ?, ?, ?)",
                        (claim_id, family_id, fingerprint, _utc_now()))
 
