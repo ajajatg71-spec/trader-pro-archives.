@@ -28,6 +28,25 @@ def test_migration_runner_requires_explicit_validation_dsn(monkeypatch):
     with pytest.raises(SystemExit, match="Missing TRADER_PRO_R120_VALIDATION_DATABASE_URL"):
         main()
 
+@pytest.mark.parametrize(
+    ("dsn", "expected_field"),
+    [
+        ("postgresql://user:password@ep-wild-wildflower-bh8owxcl.c-10.eu-central-1.aws.neon.tech/trader_pro_test?sslmode=require", "driver"),
+        ("postgresql+psycopg://user:password@wrong-host.example/trader_pro_test?sslmode=require", "host"),
+        ("postgresql+psycopg://user:password@ep-wild-wildflower-bh8owxcl.c-10.eu-central-1.aws.neon.tech/other?sslmode=require", "database"),
+        ("postgresql+psycopg://user:password@ep-wild-wildflower-bh8owxcl.c-10.eu-central-1.aws.neon.tech/trader_pro_test", "sslmode"),
+    ],
+)
+def test_migration_runner_reports_only_safe_dsn_field_names(monkeypatch, dsn, expected_field):
+    monkeypatch.setenv("TRADER_PRO_R120_VALIDATION_DATABASE_URL", dsn)
+    with pytest.raises(SystemExit) as exc:
+        main()
+    message = str(exc.value)
+    assert expected_field in message
+    assert "user" not in message
+    assert "password" not in message
+    assert "ep-wild-wildflower" not in message
+
 def test_migration_runner_requires_reconstructed_source_root(monkeypatch, tmp_path):
     host = "ep-wild-wildflower-bh8owxcl.c-10.eu-central-1.aws.neon.tech"
     monkeypatch.setenv(
