@@ -5,7 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from research_v1.backtesting.continuous_validation import run_continuous_oos
+from research_v1.backtesting.continuous_validation import (
+    run_continuous_oos, _drawdown_diagnostics, _tail_risk_diagnostics,
+)
 from research_v1.backtesting.walk_forward import run_walk_forward_parameter_search
 
 
@@ -69,6 +71,47 @@ def test_bootstrap_is_reproducible_and_discloses_conditional_limit(continuous_in
     assert first["cost_scenarios"][0]["bootstrap"] == second["cost_scenarios"][0]["bootstrap"]
     assert "does not eliminate" in " ".join(first["limitations"])
 
+
+
+def test_drawdown_episode_depth_duration_and_unrecovered_state_are_reported():
+    report = _drawdown_diagnostics([100.0, 110.0, 99.0, 88.0, 110.0, 121.0, 108.9, 121.0])
+    assert report["max_drawdown_pct"] == -20.0
+    assert report["episode_count"] == 2
+    assert report["recovered_episode_count"] == 2
+    assert report["unrecovered_episode_count"] == 0
+    assert report["max_duration_bars"] == 2
+    assert report["deepest_episodes"][0]["trough_index"] == 3
+
+    open_drawdown = _drawdown_diagnostics([100.0, 95.0, 80.0])
+    assert open_drawdown["unrecovered_episode_count"] == 1
+    assert open_drawdown["deepest_episodes"][0]["recovered"] is False
+    assert open_drawdown["deepest_episodes"][0]["recovery_index"] is None
+
+
+def test_historical_var_cvar_and_bootstrap_confidence_intervals_are_reported(continuous_inputs):
+    bars, folds = continuous_inputs
+    returns = [-0.10, -0.08, -0.06, -0.04, -0.02, -0.01] + [0.001] * 94
+    tail = _tail_risk_diagnostics(returns)
+    assert tail["status"] == "DIAGNOSTIC_ONLY"
+    assert tail["var95_pct"] > 0
+    assert tail["cvar95_pct"] >= tail["var95_pct"]
+
+    report = run_continuous_oos(
+        "low_volatility", bars, folds, initial_cash=50000, warmup=60,
+        cost_multipliers=(1.0,), bootstrap_samples=200, bootstrap_block_size=5,
+    )
+    scenario = report["cost_scenarios"][0]
+    assert scenario["tail_risk_status"] in {"DIAGNOSTIC_ONLY", "INSUFFICIENT_OBSERVATIONS"}
+    assert "drawdown_diagnostics" in scenario
+    assert "max_drawdown_ci_95_pct" in scenario["bootstrap"]
+    assert "cvar95_ci_95_pct" in scenario["bootstrap"]
+
+
+def test_drawdown_rejects_non_positive_or_non_finite_equity():
+    with pytest.raises(ValueError, match="finite positive"):
+        _drawdown_diagnostics([100.0, float("nan")])
+    with pytest.raises(ValueError, match="finite positive"):
+        _drawdown_diagnostics([100.0, 0.0])
 
 def test_rejects_non_contiguous_oos_folds(continuous_inputs):
     bars, folds = continuous_inputs
