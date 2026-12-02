@@ -87,7 +87,7 @@ jobs:
             ci/patches/postgres-restore-check-constraint-canonicalization.patch \
             ci/patches/r114-backend.patch \
             ci/patches/r115-operator-auth-atomic-throttle.patch \
-            ci/patches/r115-deployment-preflight-hardening.patch
+            ci/patches/r115-deployment-preflight-hardening.patch \
             ci/patches/r120-dashboard-provider-error-redaction.patch
           do
             test -s "$GITHUB_WORKSPACE/$patch_file"
