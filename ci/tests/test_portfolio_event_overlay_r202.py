@@ -41,3 +41,51 @@ def test_future_delisting_settlement_is_rejected():
  settlement={"price":12.5,"currency":"USD","source":"vendor","available_at":T+timedelta(seconds=1)}
  with pytest.raises(ValueError,match="not yet available"):
   apply_universe_transitions(active_symbols=["AAA"],membership_events=ev,universe_id="IDX",as_of=T,positions=pos(),delisting_settlements={"AAA":settlement})
+
+
+def test_late_published_corporate_action_is_not_applied_to_past_session():
+    late=CorporateActionEvent("AAA","split",date(2025,1,2),T+timedelta(seconds=1),
+        "vendor",split_ratio=2,event_id="late-split")
+    with pytest.raises(ValueError,match="not yet available"):
+        apply_corporate_actions(positions={"AAA":position()},cash_by_currency={"USD":0},
+            events=[late],session_date=date(2025,1,2),as_of=T)
+
+
+def test_combined_session_events_resume_without_double_application():
+    split=CorporateActionEvent("AAA","split",date(2025,1,2),T-timedelta(days=1),
+        "vendor",split_ratio=2,event_id="split-combined")
+    dividend=CorporateActionEvent("AAA","dividend",date(2025,1,2),T-timedelta(days=1),
+        "vendor",cash_amount="1.25",currency="USD",event_id="dividend-combined")
+    memberships=[member("AAA","ADD",T-timedelta(days=10),event_id="member-add"),
+        member("AAA","REMOVE",T-timedelta(days=1),event_id="member-remove")]
+    settlement={"price":12.5,"currency":"USD","source":"delisting-vendor",
+        "available_at":T-timedelta(hours=1)}
+    fx=[{"base_currency":"EUR","quote_currency":"USD","rate":1.1,
+        "observed_at":T-timedelta(minutes=1),"available_at":T-timedelta(seconds=30),
+        "source":"fx-vendor"}]
+    initial={"active_symbols":["AAA"],"positions":{"AAA":position()},
+        "cash_by_currency":{"USD":5,"EUR":10},"applied_event_ids":[]}
+    first=apply_session_event_batch(state=initial,session_date=date(2025,1,2),
+        session_timestamp=T,corporate_action_events=[split,dividend],membership_events=memberships,
+        universe_id="IDX",base_currency="USD",fx_quotes=fx,max_fx_age_seconds=120,
+        delisting_settlements={"AAA":settlement})
+    assert first["state"]["positions"]=={}
+    assert first["state"]["active_symbols"]==[]
+    assert first["cash_valuation"]["cash_value"]==pytest.approx(153.5)
+    assert len(first["state"]["applied_event_ids"])==2
+    second=apply_session_event_batch(state=first["state"],session_date=date(2025,1,3),
+        session_timestamp=T+timedelta(days=1),corporate_action_events=[split,dividend],
+        membership_events=memberships,universe_id="IDX",base_currency="USD",
+        fx_quotes=fx,max_fx_age_seconds=172800,delisting_settlements={"AAA":settlement})
+    assert second["state"]["cash_by_currency"]==first["state"]["cash_by_currency"]
+    assert second["state"]["applied_event_ids"]==first["state"]["applied_event_ids"]
+    assert second["state"]["positions"]=={}
+
+
+def test_combined_session_rejects_non_monotonic_resume():
+    state={"active_symbols":[],"positions":{},"cash_by_currency":{"USD":10},
+        "applied_event_ids":[],"last_session_date":"2025-01-02"}
+    with pytest.raises(ValueError,match="strictly increasing"):
+        apply_session_event_batch(state=state,session_date=date(2025,1,2),
+            session_timestamp=T,corporate_action_events=[],membership_events=[],
+            universe_id="IDX",base_currency="USD",fx_quotes=[],max_fx_age_seconds=0)
