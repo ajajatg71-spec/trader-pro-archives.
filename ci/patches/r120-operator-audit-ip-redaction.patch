@@ -1,0 +1,10 @@
+--- a/routers/operator.py
++++ b/routers/operator.py
+@@ -63,7 +63,7 @@
+         code = request.headers.get("x-operator-totp", "")
+         matched_counter = totp_counter_verifier(operator_totp_secret, code) if code else None
+         if not (password_ok and matched_counter is not None):
+-            history_writer("operator_auth", f"Accès opérateur refusé depuis {ip}")
++            history_writer("operator_auth", "Accès opérateur refusé")
+             raise HTTPException(401, "Authentification opérateur invalide",
+                                 headers={"WWW-Authenticate": "Basic"})

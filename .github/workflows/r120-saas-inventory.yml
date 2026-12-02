@@ -838,9 +838,13 @@ jobs:
           test -s "$monitor_patch"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$monitor_patch"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$monitor_patch"
-          python -m py_compile "$TRADER_PRO_SOURCE/app.py" "$TRADER_PRO_SOURCE/routers/authentication.py" "$TRADER_PRO_SOURCE/routers/operator.py" "$TRADER_PRO_SOURCE/tests/test_auth_router.py" "$TRADER_PRO_SOURCE/tests/test_operator_router.py"
+          privacy_patch="$GITHUB_WORKSPACE/ci/patches/r120-operator-audit-ip-redaction.patch"
+          test -s "$privacy_patch"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$privacy_patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$privacy_patch"
+          python -m py_compile "$TRADER_PRO_SOURCE/app.py" "$TRADER_PRO_SOURCE/routers/authentication.py" "$TRADER_PRO_SOURCE/routers/operator.py" "$TRADER_PRO_SOURCE/tests/test_auth_router.py" "$TRADER_PRO_SOURCE/tests/test_operator_router.py" "$GITHUB_WORKSPACE/ci/tests/test_operator_router_privacy.py"
           cd "$TRADER_PRO_SOURCE"
-          python -m pytest -q tests/test_auth_router.py tests/test_operator_router.py tests/test_r120_customer_host_boundary.py
+          python -m pytest -q tests/test_auth_router.py tests/test_operator_router.py tests/test_r120_customer_host_boundary.py "$GITHUB_WORKSPACE/ci/tests/test_operator_router_privacy.py"
 
       - name: Prepare opt-in customer email worker process and Compose supervision
         shell: bash

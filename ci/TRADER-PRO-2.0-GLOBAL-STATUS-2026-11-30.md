@@ -586,3 +586,32 @@ Ce correctif ne clôt pas R120-F : la revue exhaustive des 73 routes, 27 candida
 - R120-F remains `MANUAL_REVIEW_REQUIRED` for the full inventory of 73 route candidates, 27 model candidates and 427 external sink candidates, plus hosted proxy/TLS, cookies, Origin/CSRF, abuse/load, rollback and security/privacy gates.
 - No production database writes, no live trading, no broker orders, no production email and no customer-host activation.
 
+
+
+## Addendum R193 — exécution parallèle et preuves du run R120 #348 (2 décembre 2026)
+
+### 1. CI PostgreSQL multi-version
+
+- Run GitHub Actions : [R120 #348 — 46820296458](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46820296458), HEAD avant ce lot : `0a23a3a96754f6758d8b3d024c891aa8224dc1f3`.
+- PostgreSQL 16 : job terminé avec succès.
+- PostgreSQL 19 : job terminé avec succès ; canary expérimental seulement, pas une cible Neon.
+- PostgreSQL 18 : chaîne Alembic complète sur PostgreSQL éphémère et backup/restore terminés avec succès. Le job est rouge uniquement parce que l'étape optionnelle de migration Neon a refusé le DSN avant connexion.
+- Les tests du runner Neon/diagnostic de champs sûrs ont réussi. L'échec ne vient ni de la reconstruction de source, ni de la compilation, ni des tests de tenant/RLS, ni du build frontend.
+
+### 2. Neon — diagnostic précis et état réel
+
+Le nouveau diagnostic ne journalise pas la chaîne. Champs qui échouent : `sslmode`, `host`, `database`, `username_present`, `password_present`. Le pilote `postgresql+psycopg` passe. Le secret actuellement enregistré n'est donc pas une URI directe complète conforme à la cible, et non simplement un problème de pooler tel que le run R345.
+
+Lecture SQL seule de la branche isolée : PG18.7, utilisateur de connexion `trader_pro_ci`, Alembic `f19a6c3d8b42`, 17 tables publiques, 0 RLS, 0 FORCE RLS. Lecture de branche : `written_data_bytes=0`. Aucun runner Alembic n'a atteint la connexion ni exécuté de migration. La correction doit se faire dans le secret GitHub avec une URI Direct complète, sans partage du mot de passe dans le chat. Le runner garde ses contrôles exacts.
+
+### 3. Sécurité — réduction de données de l'audit opérateur
+
+Une revue manuelle ciblée des routes client/authentification, cycle de vie, opérateur et santé a identifié une adresse IP brute dans un événement d'échec TOTP opérateur. Le correctif produit un événement fixe sans IP. Un test dédié est ajouté à la CI ; sur archive R280 locale, compilation et 13 tests opérateur réussis. CI du nouveau patch à confirmer après push. L'audit général reste ouvert : 73 routes, 27 candidats modèles et 427 sinks candidats.
+
+### 4. Données de politique GTA
+
+Mise à jour de la spécification overlay read-only à partir des fiches GTA modifiées depuis le 1 décembre. Les exemples 163229/163230 démontrent que deux interventions peuvent partager un State Act tout en ayant des évaluations différentes ; 163200 démontre l'importance de la date d'entrée en vigueur future ; 163211 montre qu'une juridiction affectée masquée sous le seuil GTA ne signifie pas absence d'effet. Aucun signal d'investissement ou d'ordre n'est autorisé.
+
+### 5. Dépôt et garde-fous
+
+Ce lot est publié en un commit atomique sur `ci/r120-saas-readiness`. `main` reste inchangée (`22e4c7ffc43fb0dd5d3277a4822fa17f710774f6`) ; PR #1 reste ouverte/non fusionnée. Aucun accès de production, aucune écriture Neon, aucun ordre Paper/Live, aucun email réel, aucune activation publique SaaS.

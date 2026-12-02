@@ -63,3 +63,29 @@ Pour activer cette validation :
 Le runner est idempotent : si la révision est déjà `9f120e3a2026`, il ne relance pas Alembic ; il vérifie d'abord les 14 tables attendues et leurs flags RLS + FORCE RLS, puis termine en succès uniquement si tout est conforme. Toute révision intermédiaire, autre base, autre hôte, mauvaise version PostgreSQL ou postflight incomplet est refusé. Une branche partiellement migrée doit être recréée depuis le parent contrôlé ; aucun SQL manuel ni downgrade automatique.
 
 Le secret GitHub est désormais détecté par le workflow ; il doit être remplacé par la variante Direct ci-dessus. Tant que le DSN ne correspond pas exactement à l'endpoint direct épinglé, le runner refuse avant connexion et l'état reste inchangé : aucune migration Neon n'est exécutée.
+
+
+## R193 — diagnostic précis du DSN GitHub Actions (2 décembre 2026)
+
+Le run R120 #348 (Actions run `46820296458`) a exécuté le précontrôle DSN renforcé sans divulguer la chaîne ni ses valeurs. Le diagnostic renvoie **uniquement les noms des champs en défaut** :
+
+- `driver` : conforme — `postgresql+psycopg` est reconnu.
+- `sslmode` : non conforme ou absent.
+- `host` : différent de l'endpoint direct épinglé, ou absent.
+- `database` : différent de `trader_pro_test`, ou absent.
+- `username_present` : aucun nom d'utilisateur n'est détecté.
+- `password_present` : aucun mot de passe n'est détecté.
+
+Ce résultat est plus précis que le diagnostic R192 qui ne signalait que l'alias pooler. Il ne prouve pas quelle valeur est utilisée ; il montre que le secret actuel n'est pas une URI complète correspondant à la cible. **Ne pas remplacer ces contrôles par une connexion pooler ni les assouplir.**
+
+Dans Neon Console, sur le projet isolé et la branche indiqués ci-dessus, sélectionner la base `trader_pro_test`, le rôle `trader_pro_ci` et le mode **Direct**. Copier la chaîne complète avec identifiant et mot de passe, puis s'assurer que sa forme est :
+
+```
+postgresql+psycopg://trader_pro_ci:<MOT_DE_PASSE_URL_ENCODE>@ep-wild-wildflower-bh8owxcl.c-10.eu-central-1.aws.neon.tech/trader_pro_test?sslmode=require
+```
+
+Remplacer `<MOT_DE_PASSE_URL_ENCODE>` par le vrai mot de passe encodé pour une URI. Les caractères réservés du mot de passe doivent être percent-encodés. Ne pas mettre les chevrons, ne pas utiliser de valeur fictive et ne jamais envoyer cette chaîne dans le chat, un ticket ou un commit.
+
+Le runner vérifie ensuite réellement `current_user`, PostgreSQL 18, l'hôte, la base et la révision initiale. Un DSN qui passe le précontrôle syntaxique mais échoue à l'authentification restera bloqué sans que les vérifications de sécurité soient affaiblies. L'étape est facultative au sens où elle n'est lancée que pour PG18 ; un DSN configuré mais incorrect fait volontairement échouer le job PG18.
+
+État Neon confirmé en lecture seule après le run : PostgreSQL 18.7, `trader_pro_ci`, Alembic `f19a6c3d8b42`, 17 tables publiques, 0 table avec RLS, 0 table FORCE RLS, `written_data_bytes=0`. Aucun `alembic upgrade` n'a été atteint.

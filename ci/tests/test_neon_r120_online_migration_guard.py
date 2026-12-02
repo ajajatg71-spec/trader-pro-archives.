@@ -34,7 +34,9 @@ def test_migration_runner_requires_explicit_validation_dsn(monkeypatch):
         ("postgresql://user:password@ep-wild-wildflower-bh8owxcl.c-10.eu-central-1.aws.neon.tech/trader_pro_test?sslmode=require", "driver"),
         ("postgresql+psycopg://user:password@wrong-host.example/trader_pro_test?sslmode=require", "host"),
         ("postgresql+psycopg://user:password@ep-wild-wildflower-bh8owxcl.c-10.eu-central-1.aws.neon.tech/other?sslmode=require", "database"),
-        ("postgresql+psycopg://user:password@ep-wild-wildflower-bh8owxcl.c-10.eu-central-1.aws.neon.tech/trader_pro_test", "sslmode"),
+        ("postgresql+psycopg://tp2-sensitive-user:DO-NOT-LOG-SECRET@ep-wild-wildflower-bh8owxcl.c-10.eu-central-1.aws.neon.tech/trader_pro_test", "sslmode"),
+        ("postgresql+psycopg://@ep-wild-wildflower-bh8owxcl.c-10.eu-central-1.aws.neon.tech/trader_pro_test?sslmode=require", "username_present"),
+        ("postgresql+psycopg://tp2-sensitive-user@ep-wild-wildflower-bh8owxcl.c-10.eu-central-1.aws.neon.tech/trader_pro_test?sslmode=require", "password_present"),
     ],
 )
 def test_migration_runner_reports_only_safe_dsn_field_names(monkeypatch, dsn, expected_field):
@@ -43,8 +45,8 @@ def test_migration_runner_reports_only_safe_dsn_field_names(monkeypatch, dsn, ex
         main()
     message = str(exc.value)
     assert expected_field in message
-    assert "user" not in message
-    assert "password" not in message
+    assert "tp2-sensitive-user" not in message
+    assert "DO-NOT-LOG-SECRET" not in message
     assert "ep-wild-wildflower" not in message
 
 def test_migration_runner_requires_reconstructed_source_root(monkeypatch, tmp_path):

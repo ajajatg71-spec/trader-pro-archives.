@@ -293,3 +293,30 @@ Une recherche ciblée des retours d'exception dans la source R280 a été suivie
 - Le seul retour brut fournisseur confirmé dans cette passe était le handler 13F `POST /api/follow`, corrigé en R188/R189.
 
 Cette passe est un triage manuel ciblé des chemins d'exception observés, pas une revue exhaustive de toutes les routes, sorties et dépendances. Les 73 routes, 27 modèles et 427 points de sortie candidats R280 restent en `MANUAL_REVIEW_REQUIRED` ; proxy/TLS hébergé, cookies, Origin/CSRF, charge/abus, rollback et approbations restent bloquants.
+
+
+## R193 — revue ciblée supplémentaire des surfaces client et opérateur (2 décembre 2026)
+
+### Portée réellement inspectée
+
+Lecture directe de l'archive source R280 reconstruite et de l'inventaire associé (pas une simple recherche de mots) :
+
+- `routers/customer_api_v1.py` : les routes compte, ordres, positions, historique de capital et registre de recherche utilisent un principal de session persistant ; l'identité vient de la session, le contexte RLS est posé dans la session DB, le compte est résolu après contrôle de propriété, les requêtes restent bornées et les réponses utilisent des projections explicites. Le POST de pré-enregistrement vérifie Origin/CSRF via la fabrique de session d'authentification séparée.
+- `routers/customer_auth.py` : vérification transport HTTPS et Origin au login, limitations persistantes IP/compte, cookies de session Secure/HttpOnly/SameSite Strict, endpoints de session et CSRF, révocation sur logout/logout-all.
+- `customer_lifecycle.py` : routeur non monté par défaut ; exige une origine HTTPS canonique, une configuration explicite d'envoi, des keyrings HMAC/chiffrement valides ; réponses génériques sur inscription et récupération ; jetons d'action à usage limité et limitations persistantes.
+- `routers/operator.py` : identité séparée du mot de passe applicatif, HTTPS, mot de passe + TOTP, limitation atomique, rejeu TOTP refusé pour les écritures. L'accès opérateur doit rester sur un domaine/réseau séparé ; les routes opérateur sont refusées par l'allowlist de l'hôte client isolé.
+- `routers/health.py` : liveness et readiness ne renvoient pas de détails DB ; readiness échoue fermé si le probe manque ou lève une exception.
+- Les routes historiques/applicatives dépendant du garde partagé ne sont pas un substitut à l'authentification client par session ; ne pas les monter sur l'hôte client.
+
+### Finding et correction — adresse IP dans l'audit opérateur
+
+Le chemin d'échec du TOTP enregistrait l'adresse IP brute dans l'événement d'historique `operator_auth`. La limite persistante utilise déjà un hash de la clé IP ; conserver en plus l'adresse brute dans l'historique n'est pas nécessaire. Le correctif remplace ce message par l'événement fixe `Accès opérateur refusé`, sans IP ni donnée d'identification réseau.
+
+- Patch : `ci/patches/r120-operator-audit-ip-redaction.patch`.
+- Régression : `ci/tests/test_operator_router_privacy.py` vérifie le refus 401 et que l'adresse IP de test n'apparaît pas dans l'historique.
+- Validation locale sur la source R280 : patch dry-run/application, compilation et **13 tests opérateur réussis** (12 existants + nouveau test de confidentialité).
+- Le workflow applique le patch après le patch de monitoring opérateur et exécute la nouvelle régression. Le résultat CI de ce nouveau patch reste en attente du run post-commit ; la preuve locale ne le remplace pas.
+
+### Limites inchangées
+
+Cette passe inspecte ces surfaces prioritaires, mais **ne clôt pas** les 73 routes candidates, les 27 candidats SQLAlchemy et les 427 points de sortie externes de l'inventaire R280. Les tests hébergés reverse-proxy/TLS, cookies, Origin/CSRF derrière proxy réel, abus/charge, restauration/rollback, pentest indépendant et revue confidentialité formelle restent nécessaires. Statut global : `MANUAL_REVIEW_REQUIRED` pour l'inventaire restant.
