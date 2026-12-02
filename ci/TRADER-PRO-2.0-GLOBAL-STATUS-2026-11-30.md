@@ -640,3 +640,15 @@ Ce lot est publié en un commit atomique sur `ci/r120-saas-readiness`. `main` re
 - Validation locale : 26 tests ciblés R196 + walk-forward + portefeuille réussis ; 27 réussis en incluant la régression R195 de redaction du cycle de recherche.
 - Le workflow CI a été modifié pour installer le module et exécuter les tests. La validation GitHub CI post-publication est encore en attente ; aucun succès CI ne doit être présumé.
 - Aucun accès broker, aucun ordre, aucun capital autorisé, aucune migration/écriture Neon, aucun changement de `main`.
+
+
+## Addendum R197 — modèle de coûts et registre du holdout (2 décembre 2026)
+
+- Le module `research_v1.backtesting.execution_costs` estime demi-spread, impact stylisé par racine carrée de la participation au volume, commission minimale et plafond strict de participation.
+- `simulate_portfolio` applique ce modèle en option aux fills achats/ventes ; publie spread, impact, commission minimale et participation. Les rendements clôturés utilisent la commission réellement facturée.
+- Le replay OOS R196 accepte désormais le modèle de coûts et le multiplie dans les scénarios 1x/1.5x/2x. Limites : pas encore de quotes intraday, carnet, fills partiels, latence, rejets, FX, borrow ni funding.
+- Ajout du registre SQLite append-only `ResearchExperimentRegistry` : nombre d'essais par famille, hash des paramètres et dataset, un seul claim de holdout par famille, fingerprint holdout différent du développement, gel de la famille après claim, résultat final unique et immuable.
+- Le registre est un contrôle d'audit, pas une frontière de sécurité des données ; le holdout doit rester stocké séparément et inaccessible aux développeurs/optimiseurs.
+- Validation locale source reconstruite : **51 tests réussis** ; reproduction des étapes CI sur archive pristine + patches R197 : **34 tests réussis**.
+- GitHub Actions R120 #365 déclenché sur `0297e50c775f75f950f5fa9f7938dff7f2c20576` ; statut en cours à la rédaction, ne pas annoncer CI verte avant lecture du résultat.
+- Aucun accès broker, aucun ordre, aucun capital autorisé, aucune écriture Neon, aucun changement de `main`.
