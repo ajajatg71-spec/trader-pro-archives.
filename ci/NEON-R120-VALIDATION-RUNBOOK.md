@@ -89,3 +89,10 @@ Remplacer `<MOT_DE_PASSE_URL_ENCODE>` par le vrai mot de passe encodé pour une 
 Le runner vérifie ensuite réellement `current_user`, PostgreSQL 18, l'hôte, la base et la révision initiale. Un DSN qui passe le précontrôle syntaxique mais échoue à l'authentification restera bloqué sans que les vérifications de sécurité soient affaiblies. L'étape est facultative au sens où elle n'est lancée que pour PG18 ; un DSN configuré mais incorrect fait volontairement échouer le job PG18.
 
 État Neon confirmé en lecture seule après le run : PostgreSQL 18.7, `trader_pro_ci`, Alembic `f19a6c3d8b42`, 17 tables publiques, 0 table avec RLS, 0 table FORCE RLS, `written_data_bytes=0`. Aucun `alembic upgrade` n'a été atteint.
+
+
+## R194 — preuve CI et état Neon (2 décembre 2026)
+
+Le run [R120 #349](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46821383919) confirme que les **17 tests de garde DSN** passent. La tentative de migration est refusée avant connexion car le précontrôle signale `sslmode`, `host`, `database`, `username_present` et `password_present` en défaut. Le driver `postgresql+psycopg` est reconnu.
+
+La branche reste à `f19a6c3d8b42`, PG18.7, 17 tables, sans RLS et sans écriture de données mesurée. Il faut remplacer le secret GitHub par une URI **Direct complète** issue de la branche Neon isolée, avec base `trader_pro_test`, rôle `trader_pro_ci`, hôte épinglé, authentification présente et `sslmode=require` (ou `verify-full`). Ne pas assouplir les contrôles, utiliser le pooler ou partager la chaîne dans le chat.

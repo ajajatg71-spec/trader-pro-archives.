@@ -615,3 +615,16 @@ Mise à jour de la spécification overlay read-only à partir des fiches GTA mod
 ### 5. Dépôt et garde-fous
 
 Ce lot est publié en un commit atomique sur `ci/r120-saas-readiness`. `main` reste inchangée (`22e4c7ffc43fb0dd5d3277a4822fa17f710774f6`) ; PR #1 reste ouverte/non fusionnée. Aucun accès de production, aucune écriture Neon, aucun ordre Paper/Live, aucun email réel, aucune activation publique SaaS.
+
+
+## Addendum R194 — résultat réel de la matrice R120 #349 (2 décembre 2026)
+
+- Run : [R120 #349 — 46821383919](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46821383919), commit `b3590d8d7407ea1090ad2478c6a01226662e806a`.
+- PostgreSQL 16 : **SUCCESS**, chaîne Alembic complète et backup/restore terminés.
+- PostgreSQL 19 : **SUCCESS**, mêmes gates terminées ; canary expérimental seulement.
+- PostgreSQL 18 : build React/PWA, canari Node 26 / React 19.3 / Vite 8.4 / TypeScript 7, tests de sécurité, chaîne Alembic et backup/restore réussis. Le job est **FAILURE uniquement sur l'étape optionnelle de migration Neon**, avant toute connexion.
+- Correctif de confidentialité opérateur : patch appliqué en CI, compilation réussie et **30 tests passés, 1 avertissement Starlette/httpx non bloquant** sous Python 3.12.16.
+- Garde DSN Neon : **17 tests passés** ; champs refusés : `sslmode`, `host`, `database`, `username_present`, `password_present` ; le driver `postgresql+psycopg` est valide. Aucun DSN ni identifiant n'est imprimé.
+- Neon relu après le run : PG18.7, `trader_pro_ci`, Alembic `f19a6c3d8b42`, 17 tables, 0 RLS, 0 FORCE RLS, `written_data_bytes=0`. Aucun `alembic upgrade` n'a été atteint.
+- `main` reste `22e4c7ffc43fb0dd5d3277a4822fa17f710774f6`; branche de travail 622 commits devant et 0 derrière ; PR #1 ouverte, en brouillon, non fusionnée.
+- Aucun changement Neon, aucun ordre Paper/Live, aucun email réel, aucune activation SaaS publique.

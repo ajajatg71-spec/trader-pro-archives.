@@ -320,3 +320,14 @@ Le chemin d'échec du TOTP enregistrait l'adresse IP brute dans l'événement d'
 ### Limites inchangées
 
 Cette passe inspecte ces surfaces prioritaires, mais **ne clôt pas** les 73 routes candidates, les 27 candidats SQLAlchemy et les 427 points de sortie externes de l'inventaire R280. Les tests hébergés reverse-proxy/TLS, cookies, Origin/CSRF derrière proxy réel, abus/charge, restauration/rollback, pentest indépendant et revue confidentialité formelle restent nécessaires. Statut global : `MANUAL_REVIEW_REQUIRED` pour l'inventaire restant.
+
+
+## R194 — validation CI du correctif de confidentialité opérateur (2 décembre 2026)
+
+Le résultat post-commit est confirmé par [R120 #349](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46821383919) :
+- le patch `r120-operator-audit-ip-redaction.patch` s'applique après le patch de monitoring opérateur, sans conflit ;
+- la nouvelle régression est exécutée avec les tests auth, opérateur et frontière client ;
+- **30 tests réussis, 1 avertissement non bloquant**, sous Python 3.12.16 ; compilation réussie ;
+- le test confirme que l'événement d'échec d'authentification n'enregistre plus l'IP brute ; les routes opérateur restent bloquées sur l'hôte client.
+
+Cette preuve valide uniquement les surfaces et tests listés ; elle ne clôt pas la revue R120-F complète.
