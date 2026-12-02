@@ -10,11 +10,12 @@ Validation locale sur la source R280 reconstruite, avec les ajouts R199 appliqu�
 - Compilation Python des modules R199 réussie.
 - Cette passe est une validation locale ; elle ne remplace pas une CI GitHub sur le dernier SHA ni un test sur historique réel ou un compte Paper.
 
-Dernière preuve GitHub disponible au moment de ce rapport :
-- R120 #370 : PostgreSQL 16 et 19 terminés avec succès. PG19 reste une matrice expérimentale.
-- PostgreSQL 18 a validé toutes les étapes jusqu'au smoke Neon facultatif ; celui-ci a correctement refusé sa DSN car les champs TLS, hôte, base et identifiants ne correspondent pas au ciblage strict. Aucune migration Neon n'a été tentée.
-- R120 #371 a été annulé pendant une mise à jour successive de la branche. Il ne valide pas les derniers ajouts R199.
-- Le workflow a été ajusté pour que l'échec du smoke Neon reste visible mais ne saute plus les validations locales/PG indépendantes en aval. Il faut une exécution GitHub sur le HEAD R199 pour confirmer ce comportement.
+Dernière preuve GitHub :
+- [R120 #379](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46923477802) : **SUCCESS**, trois jobs terminés avec succès sur PostgreSQL 16, 18 et 19 (PG19 reste une matrice expérimentale).
+- Le bloc R199 a passé **40 tests par version** ; le bloc continu OOS et son walk-forward/backtest a passé 30 tests par version. La redaction d'exception et les validations de schéma/packaging ont également passé.
+- La chaîne Alembic complète, backup/restore et inventaire statique ont terminé sur PG16/18/19 ; l'inventaire indique 324 fichiers source, 74 routes candidates, 17 montages de route, 27 candidats modèles SQLAlchemy, 428 candidats de sorties externes et zéro erreur d'analyse AST. Ce comptage est un inventaire statique, pas un audit manuel.
+- Réserve Neon : la lane PG18 a exécuté le smoke facultatif, mais le runner a refusé la DSN avec le diagnostic `pinned Neon DSN preflight mismatch (sslmode, host, database, username_present, password_present)`. Le workflow a `continue-on-error` sur ce smoke facultatif afin que les validations PostgreSQL indépendantes continuent. **Aucune migration Neon n'a été tentée ; le smoke en ligne n'est pas validé.**
+- SHA validé : `41a6026a66efb32ffd96e8a3607a77791f646f5f`. PR #1 reste ouverte en brouillon/non fusionnée ; `main` conserve sa base SHA `22e4c7ffc43fb0dd5d3277a4822fa17f710774f6`.
 
 ## 1. Coûts d'exécution et liquidité
 
