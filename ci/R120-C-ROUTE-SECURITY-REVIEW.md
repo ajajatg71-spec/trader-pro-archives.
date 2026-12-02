@@ -250,3 +250,23 @@ Le nouvel endpoint de supervision est un **GET en lecture seule** ajouté au rou
 - Les tests opérateur couvrent l'authentification obligatoire, la réponse en lecture seule, le comportement fail-closed sans lecteur et l'absence de consommation du compteur TOTP sur GET. R317/R320/R321/R325 exécutent ces tests via le patch UI et les tests frontend/backend associés ; les builds React/PWA sont verts dans ces matrices.
 
 **Limite de portée :** cette revue ferme le triage de ce nouvel endpoint, pas l'audit général. L'inventaire R279 comptait 426 points de sortie externes ; l'artefact complet R280 en compte 427. Pour l'artefact R280, les 73 routes candidates, les 27 candidats SQLAlchemy et les 427 sorties externes restent à examiner individuellement. Ce sont des candidats statiques, non des vulnérabilités confirmées. Aucun test de pénétration indépendant ni test de reverse proxy hébergé n'est revendiqué. La route ne doit jamais être exposée sur l'hôte client ou publiquement sans réseau opérateur séparé.
+
+
+## R188 — réduction de fuite d'exception sur le suivi 13F (2 décembre 2026)
+
+### Finding confirmé sur la source R280
+
+Dans `routers/dashboard.py`, le handler POST `/api/follow` réutilisait le texte brut de l'exception de `thirteen_f_module.latest_two()` à deux endroits : dans la réponse HTTP 502 et dans l'historique persistant. Une exception fournisseur peut contenir une URL d'appel, un extrait de réponse ou un paramètre sensible. Le fait que la route soit protégée par l'authentification legacy ne justifie pas de conserver ou de renvoyer ces détails.
+
+### Correction et preuve locale
+
+- Réponse client remplacée par le message générique `Récupération 13F impossible` ; aucun texte fournisseur ni CIK n'est copié dans l'historique.
+- Historique : événement fixe `Échec de récupération 13F` et nom de classe d'exception uniquement.
+- Régression `test_follow_hides_provider_exception_details_from_client_and_history` injectant une exception contenant une URL et `api_key=TOP-SECRET` ; le test vérifie l'absence de cette valeur dans la réponse et l'historique.
+- Patch : `ci/patches/r120-dashboard-provider-error-redaction.patch`, commit `76f5fde312f2a2abbd90f34fc9f2a03ceb24770e`.
+- Workflow : application du patch pendant la reconstruction et exécution dédiée de `python -m py_compile` + `pytest tests/test_dashboard_router.py` ; commit `09b327a6ae72acaabe738540b53b71aea97ca4e4`.
+- Validation locale sur une copie propre de la source R280, après `patch --dry-run` puis application : **3 tests passés** ; compilation Python réussie.
+
+### Statut de validation et portée
+
+Le push du workflow doit déclencher la matrice R120, mais son résultat GitHub Actions n'est pas encore lisible via les données disponibles ; cette correction n'est donc **pas déclarée CI-validée**. Le correctif cible uniquement la surface legacy 13F. L'audit global reste ouvert : les 73 routes, 27 candidats SQLAlchemy et 427 sorties externes candidates de l'artefact R280 ne sont pas tous revus. Aucun test proxy/TLS hébergé, pentest indépendant ou feu vert de mise en production n'est revendiqué.
