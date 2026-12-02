@@ -11,6 +11,7 @@ from statistics import mean, pstdev
 from research_v1.backtesting.portfolio_backtest import simulate_portfolio
 from research_v1.backtesting.portfolio_state import PortfolioState
 from research_v1.backtesting.execution_costs import validate_execution_cost_model
+from research_v1.risk.risklib import var_cvar
 
 
 def _validate_folds(folds: list[dict], n: int) -> None:
@@ -30,7 +31,81 @@ def _validate_folds(folds: list[dict], n: int) -> None:
         previous_end = end
 
 
+def _drawdown_diagnostics(equity_curve: list[float]) -> dict:
+    """Summarize peak-to-trough episodes; depths are negative percentages."""
+    if not isinstance(equity_curve, list) or not equity_curve:
+        raise ValueError("equity_curve must be a non-empty list")
+    values = []
+    for value in equity_curve:
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(float(value)) or value <= 0:
+            raise ValueError("equity_curve must contain finite positive values")
+        values.append(float(value))
+
+    peak, peak_index, active = values[0], 0, None
+    episodes, underwater_depths = [], []
+    max_drawdown = 0.0
+
+    def close_episode(row, recovery_index, recovered):
+        end_index = recovery_index if recovered else len(values) - 1
+        episodes.append({
+            "start_index": row["start_index"], "peak_index": row["peak_index"],
+            "trough_index": row["trough_index"],
+            "recovery_index": recovery_index if recovered else None,
+            "duration_bars": max(0, end_index - row["start_index"]),
+            "depth_pct": round((row["trough_equity"] / row["peak_equity"] - 1.0) * 100.0, 4),
+            "recovered": recovered,
+        })
+
+    for index, value in enumerate(values[1:], start=1):
+        if value >= peak:
+            underwater_depths.append(0.0)
+            if active is not None:
+                close_episode(active, index, True)
+                active = None
+            peak, peak_index = value, index
+            continue
+        depth = value / peak - 1.0
+        underwater_depths.append(depth)
+        max_drawdown = min(max_drawdown, depth)
+        if active is None:
+            active = {"start_index": index, "peak_index": peak_index,
+                      "peak_equity": peak, "trough_index": index, "trough_equity": value}
+        elif value < active["trough_equity"]:
+            active["trough_index"], active["trough_equity"] = index, value
+
+    if active is not None:
+        close_episode(active, None, False)
+
+    depths = sorted(-value * 100.0 for value in underwater_depths)
+    p95_index = min(len(depths) - 1, int(0.95 * (len(depths) - 1))) if depths else 0
+    durations = [row["duration_bars"] for row in episodes]
+    return {
+        "max_drawdown_pct": round(max_drawdown * 100.0, 4),
+        "episode_count": len(episodes),
+        "recovered_episode_count": sum(1 for row in episodes if row["recovered"]),
+        "unrecovered_episode_count": sum(1 for row in episodes if not row["recovered"]),
+        "max_duration_bars": max(durations, default=0),
+        "mean_duration_bars": round(mean(durations), 4) if durations else 0.0,
+        "p95_underwater_depth_pct": round(depths[p95_index], 4) if depths else 0.0,
+        "deepest_episodes": sorted(episodes, key=lambda row: row["depth_pct"])[:5],
+    }
+
+
+def _tail_risk_diagnostics(returns: list[float]) -> dict:
+    """Historical daily VaR/CVaR at 95%; loss magnitudes are positive percentages."""
+    risk = var_cvar(returns, level=0.95)
+    if risk is None:
+        return {"status": "INSUFFICIENT_OBSERVATIONS", "observations": len(returns),
+                "var95_pct": None, "cvar95_pct": None}
+    return {"status": "DIAGNOSTIC_ONLY", "observations": len(returns),
+            "var95_pct": round(risk[0] * 100.0, 4),
+            "cvar95_pct": round(risk[1] * 100.0, 4)}
+
+
 def _block_bootstrap(returns: list[float], *, block_size: int, samples: int, seed: int) -> dict:
+    if any(isinstance(value, bool) or not isinstance(value, (int, float))
+           or not isfinite(float(value)) or value <= -1.0 for value in returns):
+        raise ValueError("returns must be finite numeric values greater than -100%")
     if len(returns) < 20:
         return {"status": "INSUFFICIENT_OBSERVATIONS", "observations": len(returns)}
     if isinstance(block_size, bool) or not isinstance(block_size, int) or not 1 <= block_size <= len(returns):
@@ -41,7 +116,7 @@ def _block_bootstrap(returns: list[float], *, block_size: int, samples: int, see
         raise ValueError("seed doit être un entier")
     rng = random.Random(seed)
     n = len(returns)
-    terminal_returns, mean_returns = [], []
+    terminal_returns, mean_returns, drawdown_values, cvar_values = [], [], [], []
     for _ in range(samples):
         draw = []
         while len(draw) < n:
@@ -53,8 +128,16 @@ def _block_bootstrap(returns: list[float], *, block_size: int, samples: int, see
             growth *= 1.0 + value
         terminal_returns.append(growth - 1.0)
         mean_returns.append(mean(draw))
+        sample_equity = [1.0]
+        for value in draw:
+            sample_equity.append(sample_equity[-1] * (1.0 + value))
+        drawdown_values.append(_drawdown_diagnostics(sample_equity)["max_drawdown_pct"])
+        sample_risk = var_cvar(draw, level=0.95)
+        cvar_values.append(float(sample_risk[1] * 100.0) if sample_risk is not None else 0.0)
     terminal_returns.sort()
     mean_returns.sort()
+    drawdown_values.sort()
+    cvar_values.sort()
     lo, hi = int(0.025 * (samples - 1)), int(0.975 * (samples - 1))
     return {
         "status": "DIAGNOSTIC_ONLY",
@@ -65,6 +148,8 @@ def _block_bootstrap(returns: list[float], *, block_size: int, samples: int, see
         "observations": n,
         "terminal_return_ci_95_pct": [round(terminal_returns[lo] * 100, 4), round(terminal_returns[hi] * 100, 4)],
         "mean_daily_return_ci_95_pct": [round(mean_returns[lo] * 100, 6), round(mean_returns[hi] * 100, 6)],
+        "max_drawdown_ci_95_pct": [round(drawdown_values[lo], 4), round(drawdown_values[hi], 4)],
+        "cvar95_ci_95_pct": [round(cvar_values[lo], 4), round(cvar_values[hi], 4)],
         "warning": "Intervalle conditionnel aux données, à la stratégie et au modèle de coûts fournis ; ne corrige pas à lui seul le data snooping ni les biais de données.",
     }
 
@@ -133,10 +218,8 @@ def run_continuous_oos(kind: str, bars_by_symbol: dict, folds: list[dict], *,
                 "slippage_cumulative": result["costs"]["cumulative_slippage"],
             })
         returns = [right / left - 1.0 for left, right in zip(curve, curve[1:]) if left > 0]
-        peak, max_drawdown = curve[0], 0.0
-        for value in curve[1:]:
-            peak = max(peak, value)
-            max_drawdown = min(max_drawdown, value / peak - 1.0)
+        drawdown = _drawdown_diagnostics(curve)
+        tail_risk = _tail_risk_diagnostics(returns)
         vol = pstdev(returns) if len(returns) > 1 else 0.0
         years = len(returns) / 252.0
         terminal = curve[-1] / curve[0] - 1.0
@@ -148,7 +231,11 @@ def run_continuous_oos(kind: str, bars_by_symbol: dict, folds: list[dict], *,
             "final_equity": round(curve[-1], 2),
             "total_return_pct": round(terminal * 100, 4),
             "cagr_pct": round(((curve[-1] / curve[0]) ** (1 / years) - 1) * 100, 4) if years > 0 and curve[-1] > 0 else -100.0,
-            "max_drawdown_pct": round(max_drawdown * 100, 4),
+            "max_drawdown_pct": drawdown["max_drawdown_pct"],
+            "drawdown_diagnostics": drawdown,
+            "var95_pct": tail_risk["var95_pct"],
+            "cvar95_pct": tail_risk["cvar95_pct"],
+            "tail_risk_status": tail_risk["status"],
             "sharpe": round(mean(returns) / vol * (252 ** .5), 4) if vol else 0.0,
             "observations": len(returns),
             "fees_total": round(state.cumulative_fees, 6),
