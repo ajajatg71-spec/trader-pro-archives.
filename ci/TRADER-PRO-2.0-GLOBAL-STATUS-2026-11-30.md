@@ -652,3 +652,9 @@ Ce lot est publié en un commit atomique sur `ci/r120-saas-readiness`. `main` re
 - Validation locale source reconstruite : **51 tests réussis** ; reproduction des étapes CI sur archive pristine + patches R197 : **34 tests réussis**.
 - GitHub Actions R120 #365 déclenché sur `0297e50c775f75f950f5fa9f7938dff7f2c20576` ; statut en cours à la rédaction, ne pas annoncer CI verte avant lecture du résultat.
 - Aucun accès broker, aucun ordre, aucun capital autorisé, aucune écriture Neon, aucun changement de `main`.
+
+
+### R197 — état CI actualisé
+- Run R120 #367 (`46918119648`), head `5c17abceabf38dfd2e6800e0ae9539f01b3fc0e7` : `in_progress` à la dernière lecture.
+- Runs #365 et #366 ont été annulés par la politique de concurrence à la suite de pushes successifs ; ils ne constituent pas une preuve de réussite ni un échec du code R197.
+- Les tests locaux sur la reconstruction propre ont passé 34 tests ciblés après application du patch R197. Attendre la matrice PG16/18/19 pour la preuve CI.
