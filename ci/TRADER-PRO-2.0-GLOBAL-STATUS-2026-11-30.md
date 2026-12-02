@@ -553,3 +553,11 @@ Ce correctif ne clôt pas R120-F : la revue exhaustive des 73 routes, 27 candida
 - Le secret doit être ajouté dans GitHub Settings → Secrets and variables → Actions, sur le dépôt `ajajatg71-spec/trader-pro-archives.`, avec la DSN directe de la branche de validation ; ne jamais la partager dans le chat. Une fois ce secret présent, le workflow R120 peut exécuter le runner.
 - Aucune migration, aucune écriture Neon, aucune modification de `main`, aucun merge PR #1, aucun ordre broker, aucun email réel.
 
+
+## Addendum R190 — placement CI du contrôle 13F après installation des dépendances (2 décembre 2026)
+
+- Revue du workflow après ajout du test : le step était initialement placé avant l'installation de `requirements-dev.txt`. Il a été déplacé immédiatement après l'installation des dépendances et le prévol B2-G ; aucune deuxième installation n'a été ajoutée.
+- Le patch de redaction est appliqué lors de la reconstruction initiale ; le step post-installation exécute seulement `py_compile` et les 3 tests de `tests/test_dashboard_router.py`.
+- Commit workflow : `717b1f4d7993ce40d1b1b609b2120fa16d258dc6`. Vérification après publication : une seule étape de ce nom, `pip install` et prévol situés avant le test.
+- Preuve locale ciblée sur l'archive source R280 : **3 passed** ; CI post-push encore à confirmer. Les anciennes lignes éventuelles déjà écrites dans un fichier d'historique persistant ne sont pas nettoyées par ce correctif ; il empêche les nouvelles fuites.
+- Aucun test global n'a été relancé, aucune migration Neon, aucune écriture de base et aucun changement sur `main`.
