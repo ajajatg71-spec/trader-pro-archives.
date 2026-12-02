@@ -561,3 +561,28 @@ Ce correctif ne clôt pas R120-F : la revue exhaustive des 73 routes, 27 candida
 - Commit workflow : `717b1f4d7993ce40d1b1b609b2120fa16d258dc6`. Vérification après publication : une seule étape de ce nom, `pip install` et prévol situés avant le test.
 - Preuve locale ciblée sur l'archive source R280 : **3 passed** ; CI post-push encore à confirmer. Les anciennes lignes éventuelles déjà écrites dans un fichier d'historique persistant ne sont pas nettoyées par ce correctif ; il empêche les nouvelles fuites.
 - Aucun test global n'a été relancé, aucune migration Neon, aucune écriture de base et aucun changement sur `main`.
+
+
+## Addendum R192 — CI R120 actualisation and Neon direct-DSN mismatch (2 December 2026)
+
+### Evidence from latest GitHub Actions run
+
+- Run R120 #345: [GitHub Actions 46786341133](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46786341133), commit `4652b6a14c193c68d0cdcaf9f363314e076d7ecd`.
+- The workflow patch-list shell continuation is corrected. The PG16 and PG19 jobs completed successfully. The PG18 job passed reconstruction, Python dependency installation, dashboard 13F error-redaction regression, Neon runner target-pinning tests, R120 tenant/security steps, frontend build and the complete ephemeral PostgreSQL 18 Alembic + backup/restore chain through `9f120e3a2026`.
+- The only failed step was the optional isolated Neon online validation. The secret is now present in GitHub Actions (the log shows a masked value), but the runner refused it before connecting: `Refusing migration: DSN does not identify the pinned isolated Neon validation endpoint`.
+- The DSN hostname supplied to the workflow is the Neon pooler alias (`...-pooler...`). The runner intentionally requires the direct host `ep-wild-wildflower-bh8owxcl.c-10.eu-central-1.aws.neon.tech` and explicit SQLAlchemy driver `postgresql+psycopg`, database `trader_pro_test`, role `trader_pro_ci`, PostgreSQL 18, TLS and baseline revision `f19a6c3d8b42`. Do not loosen these checks or substitute pooler host.
+
+### Neon state
+
+- Read-only recheck of the isolated target branch: READY, PostgreSQL 18.7, `trader_pro_test`, `trader_pro_ci`, Alembic `f19a6c3d8b42`, 17 public tables, 0 RLS tables, `written_data_bytes=0`.
+- No connection from the failed workflow reached the Neon migration runner's Alembic upgrade: the runner rejected the DSN at the preflight identity gate. No Neon migration or database write is evidenced.
+- The secret should be replaced in GitHub repository Actions secrets with Neon Console's **Direct** connection string (not pooled), using the direct hostname above and the explicit `postgresql+psycopg://` driver prefix; retain `sslmode=require` or `verify-full`. Never paste the credential in chat or commit it.
+- Attempt to protect the validation branch was rejected by the current Neon plan's protected-branch quota. No protection change occurred. Do not circumvent the plan limit; keep the branch isolated and continue treating all migrations as gated.
+
+### Branch and safety
+
+- Workflow fix commit `4652b6a14c193c68d0cdcaf9f363314e076d7ecd`; current branch is being advanced without merge. `main` remains `22e4c7ffc43fb0dd5d3277a4822fa17f710774f6`; PR #1 remains draft/open/non-merged.
+- PostgreSQL 19 is an experimental canary only, not a Neon target. CI-green ephemeral lanes do not prove hosted deployment, production readiness or complete route review.
+- R120-F remains `MANUAL_REVIEW_REQUIRED` for the full inventory of 73 route candidates, 27 model candidates and 427 external sink candidates, plus hosted proxy/TLS, cookies, Origin/CSRF, abuse/load, rollback and security/privacy gates.
+- No production database writes, no live trading, no broker orders, no production email and no customer-host activation.
+
