@@ -270,3 +270,12 @@ Dans `routers/dashboard.py`, le handler POST `/api/follow` réutilisait le texte
 ### Statut de validation et portée
 
 Le push du workflow doit déclencher la matrice R120, mais son résultat GitHub Actions n'est pas encore lisible via les données disponibles ; cette correction n'est donc **pas déclarée CI-validée**. Le correctif cible uniquement la surface legacy 13F. L'audit global reste ouvert : les 73 routes, 27 candidats SQLAlchemy et 427 sorties externes candidates de l'artefact R280 ne sont pas tous revus. Aucun test proxy/TLS hébergé, pentest indépendant ou feu vert de mise en production n'est revendiqué.
+
+
+## R189 — suppression du contexte d'exception fournisseur (2 décembre 2026)
+
+Le correctif R188 a été renforcé après revue : l'exception HTTP 502 est maintenant levée avec `from None`, afin de supprimer également le contexte d'exception du fournisseur côté serveur. Le champ `error_type` conservé dans l'historique est uniquement le nom de classe ; le texte brut de l'exception, l'URL et les paramètres de requête restent exclus.
+
+- Commit correctif : `87be33e4b693369b2e6dda3d1978e5396c78ba2b`.
+- Validation locale sur l'archive complète R280 dont le SHA-256 a été vérifié : patch appliqué après `patch --dry-run`, `py_compile` réussi, **3 tests du module dashboard réussis** (Python local 3.13.5).
+- Le workflow R120 applique le patch avant le test dédié `tests/test_dashboard_router.py`. Le résultat CI après ce push n'est pas encore confirmable avec les réponses Actions disponibles ; la preuve locale ne remplace pas la matrice CI Python 3.12 / PostgreSQL 16 et 18.
