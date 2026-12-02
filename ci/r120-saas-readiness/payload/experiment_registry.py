@@ -22,7 +22,7 @@ def _sha(value) -> str:
     return hashlib.sha256(_canonical(value).encode("utf-8")).hexdigest()
 
 
-def adjust_pvalues(p_values, *, method: str) -> list[float]:
+def adjust_pvalues(p_values, *, method: str, family_size: int | None = None) -> list[float]:
     """Return family-wise Holm or Benjamini-Hochberg adjusted p-values.
 
     Results preserve the input order. The caller must supply valid p-values from
@@ -38,6 +38,10 @@ def adjust_pvalues(p_values, *, method: str) -> list[float]:
     if method not in {"holm", "benjamini-hochberg"}:
         raise ValueError("method must be holm or benjamini-hochberg")
     count = len(values)
+    if family_size is None:
+        family_size = count
+    if isinstance(family_size, bool) or not isinstance(family_size, int) or family_size < count:
+        raise ValueError("family_size must be an integer greater than or equal to the registered p-value count")
     if not count:
         return []
     ordered = sorted(enumerate(values), key=lambda row: (row[1], row[0]))
@@ -45,13 +49,13 @@ def adjust_pvalues(p_values, *, method: str) -> list[float]:
     if method == "holm":
         running = 0.0
         for rank, (index, value) in enumerate(ordered, start=1):
-            running = max(running, (count - rank + 1) * value)
+            running = max(running, (family_size - rank + 1) * value)
             adjusted[index] = min(1.0, running)
     else:
         running = 1.0
         for rank in range(count, 0, -1):
             index, value = ordered[rank - 1]
-            running = min(running, value * count / rank)
+            running = min(running, value * family_size / rank)
             adjusted[index] = min(1.0, running)
     return adjusted
 
@@ -211,8 +215,10 @@ class ResearchExperimentRegistry:
                                 (claim["claim_id"],)).fetchone() if claim else None
         tested = [row for row in trials if row["validation_p_value"] is not None]
         raw_p = [float(row["validation_p_value"]) for row in tested]
-        holm = adjust_pvalues(raw_p, method="holm")
-        bh = adjust_pvalues(raw_p, method="benjamini-hochberg")
+        # Trials without a registered p-value still count toward the family size.
+        # They are conservatively treated as p=1 for the correction denominator.
+        holm = adjust_pvalues(raw_p, method="holm", family_size=count)
+        bh = adjust_pvalues(raw_p, method="benjamini-hochberg", family_size=count)
         corrected = {
             row["trial_id"]: {
                 "raw_p_value": raw_p[index],
@@ -230,9 +236,11 @@ class ResearchExperimentRegistry:
                 "multiple_testing": {
                     "registered_p_value_count": len(tested),
                     "family_trial_count": count,
+                    "unregistered_p_value_count": count - len(tested),
+                    "correction_family_size": count,
                     "adjusted_p_values": corrected,
                     "methods": ["holm", "benjamini-hochberg"],
-                    "warning": "Corrections cover only registered valid p-values; unregistered/manual tests remain a source of selection bias.",
+                    "warning": "The correction denominator includes every registered trial; trials without a p-value are conservatively counted as p=1. Validity still depends on valid pre-specified tests, complete experiment registration, and the dependence assumptions of each method.",
                 },
                 "selection_bias_warning": "trial_count is the minimum recorded search family size; unregistered/manual experiments can still create hidden selection bias",
                 "automatic_activation": False}
