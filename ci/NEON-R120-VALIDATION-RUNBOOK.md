@@ -38,7 +38,7 @@ python ci/neon_r120_online_migration.py
 unset TRADER_PRO_R120_VALIDATION_DATABASE_URL
 ```
 
-Récupérer la chaîne de connexion directement dans la console Neon pour la branche de validation ci-dessus, base `trader_pro_test`, en connexion directe (pas le pooler). Le runner impose le driver psycopg 3 explicite et `sslmode=require` ou `sslmode=verify-full` ; il refuse le driver implicite psycopg2 et les connexions sans TLS. Ne jamais la coller dans une conversation, un commit ou un journal. La variable n'est pas stockée dans le dépôt.
+Récupérer la chaîne de connexion dans Neon Console pour la branche de validation ci-dessus, base `trader_pro_test`, en choisissant **Direct** (pas Pooled). L'hôte doit être exactement `ep-wild-wildflower-bh8owxcl.c-10.eu-central-1.aws.neon.tech` — sans suffixe `-pooler` — et le rôle doit être `trader_pro_ci`. Le runner attend explicitement le schéma `postgresql+psycopg://` (driver psycopg 3) et `sslmode=require` ou `sslmode=verify-full`; il refuse l'alias pooler, le driver implicite psycopg2 et les connexions sans TLS. Le run R120 #345 a détecté le secret, mais le runner l'a refusé avant toute connexion car le DSN enregistré utilisait l'hôte pooler. Remplacer la valeur du secret GitHub existant par la DSN directe correcte. Ne jamais la coller dans une conversation, un commit ou un journal. La variable n'est pas stockée dans le dépôt.
 
 ## Garde-fous intégrés au runner
 
@@ -57,9 +57,9 @@ Le workflow R120 dispose maintenant d'une étape Neon facultative, exécutée un
 
 Pour activer cette validation :
 1. Dans les paramètres *Secrets and variables → Actions* du dépôt, créer le secret `TRADER_PRO_R120_VALIDATION_DATABASE_URL`.
-2. Y enregistrer uniquement la chaîne de connexion directe de la branche `trader-pro-r120-saas-validation`, base `trader_pro_test`, avec driver `postgresql+psycopg` et `sslmode=require` (ou `verify-full`). Ne pas utiliser le pooler.
+2. Y enregistrer uniquement la chaîne de connexion **Direct** de la branche `trader-pro-r120-saas-validation`, base `trader_pro_test`, rôle `trader_pro_ci`, avec hôte `ep-wild-wildflower-bh8owxcl.c-10.eu-central-1.aws.neon.tech` (sans `-pooler`), driver `postgresql+psycopg` et `sslmode=require` (ou `verify-full`). Ne pas utiliser le pooler. Le run #345 a trouvé le secret mais refusé son hostname pooler avant de se connecter.
 3. Ne jamais utiliser la branche Neon `production`, `ci-validation` ni un autre endpoint.
 
 Le runner est idempotent : si la révision est déjà `9f120e3a2026`, il ne relance pas Alembic ; il vérifie d'abord les 14 tables attendues et leurs flags RLS + FORCE RLS, puis termine en succès uniquement si tout est conforme. Toute révision intermédiaire, autre base, autre hôte, mauvaise version PostgreSQL ou postflight incomplet est refusé. Une branche partiellement migrée doit être recréée depuis le parent contrôlé ; aucun SQL manuel ni downgrade automatique.
 
-L'ajout du secret reste une action d'administration GitHub à effectuer depuis le compte propriétaire. Tant qu'il n'est pas présent, l'état reste inchangé : aucune migration Neon n'est exécutée.
+Le secret GitHub est désormais détecté par le workflow ; il doit être remplacé par la variante Direct ci-dessus. Tant que le DSN ne correspond pas exactement à l'endpoint direct épinglé, le runner refuse avant connexion et l'état reste inchangé : aucune migration Neon n'est exécutée.
