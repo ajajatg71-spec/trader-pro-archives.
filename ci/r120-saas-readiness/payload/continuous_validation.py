@@ -10,6 +10,7 @@ from statistics import mean, pstdev
 
 from research_v1.backtesting.portfolio_backtest import simulate_portfolio
 from research_v1.backtesting.portfolio_state import PortfolioState
+from research_v1.backtesting.execution_costs import validate_execution_cost_model
 
 
 def _validate_folds(folds: list[dict], n: int) -> None:
@@ -73,7 +74,8 @@ def run_continuous_oos(kind: str, bars_by_symbol: dict, folds: list[dict], *,
                        slippage: float = 0.0005, warmup: int = 60,
                        cost_multipliers: tuple[float, ...] = (1.0, 1.5, 2.0),
                        bootstrap_samples: int = 2000, bootstrap_block_size: int = 5,
-                       bootstrap_seed: int = 20261202) -> dict:
+                       bootstrap_seed: int = 20261202,
+                       execution_cost_model: dict | None = None) -> dict:
     """Replay selected OOS parameters on one persistent portfolio for each cost case."""
     if not isinstance(bars_by_symbol, dict) or len(bars_by_symbol) < 2:
         raise ValueError("Au moins deux séries OHLCV sont requises")
@@ -90,6 +92,7 @@ def run_continuous_oos(kind: str, bars_by_symbol: dict, folds: list[dict], *,
         raise ValueError("cost_multipliers doit être un tuple contenant le scénario 1.0")
     if any(isinstance(x, bool) or not isfinite(float(x)) or x < 1.0 or x > 4.0 for x in cost_multipliers):
         raise ValueError("Multiplicateur de coûts hors limites (1 à 4)")
+    base_execution_cost_model = validate_execution_cost_model(execution_cost_model)
     first_start = folds[0]["test_start_index"]
     symbols = sorted(str(s).strip().upper() for s in bars_by_symbol)
     base_state = PortfolioState(
@@ -103,6 +106,12 @@ def run_continuous_oos(kind: str, bars_by_symbol: dict, folds: list[dict], *,
         if scenario_fee > .02 or scenario_slippage > .02:
             raise ValueError("Scénario de stress supérieur au plafond de coûts du simulateur")
         state = PortfolioState.from_dict(base_state.to_dict())
+        scenario_cost_model = None
+        if base_execution_cost_model is not None:
+            scenario_cost_model = dict(base_execution_cost_model)
+            scenario_cost_model['spread_bps'] *= multiplier
+            scenario_cost_model['impact_bps'] *= multiplier
+            scenario_cost_model['min_commission'] *= multiplier
         curve = [float(initial_cash)]
         segment_results = []
         for fold in folds:
@@ -111,6 +120,7 @@ def run_continuous_oos(kind: str, bars_by_symbol: dict, folds: list[dict], *,
                 initial_cash=initial_cash, fee=scenario_fee, slip=scenario_slippage,
                 warmup=warmup, include_asset_weights=False, state=state,
                 start_index=fold["test_start_index"], end_index=fold["test_end_index_exclusive"],
+                execution_cost_model=scenario_cost_model,
             )
             state = PortfolioState.from_dict(result["portfolio_state"])
             curve.extend(result["equity_curve"])
@@ -143,6 +153,9 @@ def run_continuous_oos(kind: str, bars_by_symbol: dict, folds: list[dict], *,
             "observations": len(returns),
             "fees_total": round(state.cumulative_fees, 6),
             "slippage_total": round(state.cumulative_slippage, 6),
+            "spread_cost_total": round(sum(fill.get("spread_cost", 0.0) for fill in state.fills), 6),
+            "market_impact_cost_total": round(sum(fill.get("market_impact_cost", 0.0) for fill in state.fills), 6),
+            "execution_cost_model": scenario_cost_model,
             "closed_trades": len(state.closed_trades),
             "open_positions": {k: dict(v) for k, v in state.positions.items()},
             "equity_curve": [round(x, 6) for x in curve],
@@ -162,7 +175,7 @@ def run_continuous_oos(kind: str, bars_by_symbol: dict, folds: list[dict], *,
         "limitations": [
             "selection remains determined by the supplied walk-forward folds; no fold test data is used for parameter selection",
             "this is a continuous historical simulation, not live or paper execution evidence",
-            "cost stress scales the existing proportional fee and slippage assumptions; it does not yet model spread, market impact, borrow, funding, FX or minimum commissions",
+            "optional execution-cost model estimates half-spread, square-root volume impact, minimum commissions and a hard participation cap; it still omits borrow, funding, FX conversion, queue position, partial fills and intrabar liquidity",
             "block bootstrap is conditional on the observed return sequence and does not eliminate selection bias, survivorship bias or bad source data",
         ],
     }
