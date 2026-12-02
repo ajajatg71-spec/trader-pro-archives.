@@ -1292,6 +1292,10 @@ jobs:
 
       - name: Validate isolated Neon R120 branch online (optional, PostgreSQL 18 only)
         if: matrix.postgres_version == '18'
+        # This external, optional smoke must remain visibly failed when its DSN
+        # is wrong, but must not suppress the independent PostgreSQL source,
+        # security, statistical and packaging validation steps below.
+        continue-on-error: true
         env:
           TRADER_PRO_R120_VALIDATION_DATABASE_URL: ${{ secrets.TRADER_PRO_R120_VALIDATION_DATABASE_URL }}
         shell: bash
