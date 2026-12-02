@@ -28,6 +28,32 @@ def test_final_holdout_can_be_claimed_only_once_per_family(tmp_path):
     assert report["final_holdout_recorded"] is True
     assert report["automatic_activation"] is False
 
+
+def test_final_holdout_fingerprint_is_reserved_across_all_research_families(tmp_path):
+    registry=ResearchExperimentRegistry(tmp_path/"research.sqlite")
+    registry.register_trial(family_id="family-a",strategy="momentum",parameters={"lookback":60},
+                            dataset_fingerprint="sha256:development-dataset-a")
+    registry.register_trial(family_id="family-b",strategy="mean_reversion",parameters={"lookback":30},
+                            dataset_fingerprint="sha256:development-dataset-b")
+    with pytest.raises(ValueError,match="used by development data"):
+        registry.claim_final_holdout(family_id="family-b",holdout_fingerprint="sha256:development-dataset-a")
+
+    registry.claim_final_holdout(family_id="family-a",holdout_fingerprint="sha256:sealed-holdout-dataset")
+    with pytest.raises(ValueError,match="reserved as a final holdout"):
+        registry.register_trial(family_id="family-b",strategy="mean_reversion",parameters={"lookback":45},
+                                dataset_fingerprint="sha256:sealed-holdout-dataset")
+
+
+def test_same_final_holdout_fingerprint_cannot_be_claimed_by_another_family(tmp_path):
+    registry=ResearchExperimentRegistry(tmp_path/"research.sqlite")
+    registry.register_trial(family_id="family-a",strategy="momentum",parameters={"lookback":60},
+                            dataset_fingerprint="sha256:development-a")
+    registry.register_trial(family_id="family-b",strategy="momentum",parameters={"lookback":90},
+                            dataset_fingerprint="sha256:development-b")
+    registry.claim_final_holdout(family_id="family-a",holdout_fingerprint="sha256:unique-final-holdout")
+    with pytest.raises(ValueError,match="already been claimed"):
+        registry.claim_final_holdout(family_id="family-b",holdout_fingerprint="sha256:unique-final-holdout")
+
 def test_trial_ledger_is_append_only_and_rejects_nonfinite_score(tmp_path):
     path=tmp_path/"research.sqlite"
     registry=ResearchExperimentRegistry(path)
