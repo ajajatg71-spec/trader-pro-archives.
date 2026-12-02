@@ -560,9 +560,14 @@ jobs:
           set -euo pipefail
           patch_file="$GITHUB_WORKSPACE/ci/patches/r120-research-cycle-error-redaction.patch"
           test -s "$patch_file"
-          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
-          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
-          python -m py_compile "$TRADER_PRO_SOURCE/research_v1/strategies/cycle.py" "$GITHUB_WORKSPACE/ci/tests/test_research_cycle_error_redaction.py"
+          cycle_file="$TRADER_PRO_SOURCE/research_v1/strategies/cycle.py"
+          if grep -Fq '"STRATEGY_INTERNAL_ERROR"' "$cycle_file" && grep -Fq '"Erreur interne de stratégie"' "$cycle_file"; then
+            echo "Research-cycle exception redaction is already present in the reconstructed source; skip duplicate patch."
+          else
+            patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+            patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          fi
+          python -m py_compile "$cycle_file" "$GITHUB_WORKSPACE/ci/tests/test_research_cycle_error_redaction.py"
           cd "$TRADER_PRO_SOURCE"
           PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q "$GITHUB_WORKSPACE/ci/tests/test_research_cycle_error_redaction.py"
 
