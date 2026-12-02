@@ -28,6 +28,9 @@ def test_holdout_is_sealed_from_exact_bytes_and_evaluated_once(tmp_path):
     assert sealed["fingerprint"].startswith("sha256:")
     assert sealed["byte_size"] == len(payload)
     assert sealed["raw_dataset_returned"] is False
+    assert sealed["source_retired"] is True
+    assert sealed["evaluation_ready"] is True
+    assert not source.exists()
     assert "path" not in sealed and "raw" not in sealed
 
     root = tmp_path / "private-vault"
