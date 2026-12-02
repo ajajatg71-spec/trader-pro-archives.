@@ -83,7 +83,7 @@ def test_cash_valuation_fails_closed_for_missing_or_stale_fx():
             fx_quotes=stale, max_age_seconds=120)
 
 
-def test_delisting_transition_requires_sourced_settlement_for_open_position():
+def test_delisting_transition_requires_sourced_settlement_for_open_pos():
     events = [membership("AAA", "ADD", T - timedelta(days=10), "add"),
         membership("AAA", "REMOVE", T - timedelta(days=1), "remove")]
     with pytest.raises(ValueError, match="delisting settlement required"):
