@@ -566,6 +566,16 @@ jobs:
           cd "$TRADER_PRO_SOURCE"
           PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q "$GITHUB_WORKSPACE/ci/tests/test_research_cycle_error_redaction.py"
 
+      - name: Install continuous OOS research validation payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          install -D "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/continuous_validation.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_validation.py"
+          install -D "$GITHUB_WORKSPACE/ci/tests/test_continuous_oos_cost_stress.py" "$TRADER_PRO_SOURCE/tests/test_continuous_oos_cost_stress.py"
+          python -m py_compile "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_validation.py" "$TRADER_PRO_SOURCE/tests/test_continuous_oos_cost_stress.py"
+          cd "$TRADER_PRO_SOURCE"
+          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q tests/test_continuous_oos_cost_stress.py tests/test_walk_forward_parameter_search.py tests/test_research_v1_portfolio_backtest.py
+
       - name: Set up Node.js for React/PWA validation
         uses: actions/setup-node@v4
         with:
