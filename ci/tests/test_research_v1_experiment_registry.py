@@ -85,6 +85,11 @@ def test_multiple_testing_adjustments_match_holm_and_benjamini_hochberg_referenc
     # The returned arrays preserve input order, including tied values.
     assert adjust_pvalues([0.02, 0.02, 0.8], method="holm") == pytest.approx([0.06, 0.06, 0.8])
     assert adjust_pvalues([], method="holm") == []
+    # Missing trial p-values count in the family denominator, conservatively as p=1.
+    assert adjust_pvalues([0.01, 0.04], method="holm", family_size=3) == pytest.approx([0.03, 0.08])
+    assert adjust_pvalues([0.01, 0.04], method="benjamini-hochberg", family_size=3) == pytest.approx([0.03, 0.06])
+    with pytest.raises(ValueError, match="family_size"):
+        adjust_pvalues([0.01], method="holm", family_size=0)
 
 
 def test_registry_records_pvalues_and_reports_family_wide_adjusted_results(tmp_path):
@@ -102,6 +107,8 @@ def test_registry_records_pvalues_and_reports_family_wide_adjusted_results(tmp_p
     stats = report["multiple_testing"]
     assert stats["registered_p_value_count"] == 3
     assert stats["family_trial_count"] == 3
+    assert stats["unregistered_p_value_count"] == 0
+    assert stats["correction_family_size"] == 3
     assert stats["methods"] == ["holm", "benjamini-hochberg"]
     assert stats["warning"]
     adjusted = stats["adjusted_p_values"]
@@ -129,6 +136,8 @@ def test_registry_rejects_invalid_p_values_and_keeps_missing_values_out_of_corre
     report = registry.family_report("family")
     assert report["trial_count"] == 1
     assert report["multiple_testing"]["registered_p_value_count"] == 0
+    assert report["multiple_testing"]["unregistered_p_value_count"] == 1
+    assert report["multiple_testing"]["correction_family_size"] == 1
     assert report["multiple_testing"]["adjusted_p_values"] == {}
     assert registered["validation_p_value"] is None
 
