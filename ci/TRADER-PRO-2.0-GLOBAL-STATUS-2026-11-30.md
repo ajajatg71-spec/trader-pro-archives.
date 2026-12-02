@@ -628,3 +628,15 @@ Ce lot est publié en un commit atomique sur `ci/r120-saas-readiness`. `main` re
 - Neon relu après le run : PG18.7, `trader_pro_ci`, Alembic `f19a6c3d8b42`, 17 tables, 0 RLS, 0 FORCE RLS, `written_data_bytes=0`. Aucun `alembic upgrade` n'a été atteint.
 - `main` reste `22e4c7ffc43fb0dd5d3277a4822fa17f710774f6`; branche de travail 622 commits devant et 0 derrière ; PR #1 ouverte, en brouillon, non fusionnée.
 - Aucun changement Neon, aucun ordre Paper/Live, aucun email réel, aucune activation SaaS publique.
+
+
+## Addendum R196 — OOS continu, coûts et incertitude statistique (2 décembre 2026)
+
+- Ajout du module de recherche `research_v1.backtesting.continuous_validation`, installé par le workflow CI depuis `ci/r120-saas-readiness/payload/continuous_validation.py`.
+- Le module exige des folds OOS contigus/non chevauchants et transmet le même `PortfolioState` (cash, positions, intentions en attente, frais, slippage et fills) d'un fold au suivant. Les paramètres restent ceux sélectionnés par le walk-forward d'origine ; les fenêtres test ne sont pas réutilisées pour la sélection.
+- Scénarios de sensibilité des coûts 1x/1.5x/2x, configurables jusqu'à 4x, sur les frais et le slippage proportionnels existants.
+- Bootstrap circulaire par blocs mobiles avec graine fixe et intervalles 95 % ; statut insuffisant sous 20 rendements.
+- Limites conservées : le stress n'est pas encore un modèle spread/market-impact/FX/borrow/funding complet ; le bootstrap est conditionnel et ne corrige pas data snooping/survivorship ; holdout final verrouillé et validation Paper restent ouverts.
+- Validation locale : 26 tests ciblés R196 + walk-forward + portefeuille réussis ; 27 réussis en incluant la régression R195 de redaction du cycle de recherche.
+- Le workflow CI a été modifié pour installer le module et exécuter les tests. La validation GitHub CI post-publication est encore en attente ; aucun succès CI ne doit être présumé.
+- Aucun accès broker, aucun ordre, aucun capital autorisé, aucune migration/écriture Neon, aucun changement de `main`.
