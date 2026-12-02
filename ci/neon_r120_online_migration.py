@@ -45,15 +45,22 @@ def main() -> int:
     except Exception:
         _fail("Validation DSN is invalid")
 
-    if (
-        url.drivername != "postgresql+psycopg"
-        or url.query.get("sslmode") not in {"require", "verify-full"}
-        or url.host != EXPECTED_HOST
-        or url.database != EXPECTED_DATABASE
-        or not url.username
-        or not url.password
-    ):
-        _fail("Refusing migration: DSN does not identify the pinned isolated Neon validation endpoint")
+    dsn_checks = {
+        "driver": url.drivername == "postgresql+psycopg",
+        "sslmode": url.query.get("sslmode") in {"require", "verify-full"},
+        "host": url.host == EXPECTED_HOST,
+        "database": url.database == EXPECTED_DATABASE,
+        "username_present": bool(url.username),
+        "password_present": bool(url.password),
+    }
+    mismatches = [name for name, passed in dsn_checks.items() if not passed]
+    if mismatches:
+        # Report failed field names only. Never log DSN values, credentials or host input.
+        _fail(
+            "Refusing migration: pinned Neon DSN preflight mismatch ("
+            + ", ".join(mismatches)
+            + ")"
+        )
 
     source_root = Path(os.environ.get("TRADER_PRO_SOURCE", Path.cwd())).resolve()
     required_source = (
