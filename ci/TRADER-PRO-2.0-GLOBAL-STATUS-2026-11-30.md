@@ -520,3 +520,16 @@ Aucun changement sur `main`, aucune fusion de PR #1, aucune écriture Neon, aucu
 - Le workflow R120 inclut `ci/tests/**` dans ses déclencheurs et exécute explicitement `py_compile` puis `pytest` sur ce fichier. Le résultat de l'exécution GitHub Actions déclenchée par ce push n'est pas accessible dans les résultats remontés au moment de ce rapport : **ne pas annoncer de succès CI post-commit**.
 - R120 est à 603 commits devant `main` et à zéro derrière ; SHA de `main` inchangé : `22e4c7ffc43fb0dd5d3277a4822fa17f710774f6`. PR #1 reste ouverte en brouillon et non fusionnée.
 - Garde-fous inchangés : aucune écriture/migration Neon, aucun changement de `main`, aucun email réel, aucun ordre Paper/Live et aucune activation publique SaaS.
+
+
+## Addendum R188 — réduction de fuite d'exception fournisseur (2 décembre 2026)
+
+- La revue manuelle ciblée de `routers/dashboard.py` a identifié que POST `/api/follow` renvoyait et enregistrait le texte brut d'une exception fournisseur 13F. Cela pouvait exposer une URL d'appel ou un paramètre sensible.
+- Correctif : réponse HTTP 502 générique ; historique avec message fixe et classe d'exception uniquement, sans texte fournisseur ni CIK. Régression injectant une URL et `api_key=TOP-SECRET` et vérifiant l'absence de fuite dans la réponse et les logs.
+- Patch publié : `ci/patches/r120-dashboard-provider-error-redaction.patch`, commit `76f5fde312f2a2abbd90f34fc9f2a03ceb24770e`.
+- Workflow mis à jour pour appliquer ce patch à la reconstruction et exécuter le test dédié `tests/test_dashboard_router.py` : commit `09b327a6ae72acaabe738540b53b71aea97ca4e4`.
+- Validation locale sur une copie propre de la source R280 : patch dry-run + application réussis, **3 tests passés** ; compilation Python réussie. CI GitHub Actions déclenchée par le push, mais son résultat n'est pas encore lisible via les données de runs disponibles : ne pas revendiquer une validation CI.
+- Revue de sécurité mise à jour : commit `f76c54bc356f3237e5c721cc45660bd06314fb3e`. Le compte d'inventaire est réconcilié : R279 = 426 sinks candidats ; source R280 = 427.
+- À ce point, la branche était 608 commits devant `main`, zéro derrière ; SHA `main` inchangé. Le présent addendum ne change aucun garde-fou de déploiement, DB ou broker.
+
+Ce correctif ne clôt pas R120-F : la revue exhaustive des 73 routes, 27 candidats SQLAlchemy et 427 sorties externes candidates reste ouverte, de même que les tests réels proxy/TLS/cookies/Origin/CSRF, charge/abus/rollback, et les approbations sécurité/confidentialité. Aucun changement `main`, aucune fusion PR #1, aucune écriture Neon, aucun email réel, aucun ordre Paper/Live et aucune activation SaaS publique.
