@@ -105,7 +105,7 @@ class ResearchExperimentRegistry:
             overlap = db.execute("SELECT 1 FROM research_trials WHERE dataset_fingerprint=? LIMIT 1",
                                  (holdout_fingerprint.strip(),)).fetchone()
             if overlap:
-                raise ValueError("final holdout fingerprint was used by development data in a research family")
+                raise ValueError("final holdout fingerprint was already used by development data in a research family")
             already_claimed = db.execute("SELECT 1 FROM final_holdout_claims WHERE holdout_fingerprint=?",
                                          (holdout_fingerprint.strip(),)).fetchone()
             if already_claimed:
