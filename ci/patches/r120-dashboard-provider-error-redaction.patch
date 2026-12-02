@@ -9,7 +9,7 @@
 +            # Provider exceptions may contain request URLs, response bodies or credentials.
 +            # Keep diagnostics to a safe exception class; never return raw provider text.
 +            history_writer("error", "Échec de récupération 13F", error_type=type(exc).__name__)
-+            raise HTTPException(502, "Récupération 13F impossible") from exc
++            raise HTTPException(502, "Récupération 13F impossible") from None
          diff, counts = thirteen_f_module.diff(previous, current), {}
          for key, column in (("new", "new"), ("sold", "sold"),
                              ("increased", "up"), ("decreased", "down")):
