@@ -279,3 +279,17 @@ Le correctif R188 a été renforcé après revue : l'exception HTTP 502 est main
 - Commit correctif : `87be33e4b693369b2e6dda3d1978e5396c78ba2b`.
 - Validation locale sur l'archive complète R280 dont le SHA-256 a été vérifié : patch appliqué après `patch --dry-run`, `py_compile` réussi, **3 tests du module dashboard réussis** (Python local 3.13.5).
 - Le workflow R120 applique le patch avant le test dédié `tests/test_dashboard_router.py`. Le résultat CI après ce push n'est pas encore confirmable avec les réponses Actions disponibles ; la preuve locale ne remplace pas la matrice CI Python 3.12 / PostgreSQL 16 et 18.
+
+
+## R191 — triage complémentaire des exceptions API et erreurs internes (2 décembre 2026)
+
+Une recherche ciblée des retours d'exception dans la source R280 a été suivie d'une lecture des classes et appels concernés (pas seulement d'une recherche textuelle).
+
+- `MarketDataError` expose seulement le nom du fournisseur et le type de l'exception ; les messages bruts des adapters sont volontairement exclus par `services/market_data.py`.
+- `CandleAnalysisError` et `ResearchInputError` sont des erreurs de validation internes ; les chemins inspectés ne réinjectent pas l'exception brute du fournisseur.
+- `ReconciliationError` et `OrderRepositoryError` utilisent des messages de domaine ou la classe de l'exception seulement pour les échecs courtier/DB ; pas de texte brut fournisseur/SQL.
+- `HypothesisRegistryError` renvoie des messages fixes de validation/intégrité ; les exceptions SQLAlchemy inattendues ne sont pas converties en texte public dans le chemin de pré-enregistrement.
+- Les exceptions stratégie brutes étaient un finding distinct ; le patch R120 `r120-strategy-error-redaction.patch` les remplace par des catégories internes et réponses génériques dans l'orchestration et le pipeline.
+- Le seul retour brut fournisseur confirmé dans cette passe était le handler 13F `POST /api/follow`, corrigé en R188/R189.
+
+Cette passe est un triage manuel ciblé des chemins d'exception observés, pas une revue exhaustive de toutes les routes, sorties et dépendances. Les 73 routes, 27 modèles et 427 points de sortie candidats R280 restent en `MANUAL_REVIEW_REQUIRED` ; proxy/TLS hébergé, cookies, Origin/CSRF, charge/abus, rollback et approbations restent bloquants.
