@@ -64,3 +64,28 @@ Les tests vérifient les réutilisations inter-familles, la réservation du fing
 - Pas de migration ou écriture Neon ; la DSN invalide n'a pas été contournée.
 - Pas de modification de `main`, PR #1 non fusionnée.
 - Aucune conclusion de rentabilité ou de performance future n'est tirée de données synthétiques ou de ces tests.
+
+
+## 4. R200 — coffre de holdout scellé
+
+Un module séparé `research_v1.validation.sealed_holdout.SealedHoldoutVault` complète le registre :
+- empreinte SHA-256 calculée sur les octets du dataset, et non fournie comme chaîne libre ;
+- stockage de l'objet sous un nom dérivé de cette empreinte dans un répertoire distinct, répertoire `0700` et objet `0400` ;
+- retrait du fichier de staging après réservation du holdout ; si ce retrait ne peut pas être confirmé, l'évaluation reste bloquée ;
+- nouvelle vérification que le fichier de staging n'a pas réapparu avant l'évaluation ;
+- revendication et tentative d'évaluation uniques par famille et fingerprint ; une tentative échouée est consommée et ne peut pas être rejouée ;
+- vérification de l'empreinte et de la taille avant d'appeler l'évaluateur ;
+- sortie limitée à une liste autorisée de métriques numériques ; les résultats et les tentatives sont append-only et hashés.
+
+### Preuve R200
+- CI [#386](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46925347081) : **SUCCESS**, SHA `8c69de243adeae2f2c01cef0c5a66b5d18842e49`.
+- Trois jobs réussis : PostgreSQL 16, 18 et 19 (19 reste un canary expérimental).
+- **45 tests ciblés réussis par version**, incluant coûts/liquidité, portefeuille OOS continu, drawdown/CVaR, registre inter-familles, scellement exact des octets, retrait du staging, intégrité, évaluation unique et refus si le staging réapparaît.
+- Alembic, backup/restore, inventaire statique et packaging ont terminé avec succès dans les trois jobs.
+- Inventaire PG18 : 326 fichiers source, 74 routes candidates, 17 montages de route, 27 candidats modèles SQLAlchemy, 431 candidats de sorties externes, zéro erreur AST. Cet inventaire est statique, pas une revue manuelle exhaustive.
+
+### Limite d'isolation non négociable
+Le coffre garantit le flux de scellement et les règles de lecture/évaluation dans le code. Les bits POSIX `0700/0400` ne protègent pas contre un processus privilégié utilisant le même compte système. Avant de déposer un véritable jeu holdout, l'environnement doit monter le répertoire du coffre sur un volume séparé, avec identité système dédiée, accès lecture seule réservé à l'évaluateur et sans montage dans les workers de recherche. **Aucun dataset historique réel n'a encore été scellé** : les tests utilisent des fichiers temporaires synthétiques. Le holdout de production reste donc à mettre en place sur ce stockage séparé.
+
+### Réserve Neon
+Dans le job PG18 du run #386, le smoke Neon facultatif a encore refusé la DSN avec `pinned Neon DSN preflight mismatch (sslmode, host, database, username_present, password_present)`. Le contrôle est toléré pour ne pas bloquer les validations locales indépendantes ; aucune migration ou écriture Neon n'a été tentée. Le succès global CI ne signifie pas que Neon est connecté ou migré.
