@@ -139,3 +139,20 @@ def test_migration_runner_refuses_unexpected_database_role(monkeypatch, tmp_path
     with pytest.raises(SystemExit, match="database identity, role or PostgreSQL version"):
         migration.main()
     assert engine.disposed
+
+
+def test_migration_runner_refuses_unexpected_role_before_alembic_upgrade(monkeypatch, tmp_path):
+    _prepare_head_source_root(tmp_path, monkeypatch)
+    engine = _HeadEngine(
+        [180007, "trader_pro_test", "unexpected_role",
+         migration.EXPECTED_START_REVISION, 17, 0],
+        [],
+    )
+    monkeypatch.setattr(migration, "create_engine", lambda *args, **kwargs: engine)
+    monkeypatch.setattr(
+        migration.command, "upgrade",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("unexpected role must never reach Alembic")),
+    )
+    with pytest.raises(SystemExit, match="database identity, role or PostgreSQL version"):
+        migration.main()
+    assert engine.disposed
