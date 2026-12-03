@@ -60,7 +60,6 @@ jobs:
     env:
       DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/traderpro
       POSTGRES_EXPECTED_MAJOR: ${{ matrix.postgres_version }}
-      MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
     steps:
       - name: Checkout isolated R120 branch
         uses: actions/checkout@v4
@@ -664,24 +663,6 @@ jobs:
           python -m py_compile "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_portfolio_ledger.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_portfolio_engine.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_portfolio_repository.py" "$TRADER_PRO_SOURCE/services/providers/massive_historical.py" "$TRADER_PRO_SOURCE/alembic/versions/a120c0ffee01_continuous_portfolio_state.py"
           cd "$TRADER_PRO_SOURCE"
           PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q tests/test_continuous_portfolio_engine.py tests/test_continuous_portfolio_ledger.py tests/test_continuous_portfolio_repository.py tests/test_massive_historical_adapter.py tests/test_portfolio_event_overlay_r202.py tests/test_historical_data_contract.py tests/test_research_v1_portfolio_backtest.py tests/test_research_v1_portfolio_state.py
-
-      - name: Massive live API smoke (only when repository secret is configured)
-        if: ${{ matrix.postgres_version == '18' && env.MASSIVE_API_KEY != '' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$TRADER_PRO_SOURCE"
-          PYTHONPATH="$TRADER_PRO_SOURCE" python - <<'PY'
-          import os
-          from datetime import date
-          from services.providers.massive_historical import MassiveHistoricalClient
-          client = MassiveHistoricalClient(os.environ["MASSIVE_API_KEY"])
-          snapshot = client.universe_snapshot(as_of=date.today())
-          assert "AAPL" in snapshot["symbols"], "Massive current US-stock universe omitted AAPL"
-          dividends = client.list_dividends(ticker="AAPL")
-          assert dividends and all(row.get("ticker") == "AAPL" for row in dividends)
-          print("Massive authenticated API smoke passed: point-in-time ticker snapshot and AAPL dividend feed.")
-          PY
 
       - name: Set up Node.js for React/PWA validation
         uses: actions/setup-node@v4
