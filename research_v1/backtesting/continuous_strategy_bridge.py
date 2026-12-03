@@ -48,7 +48,11 @@ def _validate_bars(bars_by_symbol: Mapping[str, Sequence], warmup: int):
                 raise ValueError(f"inconsistent OHLC values for {symbol}")
     if any(row != sessions[0] for row in sessions[1:]):
         raise ValueError("bar histories must share identical timestamps")
-    return symbols, normalized, [_aware(x) for x in sessions[0]]
+    parsed_sessions = [_aware(x) for x in sessions[0]]
+    session_dates = [value.date() for value in parsed_sessions]
+    if len(set(session_dates)) != len(session_dates):
+        raise ValueError("continuous ledger requires exactly one bar per symbol per session date")
+    return symbols, normalized, parsed_sessions
 
 def simulate_continuous_strategy(kind: str, bars_by_symbol: Mapping[str, Sequence], *,
     engine, params: dict | None = None, benchmarks: Mapping[str, Sequence] | None = None,
