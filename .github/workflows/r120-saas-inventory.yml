@@ -646,17 +646,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          payload_b64="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/r205-continuous-portfolio-bundle.tar.gz.b64"
-          archive="$RUNNER_TEMP/r205-continuous-portfolio-bundle.tar.gz"
-          payload_dir="$RUNNER_TEMP/r205-continuous-portfolio-bundle"
-          test -s "$payload_b64"
-          base64 --decode "$payload_b64" > "$archive"
-          printf "e2845a8f712bd67412fba4756717322ae064ad29ed668efb2b9a4e113d290c1f  %s\\n" "$archive" | sha256sum --check -
-          tar -tzf "$archive" >/dev/null
-          mkdir -p "$payload_dir"
-          tar -xzf "$archive" -C "$payload_dir"
           for path in research_v1/backtesting/continuous_portfolio_engine.py research_v1/backtesting/continuous_portfolio_repository.py services/providers/massive_historical.py tests/test_continuous_portfolio_engine.py tests/test_continuous_portfolio_repository.py tests/test_massive_historical_adapter.py alembic/versions/a120c0ffee01_continuous_portfolio_state.py; do
-            install -D "$payload_dir/$path" "$TRADER_PRO_SOURCE/$path"
+            test -s "$GITHUB_WORKSPACE/$path"
+            install -D "$GITHUB_WORKSPACE/$path" "$TRADER_PRO_SOURCE/$path"
           done
           python -m py_compile "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_portfolio_ledger.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_portfolio_engine.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_portfolio_repository.py" "$TRADER_PRO_SOURCE/services/providers/massive_historical.py" "$TRADER_PRO_SOURCE/alembic/versions/a120c0ffee01_continuous_portfolio_state.py"
           cd "$TRADER_PRO_SOURCE"
