@@ -628,6 +628,12 @@ jobs:
             "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_portfolio_ledger.py"
           install -D "$bundle_dir/tests/test_continuous_portfolio_ledger.py" \
             "$TRADER_PRO_SOURCE/tests/test_continuous_portfolio_ledger.py"
+          checkpoint_patch="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/r203-checkpoint.patch.gz.b64"
+          checkpoint_gz="$RUNNER_TEMP/r203-checkpoint.patch.gz"
+          test -s "$checkpoint_patch"
+          base64 --decode "$checkpoint_patch" > "$checkpoint_gz"
+          gzip -dc "$checkpoint_gz" | patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1
+          gzip -dc "$checkpoint_gz" | patch --directory="$TRADER_PRO_SOURCE" --strip=1
           python -m py_compile "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_portfolio_ledger.py" \
             "$TRADER_PRO_SOURCE/tests/test_continuous_portfolio_ledger.py"
           cd "$TRADER_PRO_SOURCE"
