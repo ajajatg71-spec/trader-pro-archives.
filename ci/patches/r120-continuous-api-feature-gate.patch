@@ -1,0 +1,93 @@
+--- a/app.py
++++ b/app.py
+@@ -138,6 +138,7 @@
+ 
+ 
+ class ResearchPortfolioBacktestRequest(BaseModel):
++    engine_mode: str = Field(default="legacy", pattern="^(legacy|continuous)$")
+     symbols: list[str] = Field(min_length=2, max_length=10)
+@@ -580,9 +581,15 @@
+         raise HTTPException(422, str(exc)) from exc
+ 
+ 
++def continuous_backtest_runtime():
++    """Fail-closed composition seam; production providers are not enabled by default."""
++    return None
++
++
+ @app.post("/api/research/portfolio-strategies/{kind}/backtest")
+-def research_portfolio_strategy_backtest(kind: str, payload: ResearchPortfolioBacktestRequest, _=Depends(guard)):
+-    """Historical multi-asset simulation only; no broker, order, or strategy activation."""
++def research_portfolio_strategy_backtest(kind: str, payload: ResearchPortfolioBacktestRequest,
++        _=Depends(guard), continuous_runtime=Depends(continuous_backtest_runtime)):
++    """Historical multi-asset research only; continuous mode requires a fully composed event/FX runtime."""
+@@ -596,11 +603,29 @@
+         benches = {symbol: bench for symbol in symbols}
+         effective_warmup = max(payload.warmup, research_required_warmup(kind, payload.params))
+-        result = simulate_research_portfolio(kind, data, params=payload.params,
+-            fundamentals=payload.fundamentals_by_symbol or None,
+-            benchmarks=benches, initial_cash=payload.initial_cash, fee=payload.fee,
+-            slip=payload.slippage, warmup=effective_warmup)
+-        return {**result, "requested_warmup": payload.warmup,
++        if payload.engine_mode == "continuous":
++            if os.getenv("TRADER_CONTINUOUS_BACKTEST_ENABLED", "false").strip().lower() != "true":
++                raise HTTPException(503, "Le moteur continu API est désactivé : validation et composition des fournisseurs requises.")
++            required = {"engine", "currencies", "fx_quotes_at", "corporate_actions_by_date",
++                        "membership_events", "universe_id", "delisting_settlements_by_date"}
++            if not isinstance(continuous_runtime, dict) or not required.issubset(continuous_runtime):
++                raise HTTPException(503, "Runtime continu incomplet : FX point-in-time, événements corporate et univers historiques obligatoires.")
++            from research_v1.backtesting.continuous_strategy_bridge import simulate_continuous_strategy
++            result = simulate_continuous_strategy(kind, data, engine=continuous_runtime["engine"],
++                params=payload.params, fundamentals=payload.fundamentals_by_symbol or None,
++                benchmarks=benches, currencies=continuous_runtime["currencies"],
++                fx_quotes_at=continuous_runtime["fx_quotes_at"],
++                corporate_actions_by_date=continuous_runtime["corporate_actions_by_date"],
++                membership_events=continuous_runtime["membership_events"],
++                universe_id=continuous_runtime["universe_id"],
++                delisting_settlements_by_date=continuous_runtime["delisting_settlements_by_date"],
++                fee=payload.fee, slippage=payload.slippage, warmup=effective_warmup)
++        else:
++            result = simulate_research_portfolio(kind, data, params=payload.params,
++                fundamentals=payload.fundamentals_by_symbol or None,
++                benchmarks=benches, initial_cash=payload.initial_cash, fee=payload.fee,
++                slip=payload.slippage, warmup=effective_warmup)
++        return {**result, "engine_mode": payload.engine_mode, "requested_warmup": payload.warmup,
+                 "effective_warmup": effective_warmup,
+-                "execution": "HISTORICAL_SIMULATION_ONLY",
+-                "strategies_activated": 0, "profitability_guaranteed": False}
++                "execution": ("CONTINUOUS_LEDGER_RESEARCH_ONLY" if payload.engine_mode == "continuous"
++                              else "HISTORICAL_SIMULATION_ONLY"),
++                "strategies_activated": 0, "orders_created": 0,
++                "broker_access": False, "profitability_guaranteed": False}
+--- a/tests/test_research_v1_api_contract.py
++++ b/tests/test_research_v1_api_contract.py
+@@ -104,6 +104,31 @@
+ 
+ 
+ 
++    def test_continuous_backtest_is_fail_closed_when_feature_flag_is_off(self, monkeypatch):
++        monkeypatch.setenv("TRADER_CONTINUOUS_BACKTEST_ENABLED", "false")
++        response = self.client.post("/api/research/portfolio-strategies/dual_momentum/backtest", json={
++            "engine_mode": "continuous", "symbols": ["AAPL", "MSFT", "NVDA"],
++            "benchmark_symbol": "SPY", "limit": 320, "warmup": 60,
++        })
++        assert response.status_code == 503, response.text
++        assert "désactivé" in response.json()["detail"]
++
++    def test_continuous_backtest_requires_complete_event_and_fx_runtime(self, monkeypatch):
++        monkeypatch.setenv("TRADER_CONTINUOUS_BACKTEST_ENABLED", "true")
++        response = self.client.post("/api/research/portfolio-strategies/dual_momentum/backtest", json={
++            "engine_mode": "continuous", "symbols": ["AAPL", "MSFT", "NVDA"],
++            "benchmark_symbol": "SPY", "limit": 320, "warmup": 60,
++        })
++        assert response.status_code == 503, response.text
++        assert "FX point-in-time" in response.json()["detail"]
++
++    def test_unknown_backtest_engine_mode_is_rejected_by_request_schema(self):
++        response = self.client.post("/api/research/portfolio-strategies/dual_momentum/backtest", json={
++            "engine_mode": "live", "symbols": ["AAPL", "MSFT", "NVDA"],
++            "benchmark_symbol": "SPY", "limit": 320, "warmup": 60,
++        })
++        assert response.status_code == 422, response.text
++
+     def test_multi_factor_backtest_requires_point_in_time_fundamentals(self):
