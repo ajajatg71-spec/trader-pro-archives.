@@ -1,0 +1,3 @@
+# R206 validation scope
+
+Exercise the strategy-catalogue bridge against the R205 continuous ledger, including causal close-to-next-open execution, point-in-time fundamentals alignment, recurring membership events, currency/FX routing, and restart-safe intent checkpoints. No broker or live order path is enabled.
