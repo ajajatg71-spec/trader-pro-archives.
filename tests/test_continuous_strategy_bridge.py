@@ -84,3 +84,12 @@ def test_bridge_rejects_non_integer_end_index(monkeypatch, end_index):
             "BBB": [bar(start + timedelta(days=i), 50+i) for i in range(4)]}
     with pytest.raises(ValueError, match="end_index"):
         bridge.simulate_continuous_strategy("dummy", bars, engine=FakeEngine(), warmup=1, end_index=end_index)
+
+
+def test_bridge_rejects_multiple_bars_in_one_ledger_session_date():
+    start = datetime(2025, 1, 2, 14, tzinfo=timezone.utc)
+    times = [start, start.replace(hour=16), start + timedelta(days=1)]
+    bars = {"AAA": [bar(times[0], 100), bar(times[1], 101), bar(times[2], 102)],
+            "BBB": [bar(times[0], 50), bar(times[1], 51), bar(times[2], 52)]}
+    with pytest.raises(ValueError, match="one bar per symbol per session date"):
+        bridge._validate_bars(bars, 1)
