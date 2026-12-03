@@ -13,6 +13,8 @@ on:
       - 'ci/r120-saas-readiness/**'
       - 'ci/neon_r120_online_migration.py'
       - 'ci/tests/**'
+      - 'research_v1/backtesting/**'
+      - 'tests/test_continuous_*.py'
       - 'ci/scripts/**'
       - 'ci/NEON-R120-VALIDATION-RUNBOOK.md'
       - '.github/workflows/r120-saas-inventory.yml'
