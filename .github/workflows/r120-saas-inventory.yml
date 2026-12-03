@@ -652,7 +652,7 @@ jobs:
           payload_dir="$RUNNER_TEMP/r205-continuous-portfolio-bundle"
           test -s "$payload_b64"
           base64 --decode "$payload_b64" > "$archive"
-          printf "44051a85b0cfe0559d51e31b41827e8e3e3def8d61adb5651d8433a1317af1a4  %s\\n" "$archive" | sha256sum --check -
+          printf "17384df3d04b157d0cf0acc1aaf7414be4ea26ec9b10e4c4f3a39285e87affac  %s\\n" "$archive" | sha256sum --check -
           tar -tzf "$archive" >/dev/null
           mkdir -p "$payload_dir"
           tar -xzf "$archive" -C "$payload_dir"
@@ -1064,6 +1064,18 @@ jobs:
           inspector = inspect(engine)
           required = {"users", "trading_accounts", "broker_credentials", "user_sessions", "customer_action_tokens", "customer_email_outbox", "customer_worker_heartbeats", "customer_export_jobs", "research_continuous_portfolio_states"}
           assert required <= set(inspector.get_table_names())
+          with engine.connect() as conn:
+              rls = conn.execute(text("""
+                  SELECT relrowsecurity, relforcerowsecurity
+                  FROM pg_class WHERE oid = 'public.research_continuous_portfolio_states'::regclass
+              """)).one()
+              assert rls[0] and rls[1], rls
+              policies = set(conn.execute(text("""
+                  SELECT policyname FROM pg_policies
+                  WHERE schemaname='public' AND tablename='research_continuous_portfolio_states'
+              """)).scalars())
+              assert {"r120_continuous_portfolio_legacy_operator", "r120_continuous_portfolio_customer_scope"} <= policies, policies
+              assert conn.scalar(text("SELECT has_table_privilege('trader_customer_runtime', 'public.research_continuous_portfolio_states', 'SELECT')"))
           user_columns = {c["name"] for c in inspector.get_columns("users")}
           account_columns = {c["name"] for c in inspector.get_columns("trading_accounts")}
           credential_columns = {c["name"] for c in inspector.get_columns("broker_credentials")}
