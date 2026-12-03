@@ -83,6 +83,42 @@ class MassiveHistoricalClient:
                 "source": "massive:/v3/reference/tickers",
                 "availability_basis": "retrospective_point_in_time_snapshot_not_intraday_publication_time"}
 
+    def delisted_snapshot(self, *, as_of: date) -> dict:
+        """Return inactive ticker reference records; never invent settlement prices.
+
+        Massive inactive ticker reference is useful for discovering delisting
+        candidates and delisted_utc metadata. It is not a delisting return,
+        cash settlement, or proof of historical index membership.
+        """
+        rows = self.list_tickers(as_of=as_of, active=False)
+        records = []
+        for row in rows:
+            ticker = row.get("ticker")
+            delisted = row.get("delisted_utc")
+            if not isinstance(ticker, str) or not ticker.strip():
+                raise MassiveAPIError("inactive ticker record lacks ticker")
+            if not isinstance(delisted, str) or not delisted.strip():
+                raise MassiveAPIError(f"inactive ticker {ticker} lacks delisted_utc")
+            try:
+                parsed = datetime.fromisoformat(delisted.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise MassiveAPIError(f"inactive ticker {ticker} has invalid delisted_utc") from exc
+            if parsed.tzinfo is None or parsed.utcoffset() is None:
+                raise MassiveAPIError(f"inactive ticker {ticker} has timezone-naive delisted_utc")
+            if parsed.date() > as_of:
+                raise MassiveAPIError(f"inactive ticker {ticker} has delisted_utc after as_of")
+            records.append({
+                "symbol": ticker.upper(), "delisted_at": parsed.isoformat(),
+                "currency": row.get("currency_name"), "type": row.get("type"),
+                "primary_exchange": row.get("primary_exchange"), "cik": row.get("cik"),
+                "composite_figi": row.get("composite_figi"),
+                "last_updated_at": row.get("last_updated_utc"),
+                "source": "massive:/v3/reference/tickers",
+            })
+        records.sort(key=lambda item: (item["delisted_at"], item["symbol"]))
+        return {"as_of": as_of.isoformat(), "records": records, "count": len(records),
+                "availability_basis": "retrospective_inactive_reference_not_settlement_or_index_membership"}
+
     def list_splits(self, *, ticker: str | None = None, start: date | None = None,
                     end: date | None = None) -> list[dict]:
         if ticker is not None and (not ticker or ticker != ticker.upper()):
