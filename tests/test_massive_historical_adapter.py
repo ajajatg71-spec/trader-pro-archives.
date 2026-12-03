@@ -43,3 +43,28 @@ def test_split_normalization_refuses_inferred_availability():
         MassiveHistoricalClient.split_to_event(row)
     with pytest.raises(ValueError, match="announcement timestamp"):
         MassiveHistoricalClient.split_to_event(row, available_at="2025-03-01T00:00:00Z")
+
+def test_delisted_snapshot_preserves_sourced_dates_and_does_not_claim_settlement(monkeypatch):
+    client=MassiveHistoricalClient("test-key", opener=lambda *a, **k: None)
+    monkeypatch.setattr(client, "list_tickers", lambda *, as_of, active: [
+        {"ticker":"AABA","delisted_utc":"2019-10-07T04:00:00Z",
+         "currency_name":"usd","type":"CS","last_updated_utc":"2024-12-03T20:52:45Z"}]
+        if active is False else [])
+    result=client.delisted_snapshot(as_of=date(2020,1,1))
+    assert result["count"]==1
+    assert result["records"][0]["symbol"]=="AABA"
+    assert result["records"][0]["delisted_at"]=="2019-10-07T04:00:00+00:00"
+    assert "settlement" in result["availability_basis"]
+    assert "settlement_price" not in result["records"][0]
+
+
+def test_delisted_snapshot_rejects_future_or_missing_delisting_time(monkeypatch):
+    client=MassiveHistoricalClient("test-key", opener=lambda *a, **k: None)
+    monkeypatch.setattr(client, "list_tickers", lambda **kwargs: [
+        {"ticker":"AAA","delisted_utc":"2021-01-01T00:00:00Z"}])
+    with pytest.raises(MassiveAPIError, match="after as_of"):
+        client.delisted_snapshot(as_of=date(2020,1,1))
+    monkeypatch.setattr(client, "list_tickers", lambda **kwargs: [
+        {"ticker":"AAA","delisted_utc":None}])
+    with pytest.raises(MassiveAPIError, match="lacks delisted_utc"):
+        client.delisted_snapshot(as_of=date(2020,1,1))
