@@ -643,8 +643,6 @@ jobs:
             tests/test_corporate_action_return_invariants_r89.py
 
       - name: Integrate R205 Massive historical data and durable continuous portfolio
-        env:
-          DATABASE_URL: sqlite+pysqlite:///:memory:
         shell: bash
         run: |
           set -euo pipefail
