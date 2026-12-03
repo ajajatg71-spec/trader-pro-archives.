@@ -60,13 +60,18 @@ def simulate_continuous_strategy(kind: str, bars_by_symbol: Mapping[str, Sequenc
     fee: float = 0.0005, slippage: float = 0.0005, warmup: int = 60,
     start_index: int | None = None, end_index: int | None = None):
     """Run the catalogue against the continuous ledger with causal next-open fills."""
-    if not 0 <= fee <= .02 or not 0 <= slippage <= .02:
-        raise ValueError("fee and slippage must be between 0 and 2 percent")
+    for name, value in (("fee", fee), ("slippage", slippage)):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value) or not 0 <= value <= .02:
+            raise ValueError(f"{name} must be finite and between 0 and 2 percent")
     symbols, bars, sessions = _validate_bars(bars_by_symbol, warmup)
     n = len(sessions)
     start = engine.checkpoint()["last_index"] + 1 if start_index is None else start_index
     stop = n if end_index is None else end_index
-    if isinstance(start, bool) or not isinstance(start, int) or not 0 <= start < stop <= n:
+    if isinstance(start, bool) or not isinstance(start, int):
+        raise ValueError("start_index must be an integer")
+    if isinstance(stop, bool) or not isinstance(stop, int):
+        raise ValueError("end_index must be an integer")
+    if not 0 <= start < stop <= n:
         raise ValueError("invalid continuous simulation index range")
     if engine.checkpoint()["last_index"] != start - 1:
         raise ValueError("engine checkpoint cursor must immediately precede start_index")
