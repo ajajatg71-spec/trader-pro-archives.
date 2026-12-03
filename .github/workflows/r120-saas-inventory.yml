@@ -642,24 +642,25 @@ jobs:
             tests/test_corporate_actions_r80.py \
             tests/test_corporate_action_return_invariants_r89.py
 
-      - name: Integrate R204 continuous multi-currency portfolio engine
+      - name: Integrate R205 Massive historical data and durable continuous portfolio
         shell: bash
         run: |
           set -euo pipefail
-          payload_b64="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/r204-continuous-engine.tar.gz.b64"
-          archive="$RUNNER_TEMP/r204-continuous-engine.tar.gz"
-          payload_dir="$RUNNER_TEMP/r204-continuous-engine"
+          payload_b64="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/r205-continuous-portfolio-bundle.tar.gz.b64"
+          archive="$RUNNER_TEMP/r205-continuous-portfolio-bundle.tar.gz"
+          payload_dir="$RUNNER_TEMP/r205-continuous-portfolio-bundle"
           test -s "$payload_b64"
           base64 --decode "$payload_b64" > "$archive"
-          printf "09c1ad471d7688780ea81430aa606fcb02da53590d1ae1782a2311f42ca54556  %s\\n" "$archive" | sha256sum --check -
+          printf "44051a85b0cfe0559d51e31b41827e8e3e3def8d61adb5651d8433a1317af1a4  %s\\n" "$archive" | sha256sum --check -
           tar -tzf "$archive" >/dev/null
           mkdir -p "$payload_dir"
           tar -xzf "$archive" -C "$payload_dir"
-          install -D "$payload_dir/research_v1/backtesting/continuous_portfolio_engine.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_portfolio_engine.py"
-          install -D "$payload_dir/tests/test_continuous_portfolio_engine.py" "$TRADER_PRO_SOURCE/tests/test_continuous_portfolio_engine.py"
-          python -m py_compile "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_portfolio_ledger.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_portfolio_engine.py" "$TRADER_PRO_SOURCE/tests/test_continuous_portfolio_engine.py"
+          for path in research_v1/backtesting/continuous_portfolio_engine.py research_v1/backtesting/continuous_portfolio_repository.py services/providers/massive_historical.py tests/test_continuous_portfolio_engine.py tests/test_continuous_portfolio_repository.py tests/test_massive_historical_adapter.py alembic/versions/a120c0ffee01_continuous_portfolio_state.py; do
+            install -D "$payload_dir/$path" "$TRADER_PRO_SOURCE/$path"
+          done
+          python -m py_compile "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_portfolio_ledger.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_portfolio_engine.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_portfolio_repository.py" "$TRADER_PRO_SOURCE/services/providers/massive_historical.py" "$TRADER_PRO_SOURCE/alembic/versions/a120c0ffee01_continuous_portfolio_state.py"
           cd "$TRADER_PRO_SOURCE"
-          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q tests/test_continuous_portfolio_engine.py tests/test_continuous_portfolio_ledger.py tests/test_portfolio_event_overlay_r202.py tests/test_historical_data_contract.py tests/test_research_v1_portfolio_backtest.py tests/test_research_v1_portfolio_state.py
+          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q tests/test_continuous_portfolio_engine.py tests/test_continuous_portfolio_ledger.py tests/test_continuous_portfolio_repository.py tests/test_massive_historical_adapter.py tests/test_portfolio_event_overlay_r202.py tests/test_historical_data_contract.py tests/test_research_v1_portfolio_backtest.py tests/test_research_v1_portfolio_state.py
 
       - name: Set up Node.js for React/PWA validation
         uses: actions/setup-node@v4
@@ -1034,7 +1035,7 @@ jobs:
           from sqlalchemy import create_engine, inspect, text
           cfg = Config("alembic.ini")
           script = ScriptDirectory.from_config(cfg)
-          assert script.get_current_head() == "9f120e3a2026", script.get_heads()
+          assert script.get_current_head() == "a120c0ffee01", script.get_heads()
           engine = create_engine(os.environ["DATABASE_URL"])
           with engine.connect() as conn:
               server_version_num = int(conn.exec_driver_sql("SHOW server_version_num").scalar_one())
@@ -1042,7 +1043,7 @@ jobs:
               expected_major = int(os.environ["POSTGRES_EXPECTED_MAJOR"])
               assert actual_major == expected_major, (actual_major, expected_major)
           inspector = inspect(engine)
-          required = {"users", "trading_accounts", "broker_credentials", "user_sessions", "customer_action_tokens", "customer_email_outbox", "customer_worker_heartbeats", "customer_export_jobs"}
+          required = {"users", "trading_accounts", "broker_credentials", "user_sessions", "customer_action_tokens", "customer_email_outbox", "customer_worker_heartbeats", "customer_export_jobs", "research_continuous_portfolio_states"}
           assert required <= set(inspector.get_table_names())
           user_columns = {c["name"] for c in inspector.get_columns("users")}
           account_columns = {c["name"] for c in inspector.get_columns("trading_accounts")}
@@ -1354,7 +1355,7 @@ jobs:
                         AND c.relrowsecurity AND c.relforcerowsecurity
                   """))
                   assert forced_rls == 12, forced_rls
-              print(f"PostgreSQL {restored_major}: R120/R165 backup/restore passed; Alembic head 9f120e3a2026, legacy rows, heartbeat/outbox/export-job RLS and indexes, and role grants verified.")
+              print(f"PostgreSQL {restored_major}: R120/R165 backup/restore passed; Alembic head a120c0ffee01, durable continuous portfolio checkpoints, legacy rows, heartbeat/outbox/export-job RLS and indexes, and role grants verified.")
           finally:
               engine.dispose()
           PY
