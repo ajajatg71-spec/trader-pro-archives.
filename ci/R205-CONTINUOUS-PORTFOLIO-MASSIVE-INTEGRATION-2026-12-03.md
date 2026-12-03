@@ -17,15 +17,17 @@ Uses current Massive Stocks REST endpoints:
 - `/stocks/v1/splits` and `/stocks/v1/dividends` for current corporate-action schemas.
 - API key is read only from `MASSIVE_API_KEY`; it is never stored in source.
 - Pagination is restricted to the Massive API host to prevent forwarding the API key to an arbitrary `next_url`.
-- Live API smoke runs only in the PostgreSQL 18 matrix lane and only when the GitHub Actions repository secret `MASSIVE_API_KEY` exists.
+- The adapter reads `MASSIVE_API_KEY` from its runtime environment; no key is embedded in the repository. This CI run used deterministic mocked HTTP responses and did **not** make a live Massive request, so live account connectivity and plan entitlements remain unverified.
 
 ## Database / safety
 - Alembic revision: `a120c0ffee01`, after `9f120e3a2026`.
 - No migration has been run against Neon. The migration is exercised only by isolated PostgreSQL CI.
+- The existing `simulate_portfolio` legacy entry point has not yet been replaced or wired to this new session engine. R205 provides the event/ledger/restart boundary; strategy-intent generation still needs a controlled bridge into it before this can be called the sole production portfolio simulator.
+- The Massive adapter currently supplies point-in-time ticker reference data and corporate actions. Historical OHLCV bars and FX market data remain separate provider inputs; no missing data is synthesized.
 - No changes to `main`, no PR merge, no live trading or broker orders.
 - The provider adapter does not fabricate FX data or delisting settlement prices. These remain sourced inputs with explicit availability.
 
 ## Evidence
 - Local targeted regression set: **72 passed**.
-- GitHub Actions run `47008677339` was started for the tenant-scoped R205 payload and PostgreSQL 16/18/19 matrix; its result must be read from Actions before calling the increment CI-validated.
-- The live Massive API smoke result is conditional on the repository secret being configured; deterministic adapter tests do not claim a live vendor response.
+- GitHub Actions run `47010778636`: **SUCCESS** on PostgreSQL 16, 18 and 19. R205 tests, Alembic full-chain migration, tenant FORCE RLS/policies/grants and backup/restore verification all passed in each lane.
+- The deterministic adapter tests passed; a live Massive API request was not part of this CI run.
