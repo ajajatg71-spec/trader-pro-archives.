@@ -296,7 +296,9 @@ jobs:
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload_dir/r120-b2-e-source.patch"
           install -D "$payload_dir/customer_rls.py" "$TRADER_PRO_SOURCE/customer_rls.py"
           install -D "$payload_dir/5e120b2e2026_customer_data_rls.py" "$TRADER_PRO_SOURCE/alembic/versions/5e120b2e2026_customer_data_rls.py"
-          install -D "$payload_dir/test_r120_b2_e_rls.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_e_rls.py"          install -D "$payload_dir/provision_customer_runtime_role.py" "$RUNNER_TEMP/provision_customer_runtime_role.py"          python -m py_compile "$TRADER_PRO_SOURCE/customer_rls.py" "$TRADER_PRO_SOURCE/tenant_repositories.py" "$TRADER_PRO_SOURCE/db/owned_hypothesis_registry.py" "$TRADER_PRO_SOURCE/routers/customer_api_v1.py" "$TRADER_PRO_SOURCE/alembic/versions/5e120b2e2026_customer_data_rls.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_e_rls.py" "$RUNNER_TEMP/provision_customer_runtime_role.py"
+          install -D "$payload_dir/test_r120_b2_e_rls.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_e_rls.py"
+          install -D "$payload_dir/provision_customer_runtime_role.py" "$RUNNER_TEMP/provision_customer_runtime_role.py"
+          python -m py_compile "$TRADER_PRO_SOURCE/customer_rls.py" "$TRADER_PRO_SOURCE/tenant_repositories.py" "$TRADER_PRO_SOURCE/db/owned_hypothesis_registry.py" "$TRADER_PRO_SOURCE/routers/customer_api_v1.py" "$TRADER_PRO_SOURCE/alembic/versions/5e120b2e2026_customer_data_rls.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_e_rls.py" "$RUNNER_TEMP/provision_customer_runtime_role.py"
       - name: Use explicitly typed SQL for restricted customer role provisioning
         shell: bash
         run: |
@@ -584,8 +586,10 @@ jobs:
           install -D "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/experiment_registry.py" "$TRADER_PRO_SOURCE/research_v1/validation/experiment_registry.py"
           install -D "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/sealed_holdout.py" "$TRADER_PRO_SOURCE/research_v1/validation/sealed_holdout.py"
           install -D "$GITHUB_WORKSPACE/ci/tests/test_research_v1_execution_costs.py" "$TRADER_PRO_SOURCE/tests/test_research_v1_execution_costs.py"
-          install -D "$GITHUB_WORKSPACE/ci/tests/test_research_v1_experiment_registry.py" "$TRADER_PRO_SOURCE/tests/test_research_v1_experiment_registry.py"          install -D "$GITHUB_WORKSPACE/ci/tests/test_research_v1_sealed_holdout.py" "$TRADER_PRO_SOURCE/tests/test_research_v1_sealed_holdout.py"
-          python -m py_compile "$TRADER_PRO_SOURCE/research_v1/backtesting/execution_costs.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/portfolio_backtest.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_validation.py" "$TRADER_PRO_SOURCE/research_v1/validation/experiment_registry.py" "$TRADER_PRO_SOURCE/research_v1/validation/sealed_holdout.py"          cd "$TRADER_PRO_SOURCE"
+          install -D "$GITHUB_WORKSPACE/ci/tests/test_research_v1_experiment_registry.py" "$TRADER_PRO_SOURCE/tests/test_research_v1_experiment_registry.py"
+          install -D "$GITHUB_WORKSPACE/ci/tests/test_research_v1_sealed_holdout.py" "$TRADER_PRO_SOURCE/tests/test_research_v1_sealed_holdout.py"
+          python -m py_compile "$TRADER_PRO_SOURCE/research_v1/backtesting/execution_costs.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/portfolio_backtest.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_validation.py" "$TRADER_PRO_SOURCE/research_v1/validation/experiment_registry.py" "$TRADER_PRO_SOURCE/research_v1/validation/sealed_holdout.py"
+          cd "$TRADER_PRO_SOURCE"
           PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q tests/test_research_v1_execution_costs.py tests/test_research_v1_experiment_registry.py tests/test_research_v1_sealed_holdout.py tests/test_continuous_oos_cost_stress.py tests/test_walk_forward_parameter_search.py tests/test_research_v1_portfolio_backtest.py
 
       - name: Validate historical FX and point-in-time universe contracts
@@ -754,6 +758,7 @@ jobs:
           install -D "$source_dir/customer_lifecycle_admin.py" "$TRADER_PRO_SOURCE/customer_lifecycle_admin.py"
           install -D "$source_dir/test_r120_d3_d5_lifecycle.py" "$TRADER_PRO_SOURCE/tests/test_r120_d3_d5_lifecycle.py"
           python -m py_compile "$TRADER_PRO_SOURCE/app.py" "$TRADER_PRO_SOURCE/customer_lifecycle.py" "$TRADER_PRO_SOURCE/customer_email_worker.py" "$TRADER_PRO_SOURCE/customer_lifecycle_admin.py" "$TRADER_PRO_SOURCE/tests/test_r120_d3_d5_lifecycle.py"
+
       - name: Minimize customer lifecycle response data
         shell: bash
         run: |
@@ -770,7 +775,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          payload="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload"          bundle="$RUNNER_TEMP/r120-e1-source.tar.gz"
+          payload="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload"
+          bundle="$RUNNER_TEMP/r120-e1-source.tar.gz"
           source_dir="$RUNNER_TEMP/r120-e1-source"
           cat "$payload/r120-e1-source"/part-*.b64 > "$RUNNER_TEMP/r120-e1-source.tar.gz.b64"
           base64 --decode "$RUNNER_TEMP/r120-e1-source.tar.gz.b64" > "$bundle"
@@ -914,7 +920,8 @@ jobs:
           python -m py_compile "$TRADER_PRO_SOURCE/customer_runtime.py"
           python - "$TRADER_PRO_SOURCE/customer_runtime.py" <<'PY'
           import ast
-          import sys          tree = ast.parse(open(sys.argv[1], encoding="utf-8").read())
+          import sys
+          tree = ast.parse(open(sys.argv[1], encoding="utf-8").read())
           values = {}
           for node in tree.body:
               if isinstance(node, ast.Assign):
@@ -929,7 +936,8 @@ jobs:
       - name: Enforce HTTPS for legacy password login
         shell: bash
         run: |
-          set -euo pipefail          patch_file="$GITHUB_WORKSPACE/ci/patches/r120-legacy-login-https.patch"
+          set -euo pipefail
+          patch_file="$GITHUB_WORKSPACE/ci/patches/r120-legacy-login-https.patch"
           test -s "$patch_file"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
@@ -1209,3 +1217,416 @@ jobs:
           server_major="$(docker exec "$cid" psql -U postgres -d traderpro -Atqc "SELECT current_setting('server_version_num')::integer / 10000")"
           test "$server_major" = "$POSTGRES_EXPECTED_MAJOR"
           docker exec -u postgres "$cid" pg_dump -U postgres -d traderpro --format=custom --file=/tmp/trader-pro-r120.dump
+          docker exec "$cid" test -s /tmp/trader-pro-r120.dump
+          docker exec -u postgres "$cid" createdb -U postgres traderpro_r120_restore
+          docker exec -u postgres "$cid" pg_restore -U postgres -d traderpro_r120_restore --no-owner /tmp/trader-pro-r120.dump
+          python - <<'PY'
+          import os
+          from sqlalchemy import create_engine, inspect, text
+          from sqlalchemy.engine import make_url
+
+          base = make_url(os.environ["DATABASE_URL"])
+          restored_url = base.set(database="traderpro_r120_restore")
+          engine = create_engine(restored_url, pool_pre_ping=True)
+          restore_inspector = inspect(engine)
+          try:
+              with engine.connect() as conn:
+                  version = conn.scalar(text("SELECT version_num FROM alembic_version"))
+                  assert version == "9f120e3a2026", version
+                  restored_major = int(conn.scalar(text("SHOW server_version_num"))) // 10000
+                  assert restored_major == int(os.environ["POSTGRES_EXPECTED_MAJOR"])
+                  tables = conn.execute(text("""
+                      SELECT table_name
+                      FROM information_schema.tables
+                      WHERE table_schema='public' AND table_type='BASE TABLE'
+                  """)).scalars().all()
+                  expected_tables = {
+                      "account_snapshots",
+                      "audit_events",
+                      "alembic_version",
+                      "broker_credentials",
+                      "broker_event_inbox",
+                      "corporate_action_revisions",
+                      "customer_action_tokens",
+                      "customer_email_outbox",
+                      "customer_worker_heartbeats",
+                      "customer_export_jobs",
+                      "fills",
+                      "operator_auth_attempts",
+                      "operator_totp_state",
+                      "orders",
+                      "position_snapshots",
+                      "reconciliation_runs",
+                      "research_hypothesis_families",
+                      "risk_control_state",
+                      "risk_events",
+                      "strategy_configs",
+                      "strategy_proposals",
+                      "system_safety_state",
+                      "trading_accounts",
+                      "user_auth_attempts",
+                      "user_sessions",
+                      "user_totp_state",
+                      "users",
+                  }
+                  missing_tables = sorted(expected_tables - set(tables))
+                  assert not missing_tables, missing_tables
+                  assert conn.scalar(text("SELECT count(*) FROM orders WHERE client_order_id='r120-b2-legacy-order'")) == 1
+                  assert conn.scalar(text("SELECT count(*) FROM fills WHERE broker_fill_id='r120-b2-legacy-fill'")) == 1
+                  assert conn.scalar(text("SELECT count(*) FROM strategy_configs WHERE name='r120-b2-legacy-strategy'")) == 1
+                  assert conn.scalar(text("SELECT count(*) FROM customer_worker_heartbeats")) == 0
+                  assert conn.scalar(text("SELECT count(*) FROM customer_email_outbox")) == 0
+                  outbox_rls = conn.execute(text("""
+                      SELECT relrowsecurity, relforcerowsecurity
+                      FROM pg_class WHERE oid = 'public.customer_email_outbox'::regclass
+                  """)).one()
+                  assert tuple(outbox_rls) == (True, True), outbox_rls
+                  outbox_policies = set(conn.execute(text("""
+                      SELECT policyname FROM pg_policies
+                      WHERE schemaname='public' AND tablename='customer_email_outbox'
+                  """)).scalars().all())
+                  assert {"r120_legacy_operator_compat", "r120_customer_email_worker_select", "r120_customer_email_worker_update"} <= outbox_policies, outbox_policies
+                  restored_outbox_columns = {item["name"] for item in restore_inspector.get_columns("customer_email_outbox")}
+                  assert "last_worker_id" in restored_outbox_columns, restored_outbox_columns
+                  restored_outbox_checks = {item["name"] for item in restore_inspector.get_check_constraints("customer_email_outbox")}
+                  assert "ck_customer_email_outbox_last_worker_id" in restored_outbox_checks, restored_outbox_checks
+                  restored_outbox_indexes = {item["name"] for item in restore_inspector.get_indexes("customer_email_outbox")}
+                  assert "ix_customer_email_outbox_last_worker_status" in restored_outbox_indexes, restored_outbox_indexes
+                  restored_outbox_trigger = conn.scalar(text("""
+                      SELECT EXISTS (
+                        SELECT 1 FROM pg_trigger
+                        WHERE tgrelid = 'public.customer_email_outbox'::regclass
+                          AND tgname = 'trg_r120_customer_email_outbox_worker_transition'
+                          AND NOT tgisinternal
+                      )
+                  """))
+                  assert restored_outbox_trigger is True, restored_outbox_trigger
+                  assert conn.scalar(text("SELECT count(*) FROM customer_export_jobs")) == 0
+                  export_rls = conn.execute(text("""
+                      SELECT relrowsecurity, relforcerowsecurity
+                      FROM pg_class WHERE oid = 'public.customer_export_jobs'::regclass
+                  """)).one()
+                  assert tuple(export_rls) == (True, True), export_rls
+                  export_indexes = conn.execute(text("""
+                      SELECT indexname FROM pg_indexes
+                      WHERE schemaname='public' AND tablename='customer_export_jobs'
+                  """)).scalars().all()
+                  assert {"ix_customer_export_jobs_user_status_requested", "ix_customer_export_jobs_queue", "ix_customer_export_jobs_lease", "uq_customer_export_jobs_one_active_per_owner"} <= set(export_indexes)
+                  allowed = conn.scalar(text("""
+                      SELECT has_table_privilege(
+                          'trader_customer_runtime',
+                          'public.customer_worker_heartbeats',
+                          'SELECT'
+                      )
+                  """))
+                  assert allowed is False, allowed
+                  export_access = conn.scalar(text("""
+                      SELECT has_table_privilege(
+                          'trader_customer_runtime',
+                          'public.customer_export_jobs',
+                          'SELECT'
+                      )
+                  """))
+                  assert export_access is False, export_access
+                  heartbeat_indexes = conn.execute(text("""
+                      SELECT indexname, indexdef
+                      FROM pg_indexes
+                      WHERE schemaname='public' AND tablename='customer_worker_heartbeats'
+                  """)).all()
+                  assert any(
+                      name == "ix_customer_worker_heartbeats_status_time"
+                      and "USING btree (status, last_heartbeat_at)" in definition
+                      for name, definition in heartbeat_indexes
+                  ), heartbeat_indexes
+                  assert not any(
+                      name == "ix_customer_worker_heartbeats_last_heartbeat_at"
+                      for name, _ in heartbeat_indexes
+                  ), heartbeat_indexes
+                  forced_rls = conn.scalar(text("""
+                      SELECT count(*)
+                      FROM pg_class c
+                      JOIN pg_namespace n ON n.oid=c.relnamespace
+                      WHERE n.nspname='public' AND c.relname IN
+                        ('orders','fills','strategy_configs','account_snapshots',
+                         'audit_events','risk_events','strategy_proposals',
+                         'position_snapshots','broker_event_inbox','reconciliation_runs',
+                         'customer_export_jobs','customer_email_outbox')
+                        AND c.relrowsecurity AND c.relforcerowsecurity
+                  """))
+                  assert forced_rls == 12, forced_rls
+              print(f"PostgreSQL {restored_major}: R120/R165 backup/restore passed; Alembic head 9f120e3a2026, legacy rows, heartbeat/outbox/export-job RLS and indexes, and role grants verified.")
+          finally:
+              engine.dispose()
+          PY
+          docker exec "$cid" rm -f /tmp/trader-pro-r120.dump
+          docker exec -u postgres "$cid" dropdb -U postgres traderpro_r120_restore
+
+      - name: Validate isolated Neon R120 branch online (optional, PostgreSQL 18 only)
+        if: matrix.postgres_version == '18'
+        # This external, optional smoke must remain visibly failed when its DSN
+        # is wrong, but must not suppress the independent PostgreSQL source,
+        # security, statistical and packaging validation steps below.
+        continue-on-error: true
+        env:
+          TRADER_PRO_R120_VALIDATION_DATABASE_URL: ${{ secrets.TRADER_PRO_R120_VALIDATION_DATABASE_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${TRADER_PRO_R120_VALIDATION_DATABASE_URL:-}" ]]; then
+            echo "::notice::Neon isolated validation DSN secret is not configured; no Neon migration was attempted."
+            exit 0
+          fi
+          python -c "import psycopg; print('psycopg 3 driver available')"
+          python "$GITHUB_WORKSPACE/ci/neon_r120_online_migration.py"
+
+      - name: Generate static R120-A source inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          python ci/r120-saas-readiness/inventory.py "$TRADER_PRO_SOURCE" "$RUNNER_TEMP/r120-inventory.json"
+          python - <<'PY'
+          import json, os
+          p = os.path.join(os.environ["RUNNER_TEMP"], "r120-inventory.json")
+          d = json.load(open(p, encoding="utf-8"))
+          assert d["source_file_count"] > 0
+          assert d["parse_error_count"] == 0, d["parse_errors"]
+          assert d["production_route_count"] >= 73
+          assert d["router_mount_count"] >= 17
+          assert d["source_file_count"] >= 300
+          assert d["sqlalchemy_model_candidate_count"] >= 26
+          assert any(m["table_name"] == "users" for m in d["models"])
+          assert any(m["table_name"] == "trading_accounts" for m in d["models"])
+          assert any(m["table_name"] == "user_sessions" for m in d["models"])
+          assert any(f["path"] == "routers/customer_auth.py" for f in d["files"])
+          assert any(m["table_name"] == "orders" for m in d["models"])
+          assert any(m["table_name"] == "research_hypothesis_families" for m in d["models"])
+          assert any(f["path"] == "tenant_repositories.py" for f in d["files"])
+          assert any(f["path"] == "db/owned_hypothesis_registry.py" for f in d["files"])
+          assert any(f["path"] == "customer_sessions.py" for f in d["files"])
+          assert any(f["path"] == "routers/customer_api_v1.py" for f in d["files"])
+          assert any(f["path"] == "customer_rls.py" for f in d["files"])
+          assert any(f["path"] == "alembic/versions/5e120b2e2026_customer_data_rls.py" for f in d["files"])
+          assert any(f["path"] == "alembic/versions/6f120b3a2026_legacy_operator_policy_inheritance.py" for f in d["files"])
+          assert any(f["path"] == "customer_runtime.py" for f in d["files"])
+          assert any(f["path"] == "customer_deployment.py" for f in d["files"])
+          assert any(f["path"] == "scripts/customer_deployment_preflight.py" for f in d["files"])
+          assert any(m["table_name"] == "customer_action_tokens" for m in d["models"])
+          assert any(m["table_name"] == "customer_email_outbox" for m in d["models"])
+          assert any(m["table_name"] == "customer_worker_heartbeats" for m in d["models"])
+          assert any(m["table_name"] == "customer_export_jobs" for m in d["models"])
+          assert any(f["path"] == "customer_action_tokens.py" for f in d["files"])
+          assert any(f["path"] == "customer_email_outbox.py" for f in d["files"])
+          assert any(f["path"] == "alembic/versions/7d120d1a2026_customer_lifecycle_tokens_and_email_outbox.py" for f in d["files"])
+          assert any(f["path"] == "customer_lifecycle.py" for f in d["files"])
+          assert any(f["path"] == "customer_email_worker.py" for f in d["files"])
+          assert any(f["path"] == "customer_lifecycle_admin.py" for f in d["files"])
+          assert any(f["path"] == "customer_data_export.py" for f in d["files"])
+          assert any(f["path"] == "customer_email_outbox_health.py" for f in d["files"])
+          assert any(f["path"] == "customer_export_archive.py" for f in d["files"])
+          assert any(f["path"] == "customer_worker_heartbeat.py" for f in d["files"])
+          assert any(f["path"] == "alembic/versions/8e120e3a2026_customer_worker_heartbeats.py" for f in d["files"])
+          assert any(f["path"] == "alembic/versions/9f120e3a2026_worker_runtime_and_export_jobs.py" for f in d["files"])
+          assert any(f["path"] == "customer_email_worker_runtime.py" for f in d["files"])
+          assert any(f["path"] == "scripts/probe_customer_email_worker_rls.py" for f in d["files"])
+          assert any(f["path"] == "scripts/run_customer_email_worker.py" for f in d["files"])
+          assert any(f["path"] == "scripts/probe_customer_email_worker_health.py" for f in d["files"])
+          assert any(f["path"] == "tests/test_r120_customer_email_worker_entrypoint.py" for f in d["files"])
+          print("R120-A/B1/C1/C2/B2-A/B2-B/B2-C/B2-D/B2-E/B2-F/B2-G/D1/D2/D3/D4/D5/D6/E1/E2/E3 inventory integrity checks passed.")
+          PY
+
+      - name: Install and validate the safe deployment environment template
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Run after every historical/R120 overlay: C2 also patches compose.yaml.
+          python - <<'PY'
+          from __future__ import annotations
+          import os
+          import re
+          from pathlib import Path
+
+          compose_path = Path(os.environ["TRADER_PRO_SOURCE"]) / "compose.yaml"
+          source = compose_path.read_text(encoding="utf-8")
+          required = {
+              "TRADER_CUSTOMER_LIFECYCLE_ENABLED": "${TRADER_CUSTOMER_LIFECYCLE_ENABLED:-false}",
+              "TRADER_CUSTOMER_EMAIL_DELIVERY_READY": "${TRADER_CUSTOMER_EMAIL_DELIVERY_READY:-false}",
+              "TRADER_CUSTOMER_ACTION_HMAC_KEYRING": "${TRADER_CUSTOMER_ACTION_HMAC_KEYRING:-}",
+              "TRADER_CUSTOMER_EMAIL_AES_KEYRING": "${TRADER_CUSTOMER_EMAIL_AES_KEYRING:-}",
+          }
+          missing = []
+          for key, value in required.items():
+              found = re.findall(rf"^      {re.escape(key)}:\\s*(.*?)\\s*$", source, re.MULTILINE)
+              if not found:
+                  missing.append(f"      {key}: {value}")
+              elif len(found) != 1 or found[0] != value:
+                  raise SystemExit(f"Unexpected or duplicate Compose definition for {key}")
+          if missing:
+              anchor = re.search(r"^      APP_PASSWORD:.*$", source, re.MULTILINE)
+              if not anchor:
+                  raise SystemExit("Compose app environment insertion anchor not found")
+              offset = anchor.start()
+              source = source[:offset] + "\n".join(missing) + "\n" + source[offset:]
+              compose_path.write_text(source, encoding="utf-8")
+          print(f"Compose customer lifecycle defaults verified; added {len(missing)} missing variables.")
+          PY
+          install -D "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/.env.example" "$TRADER_PRO_SOURCE/.env.example"
+          grep -Fq 'TRADER_CUSTOMER_HOST_MODE=shared' "$TRADER_PRO_SOURCE/.env.example"
+          grep -Fq 'TRADER_CUSTOMER_APP_API_ENABLED=false' "$TRADER_PRO_SOURCE/.env.example"
+          grep -Fq 'TRADER_CUSTOMER_APP_LIFECYCLE_ENABLED=false' "$TRADER_PRO_SOURCE/.env.example"
+          grep -Fq 'TRADER_CUSTOMER_APP_EMAIL_DELIVERY_READY=false' "$TRADER_PRO_SOURCE/.env.example"
+          grep -Fq 'CUSTOMER_APP_PORT=8001' "$TRADER_PRO_SOURCE/.env.example"
+          grep -Fq 'TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_URL=' "$TRADER_PRO_SOURCE/.env.example"
+          grep -Fq 'TRADER_CUSTOMER_EMAIL_PROVIDER_FACTORY=' "$TRADER_PRO_SOURCE/.env.example"
+          grep -Fq 'TRADER_WORKER_INSTANCE_ID=' "$TRADER_PRO_SOURCE/.env.example"
+          grep -Fq 'TRADER_WORKER_BATCH_LIMIT=10' "$TRADER_PRO_SOURCE/.env.example"
+          grep -Fq 'TRADER_WORKER_IDLE_POLL_SECONDS=5' "$TRADER_PRO_SOURCE/.env.example"
+          grep -Fq 'TRADER_WORKER_ERROR_BACKOFF_SECONDS=15' "$TRADER_PRO_SOURCE/.env.example"
+          grep -Fq 'TRADER_WORKER_MAX_CONSECUTIVE_FAILURES=5' "$TRADER_PRO_SOURCE/.env.example"
+          cd "$TRADER_PRO_SOURCE"
+          python - <<'PY'
+          from __future__ import annotations
+          import base64
+          import re
+          import secrets
+          import sys
+          from pathlib import Path
+
+          root = Path.cwd()
+          template = (root / ".env.example").read_text(encoding="utf-8")
+          compose = (root / "compose.yaml").read_text(encoding="utf-8")
+          provided = {
+              line.split("=", 1)[0].strip()
+              for line in template.splitlines()
+              if line.strip() and not line.lstrip().startswith("#") and "=" in line
+          }
+          required = set(re.findall(r"\$\{([A-Z][A-Z0-9_]*)", compose))
+          missing = sorted(required - provided)
+          assert not missing, f".env.example misses Compose variables: {missing}"
+          for key in ("TRADER_CUSTOMER_API_ENABLED", "TRADER_CUSTOMER_LIFECYCLE_ENABLED", "TRADER_CUSTOMER_EMAIL_DELIVERY_READY"):
+              assert re.search(rf"^{key}=false$", template, re.MULTILINE), f"{key} must default to false"
+          for key, value in (
+              ("TRADER_CUSTOMER_HOST_MODE", "shared"),
+              ("TRADER_CUSTOMER_APP_API_ENABLED", "false"),
+              ("TRADER_CUSTOMER_APP_LIFECYCLE_ENABLED", "false"),
+              ("TRADER_CUSTOMER_APP_EMAIL_DELIVERY_READY", "false"),
+              ("CUSTOMER_APP_PORT", "8001"),
+          ):
+              assert re.search(rf"^{key}={re.escape(value)}$", template, re.MULTILINE), f"{key} must default to {value}"
+          assert "paper-api.alpaca.markets" in compose
+          assert "live-api.alpaca.markets" not in compose
+
+          sys.path.insert(0, str(root))
+          from scripts.deployment_preflight import validate_environment
+
+          pg_password = "SYNTHETIC_POSTGRES_PASSWORD_0123456789"
+          totp_one = base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
+          totp_two = base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
+          env = {
+              "BROKER": "alpaca",
+              "ALPACA_BASE_URL": "https://paper-api.alpaca.markets",
+              "APCA_API_KEY_ID": "SYNTHETIC_PAPER_KEY_ID",
+              "APCA_API_SECRET_KEY": "SYNTHETIC_PAPER_SECRET",
+              "SEC_USER_AGENT": "TraderPro2.0 synthetic-validation@example.invalid",
+              "APP_PASSWORD": "SYNTHETIC_APP_PASSWORD_0123456789",
+              "TOTP_SECRET": totp_one,
+              "DATABASE_URL": f"postgresql+psycopg://trader_pro:{pg_password}@postgres:5432/trader_pro",
+              "POSTGRES_DB": "trader_pro",
+              "POSTGRES_USER": "trader_pro",
+              "POSTGRES_PASSWORD": pg_password,
+              "TRADER_OPERATOR_PASSWORD": "SYNTHETIC_OPERATOR_PASSWORD_0123456789",
+              "TRADER_OPERATOR_TOTP_SECRET": totp_two,
+              "TRUSTED_PROXY_IPS": "",
+          }
+          errors = validate_environment(env)
+          assert not errors, errors
+          print("Environment template/Compose contract and synthetic fail-closed preflight passed.")
+          PY
+
+      - name: Package sanitized reconstructed source for isolated security review
+        shell: bash
+        run: |
+          set -euo pipefail
+          package_source="$RUNNER_TEMP/r120-package-source"
+          mkdir -p "$package_source"
+          cp -a "$TRADER_PRO_SOURCE/." "$package_source/"
+          # Keep only the safe template; remove local secrets and accidental developer artifacts.
+          find "$package_source" -type f -name '.env' -delete
+          find "$package_source" -type f -name '.env.*' ! -name '.env.example' -delete
+          find "$package_source" -type f \( -name '*.orig' -o -name 'history.jsonl' -o -name '*.tsbuildinfo' \) -delete
+          test -s "$package_source/.env.example"
+          if find "$package_source" -type f \( -name '*.orig' -o -name 'history.jsonl' -o -name '*.tsbuildinfo' -o -name '.env' \) -print -quit | grep -q .; then
+            echo "Unsafe development artifact remains in the source package." >&2
+            exit 1
+          fi
+          tar -czf "$RUNNER_TEMP/r120-source-review.tar.gz" \
+            --exclude='.git' --exclude='.venv' --exclude='venv' --exclude='node_modules' \
+            --exclude='__pycache__' --exclude='.pytest_cache' --exclude='tests' \
+            --exclude='test_*.py' --exclude='*.db' --exclude='*.sqlite' --exclude='*.sqlite3' \
+            --exclude='*.pem' --exclude='*.key' --exclude='*.crt' \
+            -C "$package_source" .
+          ARCHIVE_PATH="$RUNNER_TEMP/r120-source-review.tar.gz" python - <<'PY'
+          import os
+          import tarfile
+          from pathlib import PurePosixPath
+          archive_path = os.environ["ARCHIVE_PATH"]
+          with tarfile.open(archive_path, "r:gz") as archive:
+              names = archive.getnames()
+          basenames = [PurePosixPath(name).name for name in names]
+          forbidden = [
+              name for name, base in zip(names, basenames)
+              if base in {"history.jsonl", ".env"}
+              or base.endswith(".orig")
+              or base.endswith(".tsbuildinfo")
+              or (base.startswith(".env.") and base != ".env.example")
+          ]
+          assert not forbidden, f"Unsafe package entries: {forbidden}"
+          assert ".env.example" in basenames, ".env.example missing from review archive"
+          print(f"Sanitized source archive verified: {len(names)} entries; .env.example included.")
+          PY
+          test -s "$RUNNER_TEMP/r120-source-review.tar.gz"
+          sha256sum "$RUNNER_TEMP/r120-source-review.tar.gz" > "$RUNNER_TEMP/r120-source-review.tar.gz.sha256"
+          # Separate complete developer package: include tests, but keep secrets and local artifacts excluded.
+          tar -czf "$RUNNER_TEMP/r120-complete-source.tar.gz" \
+            --exclude='.git' --exclude='.venv' --exclude='venv' --exclude='node_modules' \
+            --exclude='__pycache__' --exclude='.pytest_cache' \
+            --exclude='*.db' --exclude='*.sqlite' --exclude='*.sqlite3' \
+            --exclude='*.pem' --exclude='*.key' --exclude='*.crt' \
+            -C "$package_source" .
+          ARCHIVE_PATH="$RUNNER_TEMP/r120-complete-source.tar.gz" python - <<'PY'
+          import os
+          import tarfile
+          from pathlib import PurePosixPath
+          archive_path = os.environ["ARCHIVE_PATH"]
+          with tarfile.open(archive_path, "r:gz") as archive:
+              names = archive.getnames()
+          basenames = [PurePosixPath(name).name for name in names]
+          forbidden = [
+              name for name, base in zip(names, basenames)
+              if base in {"history.jsonl", ".env"}
+              or base.endswith(".orig")
+              or base.endswith(".tsbuildinfo")
+              or base.endswith((".pem", ".key", ".crt"))
+              or (base.startswith(".env.") and base != ".env.example")
+          ]
+          test_files = [name for name in names if "/tests/" in name and name.endswith(".py")]
+          assert not forbidden, f"Unsafe complete-source entries: {forbidden}"
+          assert ".env.example" in basenames, ".env.example missing"
+          assert len(test_files) >= 100, f"Expected a substantial test suite, found {len(test_files)}"
+          print(f"Complete developer source verified: {len(names)} entries, {len(test_files)} test modules.")
+          PY
+          test -s "$RUNNER_TEMP/r120-complete-source.tar.gz"
+          sha256sum "$RUNNER_TEMP/r120-complete-source.tar.gz" > "$RUNNER_TEMP/r120-complete-source.tar.gz.sha256"
+
+      - name: Upload R120-A inventory and isolated source review evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trader-pro-r120-complete-source-pg${{ matrix.postgres_version }}
+          path: |
+            ${{ runner.temp }}/r120-inventory.json
+            ${{ runner.temp }}/r120-source-review.tar.gz
+            ${{ runner.temp }}/r120-source-review.tar.gz.sha256
+            ${{ runner.temp }}/r120-complete-source.tar.gz
+            ${{ runner.temp }}/r120-complete-source.tar.gz.sha256
+          if-no-files-found: warn
+          retention-days: 14
