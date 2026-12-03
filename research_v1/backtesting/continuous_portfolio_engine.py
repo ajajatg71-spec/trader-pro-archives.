@@ -19,8 +19,8 @@ class ContinuousPortfolioEngine:
 
     def __init__(self, *, base_currency: str, cash_by_currency: Mapping[str, float],
                  active_symbols: Sequence[str], positions: Mapping[str, Any] | None = None,
-                 state: Mapping[str, Any] | None = None, max_fx_age_seconds: int = 120,
-                 fx_fee_rate: float = 0.0):
+                 state: Mapping[str, Any] | None = None, last_index: int = -1,
+                 pending_intents=(), max_fx_age_seconds: int = 120, fx_fee_rate: float = 0.0):
         if isinstance(max_fx_age_seconds, bool) or not isinstance(max_fx_age_seconds, int) or max_fx_age_seconds < 0:
             raise ValueError("max_fx_age_seconds must be a non-negative integer")
         if isinstance(fx_fee_rate, bool) or not isinstance(fx_fee_rate, (int, float)) or not 0 <= fx_fee_rate < 1:
@@ -29,6 +29,10 @@ class ContinuousPortfolioEngine:
                        ContinuousPortfolioLedger(base_currency=base_currency,
                            cash_by_currency=dict(cash_by_currency), active_symbols=list(active_symbols),
                            positions=dict(positions or {})))
+        if isinstance(last_index, bool) or not isinstance(last_index, int) or last_index < -1:
+            raise ValueError("last_index must be an integer >= -1")
+        self._last_index = last_index
+        self._pending_intents = deepcopy(list(pending_intents))
         self.max_fx_age_seconds = max_fx_age_seconds
         self.fx_fee_rate = float(fx_fee_rate)
 
@@ -40,7 +44,8 @@ class ContinuousPortfolioEngine:
         saved_age = checkpoint.get("max_fx_age_seconds", 120)
         saved_fee = checkpoint.get("fx_fee_rate", 0.0)
         return cls(base_currency="USD", cash_by_currency={}, active_symbols=[],
-                   state=checkpoint.get("ledger"),
+                   state=checkpoint.get("ledger"), last_index=checkpoint.get("last_index", -1),
+                   pending_intents=checkpoint.get("pending_intents", ()),
                    max_fx_age_seconds=saved_age if max_fx_age_seconds is None else max_fx_age_seconds,
                    fx_fee_rate=saved_fee if fx_fee_rate is None else fx_fee_rate)
 
@@ -67,7 +72,12 @@ class ContinuousPortfolioEngine:
             fx_quotes=fx_quotes, max_fx_age_seconds=self.max_fx_age_seconds)
 
     def seal_decision(self, pending_intents, *, last_index: int) -> bool:
-        """Persist deterministic pending intents and absolute bar cursor."""
+        """Persist deterministic pending intents and absolute bar cursor.
+
+        The cursor belongs to the engine envelope, not the R203 financial ledger
+        schema. This keeps checkpoints compatible with the exact deployed R203
+        ledger without adding undocumented fields to that contract.
+        """
         if isinstance(last_index, bool) or not isinstance(last_index, int) or last_index < 0:
             raise ValueError("last_index must be an integer >= 0")
         rows = []
@@ -79,23 +89,21 @@ class ContinuousPortfolioEngine:
             else:
                 raise ValueError("pending intents must be mappings or dataclass instances")
             rows.append(deepcopy(item))
-        current = self.ledger.to_dict()
-        previous_index = current["last_index"]
+        previous_index = self._last_index
         if last_index == previous_index:
-            if rows == current["pending_intents"]:
+            if rows == self._pending_intents:
                 return False
             raise ValueError("conflicting decision replay at an already checkpointed index")
         if last_index < previous_index:
             raise ValueError("decision index must increase across resumes")
-        candidate = deepcopy(current)
-        candidate["last_index"] = last_index
-        candidate["pending_intents"] = rows
-        self.ledger = ContinuousPortfolioLedger.from_dict(candidate)
+        self._last_index = last_index
+        self._pending_intents = rows
         return True
 
     def checkpoint(self) -> dict[str, Any]:
         """JSON-serializable state for a durable repository transaction."""
         return {"schema": "trader-pro-continuous-engine/v1", "ledger": self.ledger.to_dict(),
+                "last_index": self._last_index, "pending_intents": deepcopy(self._pending_intents),
                 "max_fx_age_seconds": self.max_fx_age_seconds,
                 "fx_fee_rate": self.fx_fee_rate}
 
