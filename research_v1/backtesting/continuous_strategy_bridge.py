@@ -11,6 +11,7 @@ from typing import Callable, Mapping, Sequence
 from research_v1.quant.features import Features
 from research_v1.strategies.catalog import make
 from research_v1.strategies.types import Context, SymbolData
+from research_v1.backtesting.portfolio_backtest import _prepare_point_in_time_fundamentals
 
 def _aware(value: str) -> datetime:
     parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
@@ -73,6 +74,8 @@ def simulate_continuous_strategy(kind: str, bars_by_symbol: Mapping[str, Sequenc
     if any(len(v) != 3 or not v.isalpha() for v in currency_map.values()):
         raise ValueError("every symbol currency must be a three-letter ISO code")
     features = {s: Features(bars[s], (benchmarks or {}).get(s)) for s in symbols}
+    fundamentals_history = (_prepare_point_in_time_fundamentals(fundamentals, symbols, bars, n)
+        if fundamentals is not None else None)
     strategy = make(kind, f"continuous-{kind}", dict(params or {}), symbols)
     curve, returns, fills, decisions, exposures = [], [], [], [], []
     previous_equity = None
@@ -82,7 +85,7 @@ def simulate_continuous_strategy(kind: str, bars_by_symbol: Mapping[str, Sequenc
         fx_now = list(fx_quotes_at(now) if fx_quotes_at else ())
         engine.open_session(session_date=session_date, session_timestamp=now.isoformat(),
             corporate_action_events=(corporate_actions_by_date or {}).get(session_date, ()),
-            membership_events=membership_events if index == start else (), universe_id=universe_id,
+            membership_events=membership_events or (), universe_id=universe_id,
             delisting_settlements=(delisting_settlements_by_date or {}).get(session_date, {}))
         active = list(engine.state.get("active_symbols", ()))
         strategy.universe = [s for s in active if s in bars]
@@ -134,7 +137,7 @@ def simulate_continuous_strategy(kind: str, bars_by_symbol: Mapping[str, Sequenc
                 current_positions[symbol] = {"qty": float(position["qty"]), "avg": float(position["avg"]),
                     "value": float(position["qty"]) * float(bars[symbol][index].c),
                     "held_since": position["held_since"], "price": float(bars[symbol][index].c)}
-            data = {s: SymbolData(s, bars[s], fundamentals=(fundamentals or {}).get(s),
+            data = {s: SymbolData(s, bars[s], fundamentals=(fundamentals_history[s][index] if fundamentals_history is not None else None),
                 bench=(benchmarks or {}).get(s), injected=features[s].at(index)) for s in strategy.universe}
             intents = strategy.evaluate(Context(now.isoformat(), data, current_positions, equity))
             valid = []
