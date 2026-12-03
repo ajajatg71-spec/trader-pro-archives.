@@ -57,3 +57,30 @@ def test_bridge_rejects_unsynchronized_or_naive_bars():
     naive={"AAA":[bar(start.replace(tzinfo=None),100),bar((start+timedelta(days=1)).replace(tzinfo=None),101),bar((start+timedelta(days=2)).replace(tzinfo=None),102)],
            "BBB":[bar(start.replace(tzinfo=None),50),bar((start+timedelta(days=1)).replace(tzinfo=None),51),bar((start+timedelta(days=2)).replace(tzinfo=None),52)]}
     with pytest.raises(ValueError,match="timezone"): bridge._validate_bars(naive,1)
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"fee": float("nan")},
+    {"fee": float("inf")},
+    {"fee": True},
+    {"slippage": float("nan")},
+    {"slippage": float("-inf")},
+    {"slippage": False},
+])
+def test_bridge_rejects_non_finite_or_boolean_cost_parameters(monkeypatch, kwargs):
+    monkeypatch.setattr(bridge, "make", lambda *args: DummyStrategy())
+    start = datetime(2025, 1, 2, 16, tzinfo=timezone.utc)
+    bars = {"AAA": [bar(start + timedelta(days=i), 100+i) for i in range(4)],
+            "BBB": [bar(start + timedelta(days=i), 50+i) for i in range(4)]}
+    with pytest.raises(ValueError, match="fee|slippage"):
+        bridge.simulate_continuous_strategy("dummy", bars, engine=FakeEngine(), warmup=1, **kwargs)
+
+
+@pytest.mark.parametrize("end_index", [True, False, 2.5, "3"])
+def test_bridge_rejects_non_integer_end_index(monkeypatch, end_index):
+    monkeypatch.setattr(bridge, "make", lambda *args: DummyStrategy())
+    start = datetime(2025, 1, 2, 16, tzinfo=timezone.utc)
+    bars = {"AAA": [bar(start + timedelta(days=i), 100+i) for i in range(4)],
+            "BBB": [bar(start + timedelta(days=i), 50+i) for i in range(4)]}
+    with pytest.raises(ValueError, match="end_index"):
+        bridge.simulate_continuous_strategy("dummy", bars, engine=FakeEngine(), warmup=1, end_index=end_index)
