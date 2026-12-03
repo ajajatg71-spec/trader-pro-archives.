@@ -132,3 +132,4 @@ class MassiveHistoricalClient:
         return CorporateActionEvent(symbol=str(row["ticker"]).upper(), action_type="split",
             ex_date=date.fromisoformat(str(row["execution_date"])), available_at=available_at,
             source="massive", event_id=str(row["id"]), split_ratio=ratio)
+
