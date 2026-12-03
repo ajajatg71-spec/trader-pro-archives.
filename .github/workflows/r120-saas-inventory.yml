@@ -296,8 +296,7 @@ jobs:
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$payload_dir/r120-b2-e-source.patch"
           install -D "$payload_dir/customer_rls.py" "$TRADER_PRO_SOURCE/customer_rls.py"
           install -D "$payload_dir/5e120b2e2026_customer_data_rls.py" "$TRADER_PRO_SOURCE/alembic/versions/5e120b2e2026_customer_data_rls.py"
-          install -D "$payload_dir/test_r120_b2_e_rls.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_e_rls.py"          install -D "$payload_dir/provision_customer_runtime_role.py" "$RUNNER_TEMP/provision_customer_runtime_role.py"
-          python -m py_compile "$TRADER_PRO_SOURCE/customer_rls.py" "$TRADER_PRO_SOURCE/tenant_repositories.py" "$TRADER_PRO_SOURCE/db/owned_hypothesis_registry.py" "$TRADER_PRO_SOURCE/routers/customer_api_v1.py" "$TRADER_PRO_SOURCE/alembic/versions/5e120b2e2026_customer_data_rls.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_e_rls.py" "$RUNNER_TEMP/provision_customer_runtime_role.py"
+          install -D "$payload_dir/test_r120_b2_e_rls.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_e_rls.py"          install -D "$payload_dir/provision_customer_runtime_role.py" "$RUNNER_TEMP/provision_customer_runtime_role.py"          python -m py_compile "$TRADER_PRO_SOURCE/customer_rls.py" "$TRADER_PRO_SOURCE/tenant_repositories.py" "$TRADER_PRO_SOURCE/db/owned_hypothesis_registry.py" "$TRADER_PRO_SOURCE/routers/customer_api_v1.py" "$TRADER_PRO_SOURCE/alembic/versions/5e120b2e2026_customer_data_rls.py" "$TRADER_PRO_SOURCE/tests/test_r120_b2_e_rls.py" "$RUNNER_TEMP/provision_customer_runtime_role.py"
       - name: Use explicitly typed SQL for restricted customer role provisioning
         shell: bash
         run: |
@@ -586,8 +585,7 @@ jobs:
           install -D "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/sealed_holdout.py" "$TRADER_PRO_SOURCE/research_v1/validation/sealed_holdout.py"
           install -D "$GITHUB_WORKSPACE/ci/tests/test_research_v1_execution_costs.py" "$TRADER_PRO_SOURCE/tests/test_research_v1_execution_costs.py"
           install -D "$GITHUB_WORKSPACE/ci/tests/test_research_v1_experiment_registry.py" "$TRADER_PRO_SOURCE/tests/test_research_v1_experiment_registry.py"          install -D "$GITHUB_WORKSPACE/ci/tests/test_research_v1_sealed_holdout.py" "$TRADER_PRO_SOURCE/tests/test_research_v1_sealed_holdout.py"
-          python -m py_compile "$TRADER_PRO_SOURCE/research_v1/backtesting/execution_costs.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/portfolio_backtest.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_validation.py" "$TRADER_PRO_SOURCE/research_v1/validation/experiment_registry.py" "$TRADER_PRO_SOURCE/research_v1/validation/sealed_holdout.py"
-          cd "$TRADER_PRO_SOURCE"
+          python -m py_compile "$TRADER_PRO_SOURCE/research_v1/backtesting/execution_costs.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/portfolio_backtest.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_validation.py" "$TRADER_PRO_SOURCE/research_v1/validation/experiment_registry.py" "$TRADER_PRO_SOURCE/research_v1/validation/sealed_holdout.py"          cd "$TRADER_PRO_SOURCE"
           PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q tests/test_research_v1_execution_costs.py tests/test_research_v1_experiment_registry.py tests/test_research_v1_sealed_holdout.py tests/test_continuous_oos_cost_stress.py tests/test_walk_forward_parameter_search.py tests/test_research_v1_portfolio_backtest.py
 
       - name: Validate historical FX and point-in-time universe contracts
@@ -644,12 +642,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          payload_b64="$GITHUB_WORKSPACE/ci/r204-continuous-engine-payload/continuous-engine.tar.gz.b64"
+          payload_b64="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/r204-continuous-engine.tar.gz.b64"
           archive="$RUNNER_TEMP/r204-continuous-engine.tar.gz"
           payload_dir="$RUNNER_TEMP/r204-continuous-engine"
           test -s "$payload_b64"
           base64 --decode "$payload_b64" > "$archive"
-          printf "R204_SHA256_PLACEHOLDER  %s\\n" "$archive" | sha256sum --check -
+          printf "c216415135beae5668e5cec5a0db2e4980e64aafc64a517d15e9f968a80a40c0  %s\\n" "$archive" | sha256sum --check -
           tar -tzf "$archive" >/dev/null
           mkdir -p "$payload_dir"
           tar -xzf "$archive" -C "$payload_dir"
@@ -756,7 +754,6 @@ jobs:
           install -D "$source_dir/customer_lifecycle_admin.py" "$TRADER_PRO_SOURCE/customer_lifecycle_admin.py"
           install -D "$source_dir/test_r120_d3_d5_lifecycle.py" "$TRADER_PRO_SOURCE/tests/test_r120_d3_d5_lifecycle.py"
           python -m py_compile "$TRADER_PRO_SOURCE/app.py" "$TRADER_PRO_SOURCE/customer_lifecycle.py" "$TRADER_PRO_SOURCE/customer_email_worker.py" "$TRADER_PRO_SOURCE/customer_lifecycle_admin.py" "$TRADER_PRO_SOURCE/tests/test_r120_d3_d5_lifecycle.py"
-
       - name: Minimize customer lifecycle response data
         shell: bash
         run: |
@@ -917,8 +914,7 @@ jobs:
           python -m py_compile "$TRADER_PRO_SOURCE/customer_runtime.py"
           python - "$TRADER_PRO_SOURCE/customer_runtime.py" <<'PY'
           import ast
-          import sys
-          tree = ast.parse(open(sys.argv[1], encoding="utf-8").read())
+          import sys          tree = ast.parse(open(sys.argv[1], encoding="utf-8").read())
           values = {}
           for node in tree.body:
               if isinstance(node, ast.Assign):
