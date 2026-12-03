@@ -70,8 +70,9 @@ class ContinuousPortfolioRepository:
         if not isinstance(payload, dict) or payload.get("schema") != "trader-pro-continuous-engine/v1":
             raise ValueError("unsupported engine checkpoint payload")
         ledger = payload.get("ledger")
-        if not isinstance(ledger, dict) or isinstance(ledger.get("last_index"), bool) or not isinstance(ledger.get("last_index"), int):
-            raise ValueError("checkpoint ledger cursor is invalid")
+        last_index = payload.get("last_index")
+        if not isinstance(ledger, dict) or isinstance(last_index, bool) or not isinstance(last_index, int) or last_index < -1:
+            raise ValueError("checkpoint engine cursor is invalid")
         _, digest = self._canonical(payload)
         now = datetime.now(timezone.utc)
         table = continuous_portfolio_states
@@ -87,18 +88,18 @@ class ContinuousPortfolioRepository:
                 try:
                     conn.execute(insert(table).values(owner_user_id=owner_id, trading_account_id=account_id,
                         portfolio_id=portfolio_id, revision=1,
-                        last_index=ledger["last_index"], state_hash=digest, payload=payload, updated_at=now))
+                        last_index=last_index, state_hash=digest, payload=payload, updated_at=now))
                 except IntegrityError as exc:
                     raise CheckpointConflict("concurrent checkpoint creation") from exc
-                return {"revision": 1, "last_index": ledger["last_index"], "state_hash": digest, "idempotent": False}
+                return {"revision": 1, "last_index": last_index, "state_hash": digest, "idempotent": False}
             if expected_revision is not None and current["revision"] != expected_revision:
                 raise CheckpointConflict("checkpoint revision changed concurrently")
             if digest == current["state_hash"]:
                 return {"revision": current["revision"], "last_index": current["last_index"],
                         "state_hash": digest, "idempotent": True}
-            if ledger["last_index"] < current["last_index"]:
+            if last_index < current["last_index"]:
                 raise CheckpointConflict("checkpoint cursor cannot move backwards")
-            if ledger["last_index"] == current["last_index"]:
+            if last_index == current["last_index"]:
                 raise CheckpointConflict("different state cannot replace the same decision cursor")
             revision = current["revision"] + 1
             result = conn.execute(update(table).where(
@@ -106,9 +107,9 @@ class ContinuousPortfolioRepository:
                 table.c.trading_account_id == account_id,
                 table.c.portfolio_id == portfolio_id,
                 table.c.revision == current["revision"],
-            ).values(revision=revision, last_index=ledger["last_index"], state_hash=digest,
+            ).values(revision=revision, last_index=last_index, state_hash=digest,
                      payload=payload, updated_at=now))
             if result.rowcount != 1:
                 raise CheckpointConflict("checkpoint compare-and-swap failed")
-            return {"revision": revision, "last_index": ledger["last_index"],
+            return {"revision": revision, "last_index": last_index,
                     "state_hash": digest, "idempotent": False}
