@@ -1237,7 +1237,7 @@ jobs:
           try:
               with engine.connect() as conn:
                   version = conn.scalar(text("SELECT version_num FROM alembic_version"))
-                  assert version == "9f120e3a2026", version
+                  assert version == "a120c0ffee01", version
                   restored_major = int(conn.scalar(text("SHOW server_version_num"))) // 10000
                   assert restored_major == int(os.environ["POSTGRES_EXPECTED_MAJOR"])
                   tables = conn.execute(text("""
@@ -1263,6 +1263,7 @@ jobs:
                       "position_snapshots",
                       "reconciliation_runs",
                       "research_hypothesis_families",
+                      "research_continuous_portfolio_states",
                       "risk_control_state",
                       "risk_events",
                       "strategy_configs",
@@ -1312,6 +1313,21 @@ jobs:
                       FROM pg_class WHERE oid = 'public.customer_export_jobs'::regclass
                   """)).one()
                   assert tuple(export_rls) == (True, True), export_rls
+                  checkpoint_rls = conn.execute(text("""
+                      SELECT relrowsecurity, relforcerowsecurity
+                      FROM pg_class WHERE oid = 'public.research_continuous_portfolio_states'::regclass
+                  """)).one()
+                  assert tuple(checkpoint_rls) == (True, True), checkpoint_rls
+                  checkpoint_policies = set(conn.execute(text("""
+                      SELECT policyname FROM pg_policies
+                      WHERE schemaname='public' AND tablename='research_continuous_portfolio_states'
+                  """)).scalars().all())
+                  assert {"r120_continuous_portfolio_legacy_operator", "r120_continuous_portfolio_customer_scope"} <= checkpoint_policies, checkpoint_policies
+                  checkpoint_access = conn.scalar(text("""
+                      SELECT has_table_privilege('trader_customer_runtime',
+                          'public.research_continuous_portfolio_states', 'SELECT')
+                  """))
+                  assert checkpoint_access is True, checkpoint_access
                   export_indexes = conn.execute(text("""
                       SELECT indexname FROM pg_indexes
                       WHERE schemaname='public' AND tablename='customer_export_jobs'
@@ -1355,10 +1371,10 @@ jobs:
                         ('orders','fills','strategy_configs','account_snapshots',
                          'audit_events','risk_events','strategy_proposals',
                          'position_snapshots','broker_event_inbox','reconciliation_runs',
-                         'customer_export_jobs','customer_email_outbox')
+                         'customer_export_jobs','customer_email_outbox','research_continuous_portfolio_states')
                         AND c.relrowsecurity AND c.relforcerowsecurity
                   """))
-                  assert forced_rls == 12, forced_rls
+                  assert forced_rls == 13, forced_rls
               print(f"PostgreSQL {restored_major}: R120/R165 backup/restore passed; Alembic head a120c0ffee01, durable continuous portfolio checkpoints, legacy rows, heartbeat/outbox/export-job RLS and indexes, and role grants verified.")
           finally:
               engine.dispose()
