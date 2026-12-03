@@ -651,7 +651,7 @@ jobs:
           payload_dir="$RUNNER_TEMP/r204-continuous-engine"
           test -s "$payload_b64"
           base64 --decode "$payload_b64" > "$archive"
-          printf "c216415135beae5668e5cec5a0db2e4980e64aafc64a517d15e9f968a80a40c0  %s\\n" "$archive" | sha256sum --check -
+          printf "09c1ad471d7688780ea81430aa606fcb02da53590d1ae1782a2311f42ca54556  %s\\n" "$archive" | sha256sum --check -
           tar -tzf "$archive" >/dev/null
           mkdir -p "$payload_dir"
           tar -xzf "$archive" -C "$payload_dir"
