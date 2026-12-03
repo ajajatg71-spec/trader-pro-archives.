@@ -51,9 +51,9 @@ def test_strategy_bridge_routes_close_decision_to_next_open_fill(monkeypatch):
 
 def test_bridge_rejects_unsynchronized_or_naive_bars():
     start=datetime(2025,1,2,16,tzinfo=timezone.utc)
-    bars={"AAA":[bar(start,100),bar(start+timedelta(days=1),101)],
-          "BBB":[bar(start,50),bar(start+timedelta(days=2),51)]}
+    bars={"AAA":[bar(start,100),bar(start+timedelta(days=1),101),bar(start+timedelta(days=2),102)],
+          "BBB":[bar(start,50),bar(start+timedelta(days=2),51),bar(start+timedelta(days=3),52)]}
     with pytest.raises(ValueError,match="identical timestamps"): bridge._validate_bars(bars,1)
-    naive={"AAA":[bar(start.replace(tzinfo=None),100),bar(start+timedelta(days=1),101)],
-           "BBB":[bar(start.replace(tzinfo=None),50),bar(start+timedelta(days=1),51)]}
+    naive={"AAA":[bar(start.replace(tzinfo=None),100),bar((start+timedelta(days=1)).replace(tzinfo=None),101),bar((start+timedelta(days=2)).replace(tzinfo=None),102)],
+           "BBB":[bar(start.replace(tzinfo=None),50),bar((start+timedelta(days=1)).replace(tzinfo=None),51),bar((start+timedelta(days=2)).replace(tzinfo=None),52)]}
     with pytest.raises(ValueError,match="timezone"): bridge._validate_bars(naive,1)
