@@ -91,6 +91,8 @@ def simulate_continuous_strategy(kind: str, bars_by_symbol: Mapping[str, Sequenc
         strategy.universe = [s for s in active if s in bars]
         open_prices = {s: float(bars[s][index].o) for s in strategy.universe}
         pending = list(engine.checkpoint().get("pending_intents", ()))
+        # Execute exits first so proceeds can fund same-session entries.
+        pending.sort(key=lambda row: 0 if row.get("side") == "sell" else 1)
         equity_before = engine.mark(open_prices, decision_time=now.isoformat(), fx_quotes=fx_now)["equity"]
         for intent in pending:
             symbol = str(intent["symbol"]).upper()
