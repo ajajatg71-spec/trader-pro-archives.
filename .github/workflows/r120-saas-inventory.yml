@@ -646,11 +646,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for path in research_v1/backtesting/continuous_portfolio_engine.py research_v1/backtesting/continuous_portfolio_repository.py services/providers/massive_historical.py tests/test_continuous_portfolio_engine.py tests/test_continuous_portfolio_repository.py tests/test_massive_historical_adapter.py alembic/versions/a120c0ffee01_continuous_portfolio_state.py; do
+          for path in research_v1/backtesting/continuous_portfolio_engine.py research_v1/backtesting/continuous_portfolio_repository.py research_v1/backtesting/continuous_strategy_bridge.py services/providers/massive_historical.py tests/test_continuous_portfolio_engine.py tests/test_continuous_portfolio_repository.py tests/test_continuous_strategy_bridge.py tests/test_massive_historical_adapter.py alembic/versions/a120c0ffee01_continuous_portfolio_state.py; do
             test -s "$GITHUB_WORKSPACE/$path"
             install -D "$GITHUB_WORKSPACE/$path" "$TRADER_PRO_SOURCE/$path"
           done
-          python -m py_compile "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_portfolio_ledger.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_portfolio_engine.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_portfolio_repository.py" "$TRADER_PRO_SOURCE/services/providers/massive_historical.py" "$TRADER_PRO_SOURCE/alembic/versions/a120c0ffee01_continuous_portfolio_state.py"
+          python -m py_compile "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_portfolio_ledger.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_portfolio_engine.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_portfolio_repository.py" "$TRADER_PRO_SOURCE/research_v1/backtesting/continuous_strategy_bridge.py" "$TRADER_PRO_SOURCE/services/providers/massive_historical.py" "$TRADER_PRO_SOURCE/alembic/versions/a120c0ffee01_continuous_portfolio_state.py"
           cd "$TRADER_PRO_SOURCE"
           PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q tests/test_continuous_portfolio_engine.py tests/test_continuous_portfolio_ledger.py tests/test_continuous_portfolio_repository.py tests/test_massive_historical_adapter.py tests/test_portfolio_event_overlay_r202.py tests/test_historical_data_contract.py tests/test_research_v1_portfolio_backtest.py tests/test_research_v1_portfolio_state.py
 
