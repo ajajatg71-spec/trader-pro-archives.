@@ -36,9 +36,9 @@ fi
 if getent passwd "$WORKER_UID" >/dev/null; then
   echo "UID $WORKER_UID already allocated; refusing to reuse identity" >&2; exit 3
 fi
-useradd --uid "$EVAL_UID" --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$EVAL_USER"
+useradd --user-group --uid "$EVAL_UID" --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$EVAL_USER"
 CREATED_EVAL=1
-useradd --uid "$WORKER_UID" --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$WORKER_USER"
+useradd --user-group --uid "$WORKER_UID" --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$WORKER_USER"
 CREATED_WORKER=1
 
 # The tmpfs is mounted only in this child mount namespace. It disappears when
