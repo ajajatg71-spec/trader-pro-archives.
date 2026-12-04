@@ -48,7 +48,7 @@ unshare --mount --propagation private bash -Eeuo pipefail -c '
   mount -t tmpfs -o size=8m,nosuid,nodev,noexec,mode=0700 tmpfs "$ROOT/vault"
   chown "$EVAL_UID:$EVAL_UID" "$ROOT/vault"
   # Keep the evaluator directory writable by POSIX mode before remounting.
-  # The subsequent write-denial assertion must be enforced by the kernel's
+  # The subsequent write-denial assertion must be enforced by the kernel
   # read-only mount flag, not merely by directory permissions.
   chmod 0700 "$ROOT/vault"
   printf "%s\n" "$CANARY" > "$ROOT/vault/canary.bin"
@@ -56,7 +56,7 @@ unshare --mount --propagation private bash -Eeuo pipefail -c '
   chmod 0400 "$ROOT/vault/canary.bin"
 
   # Enforce read-only semantics at the mount/VFS layer, independently of
-  # the file's and directory's POSIX mode bits.
+  # the file and directory POSIX mode bits.
   mount -o remount,ro,nosuid,nodev,noexec "$ROOT/vault"
   grep -F " $ROOT/vault " /proc/self/mountinfo >/dev/null
   mount_line="$(grep -F " $ROOT/vault " /proc/self/mountinfo)"
