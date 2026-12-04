@@ -665,8 +665,10 @@ jobs:
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
           python -m py_compile "$TRADER_PRO_SOURCE/app.py" "$TRADER_PRO_SOURCE/tests/test_research_v1_api_contract.py"
-          cd "$TRADER_PRO_SOURCE"
-          PYTHONPATH="$TRADER_PRO_SOURCE" BROKER=sim APP_PASSWORD=research-test-password-long-enough python -m pytest -q tests/test_research_v1_api_contract.py
+          # The API contract imports app.py, which reads the durable risk-control
+          # table at import time. Run this contract only after the full Alembic
+          # chain is applied in the isolated PostgreSQL job (see deferred gate).
+          echo "R210 API contract test deferred until PostgreSQL schema migration gate."
 
       - name: Set up Node.js for React/PWA validation
         uses: actions/setup-node@v4
@@ -1395,6 +1397,26 @@ jobs:
           PY
           docker exec "$cid" rm -f /tmp/trader-pro-r120.dump
           docker exec -u postgres "$cid" dropdb -U postgres traderpro_r120_restore
+
+      - name: Run R210 continuous portfolio API contract after full schema migration
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$TRADER_PRO_SOURCE"
+          python - <<'PY'
+          import os
+          from sqlalchemy import create_engine, inspect
+          engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
+          try:
+              tables = set(inspect(engine).get_table_names())
+              required = {"risk_control_state", "system_safety_state", "research_continuous_portfolio_states"}
+              missing = sorted(required - tables)
+              if missing:
+                  raise SystemExit(f"R210 API contract requires migrated tables: {missing}")
+          finally:
+              engine.dispose()
+          PY
+          PYTHONPATH="$TRADER_PRO_SOURCE" BROKER=sim APP_PASSWORD=research-test-password-long-enough python -m pytest -q tests/test_research_v1_api_contract.py
 
       - name: Validate isolated Neon R120 branch online (optional, PostgreSQL 18 only)
         if: matrix.postgres_version == '18'
