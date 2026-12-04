@@ -658,3 +658,36 @@ Ce lot est publié en un commit atomique sur `ci/r120-saas-readiness`. `main` re
 - Run R120 #367 (`46918119648`), head `5c17abceabf38dfd2e6800e0ae9539f01b3fc0e7` : `in_progress` à la dernière lecture.
 - Runs #365 et #366 ont été annulés par la politique de concurrence à la suite de pushes successifs ; ils ne constituent pas une preuve de réussite ni un échec du code R197.
 - Les tests locaux sur la reconstruction propre ont passé 34 tests ciblés après application du patch R197. Attendre la matrice PG16/18/19 pour la preuve CI.
+
+## Mise à jour consolidée — 4 décembre 2026 (R210 / R211 / R123)
+
+### R210 — pont stratégie/portefeuille continu dans la route API
+
+Le constat plus ancien de R205 indiquant que le pont stratégie restait à intégrer dans la route API est désormais dépassé. La CI [R120 run 47255478343](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/47255478343), commit `11b0ed54ec57ed001678906d7efc92c5c3d17fb5`, a exécuté avec succès l'étape d'intégration R210 et, après migration PostgreSQL complète, les tests de contrat API R210 (**11 passed par lane**) sur PostgreSQL 16, 18 et 19. PostgreSQL 19 reste une matrice expérimentale. Cette preuve porte sur bases CI éphémères, pas sur un serveur déployé ni une exécution broker.
+
+### R211 — preuve de montage en lecture seule au niveau noyau
+
+La preuve Linux a été renforcée : le répertoire est préparé avec des droits DAC permettant théoriquement l'écriture par l'évaluateur, puis le volume tmpfs est explicitement remonté avec `ro,nosuid,nodev,noexec`. Le test vérifie l'option `ro` dans `/proc/self/mountinfo`, la lecture évaluateur, le refus d'écriture malgré les droits de répertoire, l'absence du montage dans le namespace hôte/worker et le refus de lecture du worker.
+
+- Run [R211 47331568847 — SUCCESS](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/47331568847), commit script `2d8a95b1605fa3c8c975981740d89c5cf8df0781`.
+- PostgreSQL 16 : **2 passed** ; PostgreSQL 18 : **2 passed** ; isolation Docker/holdout synthétique : **1 passed** ; namespace Linux : **success**.
+- Marqueurs Linux confirmés : `NAMESPACE_VAULT_MOUNT_READ_ONLY`, `NAMESPACE_EVALUATOR_WRITE_DENIED_BY_READ_ONLY_MOUNT`, `NAMESPACE_WORKER_READ_DENIED`, `HOST_WORKER_NAMESPACE_HAS_NO_VAULT_MOUNT`, `HOST_WORKER_READ_DENIED`.
+- SHA-256 du JSON Linux : `eb59f3f2f9bc8ed1f1e872fcd654b9f80132fc205023ea50c8294ede061bbb60`. Artefact : [Linux mount proof #15838508666](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/47331568847/artifacts/15838508666). Artefact du test Docker synthétique : [#15838508682](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/47331568847/artifacts/15838508682).
+- Le rapport détaillé est dans [R211-ATOMICITY-HOLDOUT-AUDIT-2026-12-04.md](https://github.com/ajajatg71-spec/trader-pro-archives./blob/ci/r211-atomicity-holdout-isolation/ci/R211-ATOMICITY-HOLDOUT-AUDIT-2026-12-04.md).
+
+**Limite de portée :** ces preuves sont produites sur des runners GitHub Actions éphémères et utilisent uniquement des canaris synthétiques. Elles ne certifient ni un volume persistant de production, ni les UID/GID et montages de workers hébergés, ni le stockage du holdout réel. Aucun déploiement n'existe à ce jour ; l'audit de l'hôte réel reste une porte préalable à toute mise en service.
+
+### R123 — exposition brute multi-devises, y compris positions vendeuses
+
+La correction R123 remplace la déduction depuis les soldes de trésorerie natifs par la somme des valeurs de position marquées en devise de base, en valeur absolue. Un test dédié comporte un mark vendeur de -200 et un mark acheteur de +50 : l'exposition brute attendue est 250, pas 150 après compensation nette.
+
+Le patch a fait l'objet d'un correctif d'intégration après qu'une CI a révélé un hunk mal formé. Correctif du patch : commit `bd1d474abb45258271ebe908ed32a717081e1da9`. **Au moment de la rédaction, le run [47332528407](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/47332528407) est en cours ; R123 ne doit pas être déclaré validé tant que la matrice finale n'est pas terminée.** Le run antérieur [47331970736](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/47331970736) a échoué avant l'exécution des tests R123, lors de l'application du hunk du patch.
+
+### État opérationnel inchangé
+
+- PR #1 reste ouverte en brouillon et non fusionnée ; `main` n'a pas été modifiée.
+- Pas de migration ou écriture Neon ; la matrice PostgreSQL est exécutée sur des bases CI jetables.
+- Pas de clé Alpaca Paper configurée dans cette validation, pas d'ordre Paper ni Live, pas de capital autorisé.
+- Pas de serveur de déploiement ni de worker réellement hébergé ; monitoring persistant, adaptateur email réel, dashboards/alertes et exercices de restauration hébergés restent non démontrés.
+- Le holdout réel reste non exposé et ne doit être ni ouvert ni utilisé pour sélectionner ou ajuster une stratégie.
+
