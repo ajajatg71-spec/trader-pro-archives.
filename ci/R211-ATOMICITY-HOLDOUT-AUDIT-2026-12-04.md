@@ -94,3 +94,39 @@ Le JSON a été téléchargé et son empreinte vérifiée indépendamment :
 - Artefact : [r211-linux-mount-namespace-proof](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/47263017728/artifacts/15806888238)
 
 **Portée :** cette preuve va au-delà du test Docker précédent et vérifie réellement la séparation de namespace de montage Linux sur le runner CI. Elle reste toutefois une preuve éphémère sur canari synthétique, pas une attestation de l'hôte de production ni de ses volumes persistants. Aucun dataset réel n'a été ouvert.
+
+## Mise à jour finale — montage Linux réellement read-only (4 décembre 2026)
+
+Le contrôle Linux a été renforcé afin de ne plus confondre un refus d'écriture par permissions POSIX avec un montage en lecture seule au niveau noyau.
+
+Commit du script : `2d8a95b1605fa3c8c975981740d89c5cf8df0781`  
+Run GitHub Actions : [47331568847 — SUCCESS](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/47331568847)
+
+Résultats du run :
+- `postgres-atomicity (16)` : **2 passed** (course CAS à 50 écrivains et création concurrente de checkpoint).
+- `postgres-atomicity (18)` : **2 passed** (mêmes assertions).
+- `holdout-isolation` : **1 passed** (volume Docker éphémère, identité évaluateur/worker, canari synthétique).
+- `linux-mount-namespace-isolation` : **success**.
+
+Le script Linux :
+1. crée un `tmpfs` privé dans un mount namespace séparé ;
+2. prépare un répertoire appartenant à l'évaluateur et accessible en écriture par les seuls droits DAC avant remount ;
+3. remonte ensuite ce même volume avec les options `ro,nosuid,nodev,noexec` ;
+4. lit le canari sous UID 21001 et confirme dans `/proc/self/mountinfo` la présence du drapeau `ro` ;
+5. vérifie que l'évaluateur ne peut pas écrire malgré un répertoire qui serait inscriptible en mode RW ;
+6. vérifie que le worker UID 21002 ne peut pas lire le canari et que le mountpoint est absent du namespace hôte/worker.
+
+Marqueurs confirmés dans le journal :
+- `NAMESPACE_VAULT_MOUNT_READ_ONLY`
+- `NAMESPACE_EVALUATOR_WRITE_DENIED_BY_READ_ONLY_MOUNT`
+- `NAMESPACE_WORKER_READ_DENIED`
+- `HOST_WORKER_NAMESPACE_HAS_NO_VAULT_MOUNT`
+- `HOST_WORKER_READ_DENIED`
+
+Artefact Linux : [r211-linux-mount-namespace-proof — ID 15838508666](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/47331568847/artifacts/15838508666)  
+SHA-256 du JSON de preuve : `eb59f3f2f9bc8ed1f1e872fcd654b9f80132fc205023ea50c8294ede061bbb60`
+
+Artefact Docker/holdout synthétique : [r211-holdout-isolation-proof — ID 15838508682](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/47331568847/artifacts/15838508682)
+
+**Portée inchangée :** preuve reproductible sur runner GitHub Actions éphémère uniquement. Aucun volume de production, aucun hôte de déploiement, aucun holdout réel et aucune base Neon n'ont été inspectés ou modifiés. Le statut d'isolation de production reste **non certifié** jusqu'à l'audit de l'hôte réel avant déploiement.
+
