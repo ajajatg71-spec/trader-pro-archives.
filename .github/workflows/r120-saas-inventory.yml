@@ -669,19 +669,6 @@ jobs:
           # R121 separately verifies import safety before database migrations run.
           echo "R210 API contract test deferred until PostgreSQL schema migration gate."
 
-      - name: R121 defer durable kill-switch restore to ASGI startup
-        shell: bash
-        run: |
-          set -euo pipefail
-          patch_file="$GITHUB_WORKSPACE/ci/patches/r121-deferred-durable-pause-bootstrap.patch"
-          test -s "$patch_file"
-          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
-          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
-          install -D "$GITHUB_WORKSPACE/ci/tests/test_r121_deferred_kill_switch_bootstrap.py" "$TRADER_PRO_SOURCE/tests/test_r121_deferred_kill_switch_bootstrap.py"
-          python -m py_compile "$TRADER_PRO_SOURCE/app.py" "$TRADER_PRO_SOURCE/tests/test_r121_deferred_kill_switch_bootstrap.py"
-          cd "$TRADER_PRO_SOURCE"
-          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q tests/test_r121_deferred_kill_switch_bootstrap.py
-
       - name: Set up Node.js for React/PWA validation
         uses: actions/setup-node@v4
         with:
@@ -812,6 +799,19 @@ jobs:
           install -D "$source_dir/customer_email_worker.py" "$TRADER_PRO_SOURCE/customer_email_worker.py"
           install -D "$source_dir/tests/test_r120_d3_d5_lifecycle.py" "$TRADER_PRO_SOURCE/tests/test_r120_d3_d5_lifecycle.py"
           python -m py_compile "$TRADER_PRO_SOURCE/app.py" "$TRADER_PRO_SOURCE/routers/health.py" "$TRADER_PRO_SOURCE/customer_email_worker.py" "$TRADER_PRO_SOURCE/tests/test_r120_d3_d5_lifecycle.py"
+
+      - name: R121 defer durable kill-switch restore to ASGI startup
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch_file="$GITHUB_WORKSPACE/ci/patches/r121-deferred-durable-pause-bootstrap.patch"
+          test -s "$patch_file"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          install -D "$GITHUB_WORKSPACE/ci/tests/test_r121_deferred_kill_switch_bootstrap.py" "$TRADER_PRO_SOURCE/tests/test_r121_deferred_kill_switch_bootstrap.py"
+          python -m py_compile "$TRADER_PRO_SOURCE/app.py" "$TRADER_PRO_SOURCE/tests/test_r121_deferred_kill_switch_bootstrap.py"
+          cd "$TRADER_PRO_SOURCE"
+          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q tests/test_r121_deferred_kill_switch_bootstrap.py
 
       - name: Apply R120-D6 owner-scoped export builder (no public endpoint)
         shell: bash
