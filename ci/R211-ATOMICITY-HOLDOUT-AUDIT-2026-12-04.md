@@ -49,3 +49,24 @@ Le run GitHub Actions `47261914540` est terminé avec succès :
 **Limite non négociable :** ce test prouve le comportement d'isolation dans le runner Docker éphémère avec des données synthétiques. Il ne constitue pas une attestation de l'infrastructure de production, ni de l'existence d'un volume physique permanent dédié. Le holdout réel demeure scellé et non ouvert. Il faudra auditer le déploiement réel (volume, propriétaires/UID, ACL, montages effectifs des workers, journalisation et empreintes) avant de déclarer l'isolation de production acquise.
 
 Aucune modification de `main`, aucune écriture Neon, aucun accès broker, aucun ordre et aucun déverrouillage Live.
+
+
+### Résultat final du gate R211
+
+Run GitHub Actions : [47262189509 — SUCCESS](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/47262189509)  
+Commit testé : `7579a900062e1e8ac770bffaf5e45b8ae3dc920a`
+
+- `postgres-atomicity (16)` : **2 passed**.
+- `postgres-atomicity (18)` : **2 passed**.
+- `holdout-isolation` : **1 passed**.
+- Les trois jobs sont terminés avec la conclusion `success`.
+
+Le premier essai du test d'isolation (`47262139476`) a détecté une divergence entre les octets du canari et son empreinte attendue. Le fixture a été corrigé pour écrire exactement les mêmes octets, puis relancé. Le run final ci-dessus contient le correctif et réussit.
+
+Artefact de preuve synthétique : [r211-holdout-isolation-proof](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/47262189509/artifacts/15807271590)  
+- SHA-256 du JSON de preuve : `dc5d9549dbb0d577c7140420630ec718dcecbcd7e98da1f1eaeb4cb360a14897`
+- SHA-256 de l'archive d'artefact : `4eb86a6a9afde97fed3f0d9c34167887f8a5e44d4ebb33237abca1a06515a0c1`
+
+Le journal atteste : volume Docker dédié éphémère, lecture évaluateur UID 21001 en read-only, worker UID 21002 sans montage, et tentative d'accès inter-identité refusée. Le canari est synthétique ; aucun holdout réel n'a été lu ou évalué.
+
+**Décision :** atomicité R211 validée en CI sur PostgreSQL 16 et 18 ; isolation synthétique validée en CI. L'isolation de production reste **non certifiée** tant que le stockage réel, les identités système et les montages effectifs des workers n'ont pas été inspectés sur l'hôte de déploiement. Aucun déploiement ou accès au holdout réel n'a été effectué.
