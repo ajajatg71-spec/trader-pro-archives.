@@ -148,3 +148,32 @@ def test_bridge_exposure_uses_fx_converted_position_values_not_native_cash_sum(m
     # the unconverted native cash sum (which would incorrectly report 270).
     assert result["equity_curve"][0] == pytest.approx(1770)
     assert result["exposure_curve"][0] == pytest.approx(220 / 1770)
+
+def test_bridge_exposure_is_gross_and_short_values_do_not_offset(monkeypatch):
+    class HoldStrategy:
+        params = {}
+        universe = []
+        def evaluate(self, context):
+            return []
+
+    monkeypatch.setattr(bridge, "make", lambda *args: HoldStrategy())
+    start = datetime(2025, 1, 2, 16, tzinfo=timezone.utc)
+    bars = {
+        "AAA": [bar(start + timedelta(days=i), 100 + i) for i in range(4)],
+        "BBB": [bar(start + timedelta(days=i), 50 + i) for i in range(4)],
+    }
+    engine = FakeEngine()
+    engine.state["positions"]["AAA"] = {
+        "qty": -2, "avg": 100, "currency": "USD",
+        "held_since": "2024-01-01T00:00:00+00:00",
+    }
+
+    result = bridge.simulate_continuous_strategy(
+        "hold", bars, engine=engine, warmup=1, fee=0, slippage=0,
+    )
+
+    # At the first simulated close AAA is marked at 101: equity is 798,
+    # while gross exposure is abs(-202), so the ratio must be positive.
+    assert result["equity_curve"][0] == pytest.approx(798)
+    assert result["exposure_curve"][0] == pytest.approx(202 / 798)
+
