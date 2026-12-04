@@ -665,10 +665,22 @@ jobs:
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
           python -m py_compile "$TRADER_PRO_SOURCE/app.py" "$TRADER_PRO_SOURCE/tests/test_research_v1_api_contract.py"
-          # The API contract imports app.py, which reads the durable risk-control
-          # table at import time. Run this contract only after the full Alembic
-          # chain is applied in the isolated PostgreSQL job (see deferred gate).
+          # The API route contract requires its migrated PostgreSQL schema.
+          # R121 separately verifies import safety before database migrations run.
           echo "R210 API contract test deferred until PostgreSQL schema migration gate."
+
+      - name: R121 defer durable kill-switch restore to ASGI startup
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch_file="$GITHUB_WORKSPACE/ci/patches/r121-deferred-durable-pause-bootstrap.patch"
+          test -s "$patch_file"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          install -D "$GITHUB_WORKSPACE/ci/tests/test_r121_deferred_kill_switch_bootstrap.py" "$TRADER_PRO_SOURCE/tests/test_r121_deferred_kill_switch_bootstrap.py"
+          python -m py_compile "$TRADER_PRO_SOURCE/app.py" "$TRADER_PRO_SOURCE/tests/test_r121_deferred_kill_switch_bootstrap.py"
+          cd "$TRADER_PRO_SOURCE"
+          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q tests/test_r121_deferred_kill_switch_bootstrap.py
 
       - name: Set up Node.js for React/PWA validation
         uses: actions/setup-node@v4
