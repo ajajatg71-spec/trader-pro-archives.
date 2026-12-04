@@ -52,3 +52,42 @@ La route GET /api/operator/workers est maintenant explicitement ajoutée à la l
 ## R176 — observabilité de la file email
 
 Le snapshot opérateur inclut désormais les compteurs agrégés de l'outbox : pending, in_progress, sent, dead_letter, due_pending, expired_lease et âge du plus ancien message pending. Aucune donnée destinataire ou contenu de message n'est retourné. Test ajouté pour la non-exposition PII et la détection d'un bail expiré. Patch 00292802ec811282b251ce2ea552466cfa510f15 ; workflow c15826f401557b2aefaf74b76307603d449e8199. Validation locale combinée : **125 tests réussis**.
+
+## R180 / Compose — revue statique des montages et de l'identité effective (4 décembre 2026)
+
+Relecture des overlays présents sur `ci/r120-saas-readiness` :
+- `ci/patches/r120-worker-email-supervisor-compose.patch`
+- `ci/patches/r120-customer-host-compose-mode.patch`
+- `ci/patches/r120-customer-host-mount-fix.patch`
+
+### Worker email
+
+Le service Compose `customer_email_worker` :
+- est opt-in via le profil `customer-worker` ;
+- ne déclare aucun montage `volumes:` dans l'overlay du service et ne reçoit donc aucun montage holdout via cet overlay ;
+- utilise `read_only: true`, un `tmpfs` limité à `/tmp` (`noexec,nosuid,size=64m`), `cap_drop: [ALL]` et `no-new-privileges:true` ;
+- dépend de PostgreSQL healthy et reçoit une DSN de rôle worker dédiée, jamais la DSN admin `DATABASE_URL` selon le contrat Compose ;
+- ne définit pas de champ Compose `user:` explicite. L'UID/GID numérique effectif dépend donc du `USER` de l'image Docker reconstruite et n'est pas prouvé par cet overlay.
+
+### Hôte client isolé
+
+Le service `customer_app` de l'overlay :
+- est opt-in via le profil `customer` et force `TRADER_CUSTOMER_HOST_MODE=isolated` ;
+- n'expose son port qu'en loopback hôte (`127.0.0.1`) ;
+- utilise `read_only: true`, un `tmpfs` pour `/tmp`, `cap_drop: [ALL]` et `no-new-privileges:true` ;
+- ne déclare pas de champ Compose `user:` explicite dans cet overlay non plus.
+
+Le correctif `r120-customer-host-mount-fix.patch` conditionne le montage du routeur d'authentification à l'activation du mode hôte prévu et refuse le cycle de vie client si le mode isolé n'est pas déclaré. Le test AST correspondant vérifie le garde de montage dans le code ; ce n'est pas une inspection de namespaces Docker en production.
+
+### Décision et limites
+
+Cette revue établit uniquement les propriétés déclarées dans les overlays Compose et le garde de montage FastAPI. Elle ne prouve pas :
+- l'UID/GID réellement utilisé par l'image construite, ni les propriétaires des fichiers à l'intérieur ;
+- les montages hérités du Compose de base reconstruit depuis l'archive V1 ;
+- les volumes persistants réels de PostgreSQL et de l'application sur un hôte ;
+- les options effectives visibles dans `docker inspect`, `/proc/<pid>/mountinfo` ou l'espace de noms des processus déployés.
+
+Le worker ne doit pas recevoir de volume partagé avec le coffre de holdout. Avant tout déploiement, vérifier dans la configuration Compose finale et dans chaque conteneur les identités effectives (`id`), l'utilisateur image (`docker image inspect`), les montages (`docker inspect`) et les options noyau dans `mountinfo`. Le gate R211 prouve maintenant un montage `ro` et un namespace privé sur CI avec un canari synthétique, mais ne remplace pas ces contrôles sur l'hôte réel.
+
+**Aucun worker n'est déployé à ce jour ; aucun volume d'hôte ni dataset holdout réel n'a été inspecté ou monté.** Aucun changement de comportement ni activation du profil worker n'a été effectué.
+
