@@ -691,3 +691,25 @@ Le patch a fait l'objet d'un correctif d'intégration après qu'une CI a révél
 - Pas de serveur de déploiement ni de worker réellement hébergé ; monitoring persistant, adaptateur email réel, dashboards/alertes et exercices de restauration hébergés restent non démontrés.
 - Le holdout réel reste non exposé et ne doit être ni ouvert ni utilisé pour sélectionner ou ajuster une stratégie.
 
+## Résultat final R123 / R120 — 4 décembre 2026
+
+Le correctif d'exposition brute R123 et sa régression long/short ont maintenant passé la matrice complète :
+- Run [R120 47332528407 — SUCCESS](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/47332528407), code testé au commit `bd1d474abb45258271ebe908ed32a717081e1da9`.
+- PostgreSQL 16 : job **success**, suite R123 ciblée **54 passed**.
+- PostgreSQL 18 : job **success**, suite R123 ciblée **54 passed**.
+- PostgreSQL 19 : job **success**, suite R123 ciblée **54 passed** ; cette version reste un canari expérimental.
+- Le test de régression comprend une position marquée à -200 et une à +50. L'exposition brute attendue est 250, sans compensation nette ; le test FX antérieur vérifie les valeurs de position converties dans la devise de base.
+- Les migrations R120/R165 ont atteint `9f120e3a2026` ; le backup/restore a vérifié la tête Alembic `a120c0ffee01`, les checkpoints continus, les lignes historiques, les politiques RLS et les grants.
+- Le contrat API R210 après migration : **11 passed** sur chacune des trois lanes.
+- L'inventaire R120-A : 343 fichiers, 74 routes candidates, 17 montages de routeur, 27 candidats SQLAlchemy, 431 candidats de sorties externes et zéro erreur AST. Ces nombres sont un inventaire statique, pas une revue manuelle exhaustive.
+
+### Réserve Neon — toujours bloquée
+
+La validation en ligne Neon facultative de la lane PostgreSQL 18 a bien été tentée, mais le runner l'a refusée **avant toute connexion ou migration** : `pinned Neon DSN preflight mismatch (sslmode, host, database, username_present, password_present)`. Le secret GitHub est présent, mais sa valeur ne respecte pas l'identité de cible épinglée. Le code du runner et ses contrôles ne doivent pas être assouplis. Corriger le secret via une DSN **Direct** de la branche isolée décrite dans `ci/NEON-R120-VALIDATION-RUNBOOK.md`, sans jamais la partager dans le chat. Aucune migration Neon ni écriture de base n'est attestée.
+
+### État du dépôt après publication des rapports
+
+Les mises à jour documentaires R205/R120 et la revue statique Compose/worker sont postérieures au SHA de code testé ; elles ne modifient pas le code exécuté par la matrice. PR #1 reste ouverte en brouillon/non fusionnée. À la dernière lecture, sa tête documentaire est `7d8f229b1acff82a9e81610435a0ef7f3445bf6e` ; `main` est toujours `22e4c7ffc43fb0dd5d3277a4822fa17f710774f6`. Aucun merge n'a été fait.
+
+Les limites de déploiement restent identiques : aucun serveur ni worker hébergé, aucun UID/GID de conteneur de production, aucun volume persistant réel, aucune isolation du holdout réel sur un hôte. Aucun secret Alpaca Paper configuré et aucun ordre Paper/Live.
+
