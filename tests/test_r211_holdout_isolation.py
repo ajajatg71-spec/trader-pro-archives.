@@ -45,7 +45,7 @@ def test_r211_synthetic_holdout_volume_is_isolated(tmp_path):
         _docker("run", "--rm", "--user", "0:0", "--mount",
                 f"type=volume,source={volume},target=/vault", "alpine:3.20",
                 "sh", "-ec",
-                "printf '%s' 'TRADER-PRO-R211-SYNTHETIC-CANARY-NOT-REAL-HOLDOUT\\n' > /vault/canary.bin; "
+                "printf '%s' 'TRADER-PRO-R211-SYNTHETIC-CANARY-NOT-REAL-HOLDOUT' > /vault/canary.bin; "
                 "chown 21001:21001 /vault /vault/canary.bin; "
                 "chmod 0500 /vault; chmod 0400 /vault/canary.bin")
         vol_info = json.loads(_docker("volume", "inspect", volume).stdout)[0]
