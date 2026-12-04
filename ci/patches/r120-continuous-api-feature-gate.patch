@@ -1,24 +1,35 @@
 --- a/app.py
 +++ b/app.py
-@@ -138,4 +138,5 @@
- 
- 
+@@ -138,6 +138,7 @@
+
+
  class ResearchPortfolioBacktestRequest(BaseModel):
 +    engine_mode: str = Field(default="legacy", pattern="^(legacy|continuous)$")
      symbols: list[str] = Field(min_length=2, max_length=10)
-@@ -580,3 +581,8 @@
+     limit: int = Field(default=1000, ge=160, le=2500)
+     params: dict = Field(default_factory=dict)
+@@ -580,9 +581,15 @@
          raise HTTPException(422, str(exc)) from exc
- 
- 
+
+
 +def continuous_backtest_runtime():
 +    """Fail-closed composition seam; production providers are not enabled by default."""
 +    return None
 +
 +
-@@ -596,10 +603,31 @@
+ @app.post("/api/research/portfolio-strategies/{kind}/backtest")
+-def research_portfolio_strategy_backtest(kind: str, payload: ResearchPortfolioBacktestRequest, _=Depends(guard)):
+-    """Historical multi-asset simulation only; no broker, order, or strategy activation."""
++def research_portfolio_strategy_backtest(kind: str, payload: ResearchPortfolioBacktestRequest,
++        _=Depends(guard), continuous_runtime=Depends(continuous_backtest_runtime)):
++    """Historical multi-asset research only; continuous mode requires a fully composed event/FX runtime."""
+     if kind not in RESEARCH_UNIVERSE_STRATEGIES:
+         raise HTTPException(400, "Type de stratégie de portefeuille inconnu")
+     symbols = list(dict.fromkeys(str(x).strip().upper() for x in payload.symbols))
+@@ -596,14 +603,34 @@
+         bench = to_research_bars(benchmark)
          benches = {symbol: bench for symbol in symbols}
          effective_warmup = max(payload.warmup, research_required_warmup(kind, payload.params))
-+        continuous_runtime = continuous_backtest_runtime()
 -        result = simulate_research_portfolio(kind, data, params=payload.params,
 -            fundamentals=payload.fundamentals_by_symbol or None,
 -            benchmarks=benches, initial_cash=payload.initial_cash, fee=payload.fee,
@@ -54,12 +65,15 @@
 +                              else "HISTORICAL_SIMULATION_ONLY"),
 +                "strategies_activated": 0, "orders_created": 0,
 +                "broker_access": False, "profitability_guaranteed": False}
+     except MarketDataError as exc:
+         raise HTTPException(503, str(exc)) from exc
+     except ResearchInputError as exc:
 --- a/tests/test_research_v1_api_contract.py
 +++ b/tests/test_research_v1_api_contract.py
-@@ -104,5 +104,30 @@
- 
- 
- 
+@@ -104,6 +104,31 @@
+
+
+
 +    def test_continuous_backtest_is_fail_closed_when_feature_flag_is_off(self, monkeypatch):
 +        monkeypatch.setenv("TRADER_CONTINUOUS_BACKTEST_ENABLED", "false")
 +        response = self.client.post("/api/research/portfolio-strategies/dual_momentum/backtest", json={
@@ -86,3 +100,5 @@
 +        assert response.status_code == 422, response.text
 +
      def test_multi_factor_backtest_requires_point_in_time_fundamentals(self):
+         response = self.client.post("/api/research/portfolio-strategies/multi_factor/backtest", json={
+             "symbols": ["AAPL", "MSFT", "NVDA"], "benchmark_symbol": "SPY",
