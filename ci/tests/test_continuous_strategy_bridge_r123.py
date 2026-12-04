@@ -172,8 +172,8 @@ def test_bridge_exposure_is_gross_and_short_values_do_not_offset(monkeypatch):
         "hold", bars, engine=engine, warmup=1, fee=0, slippage=0,
     )
 
-    # At the first simulated close AAA is marked at 101: equity is 798,
-    # while gross exposure is abs(-202), so the ratio must be positive.
-    assert result["equity_curve"][0] == pytest.approx(798)
-    assert result["exposure_curve"][0] == pytest.approx(202 / 798)
+    # The simulation starts at checkpoint index 0: AAA is marked at 100,
+    # so equity is 800 and gross exposure is abs(-200), not -200.
+    assert result["equity_curve"][0] == pytest.approx(800)
+    assert result["exposure_curve"][0] == pytest.approx(200 / 800)
 
