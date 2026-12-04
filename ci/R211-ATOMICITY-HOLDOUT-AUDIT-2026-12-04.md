@@ -27,3 +27,25 @@ La preuve d'atomicité ne sera acquise qu'après un run GitHub Actions vert sur 
 ## Résultat de cette intervention
 
 Les deux contrôles concurrentiels et leur workflow sont ajoutés sur la branche R211. Le run CI n'est pas encore confirmé à la rédaction de ce rapport ; aucune preuve de réussite n'est revendiquée. Aucun changement de `main`, aucune écriture Neon, aucun accès broker et aucun déverrouillage Live.
+
+
+## Mise à jour d'exécution — 4 décembre 2026
+
+### Atomicité PostgreSQL
+
+Le run GitHub Actions `47261914540` est terminé avec succès :
+- PostgreSQL 16 : `2 passed`, y compris la course de 50 écrivains et la création concurrente.
+- PostgreSQL 18 : `2 passed`, mêmes assertions.
+- Le premier run `47261758786` a échoué à la collecte à cause d'un import du moteur dépendant d'un module absent de cette branche ; le test a été corrigé pour cibler directement le repository et le run suivant est vert.
+
+### Isolation du holdout — test synthétique ajouté
+
+- `tests/test_r211_holdout_isolation.py` crée un volume Docker éphémère dédié contenant uniquement un canari synthétique.
+- L'évaluateur UID 21001 reçoit le volume en lecture seule ; le test inspecte le montage Docker et vérifie le SHA-256 du canari.
+- Le worker UID 21002 est lancé sans aucun montage ; l'absence du chemin holdout est vérifiée.
+- Un test adversarial tente une lecture avec le volume présenté au worker UID 21002 et exige un refus `Permission denied`.
+- Le JSON de preuve et son empreinte SHA-256 sont téléversés comme artefact CI.
+
+**Limite non négociable :** ce test prouve le comportement d'isolation dans le runner Docker éphémère avec des données synthétiques. Il ne constitue pas une attestation de l'infrastructure de production, ni de l'existence d'un volume physique permanent dédié. Le holdout réel demeure scellé et non ouvert. Il faudra auditer le déploiement réel (volume, propriétaires/UID, ACL, montages effectifs des workers, journalisation et empreintes) avant de déclarer l'isolation de production acquise.
+
+Aucune modification de `main`, aucune écriture Neon, aucun accès broker, aucun ordre et aucun déverrouillage Live.
