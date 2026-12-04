@@ -31,3 +31,16 @@ Uses current Massive Stocks REST endpoints:
 - Local targeted regression set: **72 passed**.
 - GitHub Actions run `47010778636`: **SUCCESS** on PostgreSQL 16, 18 and 19. R205 tests, Alembic full-chain migration, tenant FORCE RLS/policies/grants and backup/restore verification all passed in each lane.
 - The deterministic adapter tests passed; a live Massive API request was not part of this CI run.
+
+## R210 — API backtest route integration verified (4 December 2026)
+
+The R205-era limitation above stating that the strategy bridge still needed integration into the API backtest route is superseded by the R210 integration now present on `ci/r120-saas-readiness`.
+
+Evidence: [R120 run 47255478343](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/47255478343), commit `11b0ed54ec57ed001678906d7efc92c5c3d17fb5`.
+- The workflow step `Integrate continuous portfolio bridge into the API backtest route (R210)` completed successfully in the PostgreSQL 16, 18 and 19 jobs.
+- After the full Alembic migration and restore gates, the R210 API contract suite reported **11 passed** in each lane.
+- All three workflow jobs completed successfully. PostgreSQL 19 is an experimental compatibility canary, not a production database target.
+- The API contract is exercised against disposable CI databases. This does not prove a hosted API deployment, live Massive connectivity, paper-broker execution or production monitoring.
+
+The remaining independent gates are unchanged: real historical data provenance and entitlements; market-quality calibration; full execution and partial-fill modelling; physical holdout isolation on a future deployment host; authenticated Paper smoke testing; and deployment/security review. No broker order, Neon migration or production deployment is authorized or evidenced by this run.
+
