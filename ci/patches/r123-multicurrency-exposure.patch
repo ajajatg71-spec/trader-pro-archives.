@@ -14,11 +14,8 @@
              returns.append(equity / previous_equity - 1 if previous_equity else 0.0)
          previous_equity = equity
 -        gross = equity - sum(float(v) for v in engine.state["cash_by_currency"].values())
-+        # Exposure must use FX-converted position values from this mark, not
-+        # native-currency cash balances (which are not addable across currencies).
-+        # Gross exposure sums absolute FX-converted position values: a short
-        # must not cancel a long, and native-currency cash balances are not additive.
-        gross = fsum(abs(float(position["base_value"])) for position in mark["positions"].values())
++        # Exposure uses FX-converted position marks, not native cash balances.
++        # Sum absolute values so long and short positions never offset.
++        gross = fsum(abs(float(position["base_value"])) for position in mark["positions"].values())
          exposures.append(gross / equity if equity > 0 else 0.0)
          if index < n - 1 and index >= warmup:
-             current_positions = {}
