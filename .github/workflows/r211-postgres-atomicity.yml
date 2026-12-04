@@ -8,6 +8,7 @@ on:
       - 'research_v1/backtesting/continuous_portfolio_engine.py'
       - 'tests/test_r211_postgres_atomicity.py'
       - 'tests/test_r211_holdout_isolation.py'
+      - 'ci/scripts/r211_linux_mount_isolation.sh'
       - '.github/workflows/r211-postgres-atomicity.yml'
   workflow_dispatch:
 
@@ -64,4 +65,20 @@ jobs:
         with:
           name: r211-holdout-isolation-proof
           path: r211-proof/
+          if-no-files-found: warn
+
+  linux-mount-namespace-isolation:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prove Linux private mount namespace and OS identity separation
+        env:
+          R211_PROOF_DIR: r211-linux-proof
+        run: sudo --preserve-env=R211_PROOF_DIR bash ci/scripts/r211_linux_mount_isolation.sh
+      - name: Preserve Linux namespace evidence and SHA-256
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r211-linux-mount-namespace-proof
+          path: r211-linux-proof/
           if-no-files-found: warn
