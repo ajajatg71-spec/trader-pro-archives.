@@ -70,3 +70,27 @@ Artefact de preuve synthétique : [r211-holdout-isolation-proof](https://github.
 Le journal atteste : volume Docker dédié éphémère, lecture évaluateur UID 21001 en read-only, worker UID 21002 sans montage, et tentative d'accès inter-identité refusée. Le canari est synthétique ; aucun holdout réel n'a été lu ou évalué.
 
 **Décision :** atomicité R211 validée en CI sur PostgreSQL 16 et 18 ; isolation synthétique validée en CI. L'isolation de production reste **non certifiée** tant que le stockage réel, les identités système et les montages effectifs des workers n'ont pas été inspectés sur l'hôte de déploiement. Aucun déploiement ou accès au holdout réel n'a été effectué.
+
+
+## Extension R211 — isolation noyau Linux / namespace de montage privé
+
+Commit de code : `5d3f07634965c03c6c4cb714af1ed40173301408`  
+Run de vérification : [47263017728](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/47263017728)
+
+Le nouveau job `linux-mount-namespace-isolation` exécute un script Bash en root sur un runner Ubuntu 24.04 éphémère. Il crée deux comptes OS dédiés (UID 21001 évaluateur, UID 21002 worker), puis monte un `tmpfs` dans un espace de noms de montage privé via `unshare --mount --propagation private`.
+
+Assertions observées dans les logs du job :
+- montage `tmpfs` confirmé dans le namespace évaluateur ;
+- lecture du canari synthétique et empreinte vérifiée par l'évaluateur ;
+- écriture de l'évaluateur refusée ;
+- lecture du worker refusée même lorsqu'il est testé dans le namespace qui contient le montage ;
+- le point de montage est absent de `/proc/self/mountinfo` dans le namespace hôte/worker ;
+- lecture du canari refusée depuis le namespace hôte/worker.
+
+Le JSON a été téléchargé et son empreinte vérifiée indépendamment :
+- SHA-256 JSON : `2be96cf206c3c2147257d448a4a66bd95ab47a1892421e1264721c1182df5251`
+- SHA-256 du fichier manifeste : `0fc5bceba0dd42d84cd7a430d4fdbd22bf7a29c73c83ee4dd6a05f8c4742a25a`
+- SHA-256 de l'archive GitHub : `5cda2c88db35093173fc21a7f3667b41c738035d1d6aa052c02b576332f6c03c`
+- Artefact : [r211-linux-mount-namespace-proof](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/47263017728/artifacts/15806888238)
+
+**Portée :** cette preuve va au-delà du test Docker précédent et vérifie réellement la séparation de namespace de montage Linux sur le runner CI. Elle reste toutefois une preuve éphémère sur canari synthétique, pas une attestation de l'hôte de production ni de ses volumes persistants. Aucun dataset réel n'a été ouvert.
