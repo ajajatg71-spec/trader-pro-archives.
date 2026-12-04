@@ -6,7 +6,7 @@
  class ResearchPortfolioBacktestRequest(BaseModel):
 +    engine_mode: str = Field(default="legacy", pattern="^(legacy|continuous)$")
      symbols: list[str] = Field(min_length=2, max_length=10)
-@@ -580,6 +581,12 @@
+@@ -580,3 +581,9 @@
          raise HTTPException(422, str(exc)) from exc
  
  
@@ -15,12 +15,6 @@
 +    return None
 +
 +
- @app.post("/api/research/portfolio-strategies/{kind}/backtest")
--def research_portfolio_strategy_backtest(kind: str, payload: ResearchPortfolioBacktestRequest, _=Depends(guard)):
--    """Historical multi-asset simulation only; no broker, order, or strategy activation."""
-+def research_portfolio_strategy_backtest(kind: str, payload: ResearchPortfolioBacktestRequest,
-+        _=Depends(guard), continuous_runtime=Depends(continuous_backtest_runtime)):
-+    """Historical multi-asset research only; continuous mode requires a fully composed event/FX runtime."""
 @@ -596,10 +603,30 @@
          benches = {symbol: bench for symbol in symbols}
          effective_warmup = max(payload.warmup, research_required_warmup(kind, payload.params))
