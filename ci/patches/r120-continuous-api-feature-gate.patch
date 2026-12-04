@@ -6,7 +6,7 @@
  class ResearchPortfolioBacktestRequest(BaseModel):
 +    engine_mode: str = Field(default="legacy", pattern="^(legacy|continuous)$")
      symbols: list[str] = Field(min_length=2, max_length=10)
-@@ -580,3 +581,9 @@
+@@ -580,3 +581,8 @@
          raise HTTPException(422, str(exc)) from exc
  
  
@@ -15,9 +15,10 @@
 +    return None
 +
 +
-@@ -596,10 +603,30 @@
+@@ -596,10 +603,31 @@
          benches = {symbol: bench for symbol in symbols}
          effective_warmup = max(payload.warmup, research_required_warmup(kind, payload.params))
++        continuous_runtime = continuous_backtest_runtime()
 -        result = simulate_research_portfolio(kind, data, params=payload.params,
 -            fundamentals=payload.fundamentals_by_symbol or None,
 -            benchmarks=benches, initial_cash=payload.initial_cash, fee=payload.fee,
@@ -55,7 +56,7 @@
 +                "broker_access": False, "profitability_guaranteed": False}
 --- a/tests/test_research_v1_api_contract.py
 +++ b/tests/test_research_v1_api_contract.py
-@@ -104,4 +104,29 @@
+@@ -104,5 +104,30 @@
  
  
  
