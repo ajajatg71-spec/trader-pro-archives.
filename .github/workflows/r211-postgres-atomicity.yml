@@ -7,6 +7,7 @@ on:
       - 'research_v1/backtesting/continuous_portfolio_repository.py'
       - 'research_v1/backtesting/continuous_portfolio_engine.py'
       - 'tests/test_r211_postgres_atomicity.py'
+      - 'tests/test_r211_holdout_isolation.py'
       - '.github/workflows/r211-postgres-atomicity.yml'
   workflow_dispatch:
 
