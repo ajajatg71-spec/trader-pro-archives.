@@ -58,7 +58,7 @@ unshare --mount --propagation private bash -Eeuo pipefail -c '
 
   actual="$(runuser -u "$EVAL_USER" -- sha256sum "$ROOT/vault/canary.bin" | awk "{print \$1}")"
   test "$actual" = "$EXPECTED"
-  if runuser -u "$EVAL_UID" -- touch "$ROOT/vault/evaluator-write-must-fail" 2>/dev/null; then
+  if runuser -u "$EVAL_USER" -- touch "$ROOT/vault/evaluator-write-must-fail" 2>/dev/null; then
     echo "Evaluator unexpectedly wrote to read-only-by-mode vault" >&2; exit 20
   fi
   if runuser -u "$WORKER_USER" -- cat "$ROOT/vault/canary.bin" >/dev/null 2>&1; then
