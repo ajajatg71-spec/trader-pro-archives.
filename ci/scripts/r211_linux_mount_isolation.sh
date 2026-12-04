@@ -61,8 +61,8 @@ unshare --mount --propagation private bash -Eeuo pipefail -c '
   grep -F " $ROOT/vault " /proc/self/mountinfo >/dev/null
   mount_line="$(grep -F " $ROOT/vault " /proc/self/mountinfo)"
   printf "%s\n" "$mount_line" | grep -q " - tmpfs "
-  mount_options="$(printf "%s\n" "$mount_line" | awk '{print $6}')"
-  printf "%s\n" "$mount_options" | tr ',' '\n' | grep -qx ro
+  mount_options="$(printf "%s\n" "$mount_line" | awk "{print \\$6}")"
+  printf "%s\n" "$mount_options" | tr "," "\\n" | grep -qx ro
 
   actual="$(runuser -u "$EVAL_USER" -- sha256sum "$ROOT/vault/canary.bin" | awk "{print \$1}")"
   test "$actual" = "$EXPECTED"
