@@ -44,7 +44,7 @@ CREATED_WORKER=1
 # The tmpfs is mounted only in this child mount namespace. It disappears when
 # the namespace exits; the host/worker namespace must never see this mount.
 unshare --mount --propagation private bash -Eeuo pipefail -c '
-  ROOT="$1"; EVAL_UID="$2"; WORKER_UID="$3"; CANARY="$4"; EXPECTED="$5"
+  ROOT="$1"; EVAL_UID="$2"; WORKER_UID="$3"; EVAL_USER="$6"; WORKER_USER="$7"; CANARY="$4"; EXPECTED="$5"
   mount -t tmpfs -o size=8m,nosuid,nodev,noexec,mode=0700 tmpfs "$ROOT/vault"
   chown "$EVAL_UID:$EVAL_UID" "$ROOT/vault"
   chmod 0500 "$ROOT/vault"
@@ -56,25 +56,25 @@ unshare --mount --propagation private bash -Eeuo pipefail -c '
   mount_line="$(grep -F " $ROOT/vault " /proc/self/mountinfo)"
   printf "%s\n" "$mount_line" | grep -q " - tmpfs "
 
-  actual="$(runuser -u "$EVAL_UID" -- sha256sum "$ROOT/vault/canary.bin" | awk "{print \$1}")"
+  actual="$(runuser -u "$EVAL_USER" -- sha256sum "$ROOT/vault/canary.bin" | awk "{print \$1}")"
   test "$actual" = "$EXPECTED"
   if runuser -u "$EVAL_UID" -- touch "$ROOT/vault/evaluator-write-must-fail" 2>/dev/null; then
     echo "Evaluator unexpectedly wrote to read-only-by-mode vault" >&2; exit 20
   fi
-  if runuser -u "$WORKER_UID" -- cat "$ROOT/vault/canary.bin" >/dev/null 2>&1; then
+  if runuser -u "$WORKER_USER" -- cat "$ROOT/vault/canary.bin" >/dev/null 2>&1; then
     echo "Cross-identity worker read unexpectedly succeeded" >&2; exit 21
   fi
   echo "NAMESPACE_EVALUATOR_READ_OK"
   echo "NAMESPACE_EVALUATOR_WRITE_DENIED"
   echo "NAMESPACE_WORKER_READ_DENIED"
   echo "NAMESPACE_TMPFS_MOUNT_CONFIRMED"
-' _ "$ROOT" "$EVAL_UID" "$WORKER_UID" "$CANARY" "$EXPECTED"
+' _ "$ROOT" "$EVAL_UID" "$WORKER_UID" "$CANARY" "$EXPECTED" "$EVAL_USER" "$WORKER_USER"
 
 # Back in the host mount namespace: the exact tmpfs mount must be absent.
 if grep -F " $ROOT/vault " /proc/self/mountinfo >/dev/null; then
   echo "Vault mount leaked into worker/host mount namespace" >&2; exit 22
 fi
-if runuser -u "$WORKER_UID" -- cat "$ROOT/vault/canary.bin" >/dev/null 2>&1; then
+if runuser -u "$WORKER_USER" -- cat "$ROOT/vault/canary.bin" >/dev/null 2>&1; then
   echo "Host-namespace worker unexpectedly read vault canary" >&2; exit 23
 fi
 echo "HOST_WORKER_NAMESPACE_HAS_NO_VAULT_MOUNT"
