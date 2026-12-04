@@ -167,13 +167,17 @@ def test_bridge_exposure_is_gross_and_short_values_do_not_offset(monkeypatch):
         "qty": -2, "avg": 100, "currency": "USD",
         "held_since": "2024-01-01T00:00:00+00:00",
     }
+    engine.state["positions"]["BBB"] = {
+        "qty": 1, "avg": 50, "currency": "USD",
+        "held_since": "2024-01-01T00:00:00+00:00",
+    }
 
     result = bridge.simulate_continuous_strategy(
         "hold", bars, engine=engine, warmup=1, fee=0, slippage=0,
     )
 
-    # The simulation starts at checkpoint index 0: AAA is marked at 100,
-    # so equity is 800 and gross exposure is abs(-200), not -200.
-    assert result["equity_curve"][0] == pytest.approx(800)
-    assert result["exposure_curve"][0] == pytest.approx(200 / 800)
+    # At checkpoint index 0, AAA is -200 and BBB is +50: equity is 850,
+    # but gross exposure is 200 + 50 = 250, not the net 150.
+    assert result["equity_curve"][0] == pytest.approx(850)
+    assert result["exposure_curve"][0] == pytest.approx(250 / 850)
 
