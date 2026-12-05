@@ -45,3 +45,15 @@ Therefore Massive is currently verified for ticker reference and corporate-actio
 The new bridge is a tested callable research entry point. The legacy `simulate_portfolio` remains unchanged; the default application/API backtest route has not yet been switched to the continuous engine. Before calling the overall backtest pipeline production-ready, route the intended workflow through this bridge, wire an entitled OHLCV and sufficiently granular FX source, and supply independently sourced index membership events and delisting settlements.
 
 No Neon migration or write was performed. No Alpaca Paper or Live order was submitted. `main` was not modified and PR #1 was not merged.
+
+## Mise à jour R210 — route API intégrée (4 décembre 2026)
+
+La phrase de la section « Remaining integration boundary » indiquant que la route API par défaut n'était pas encore basculée décrit l'état avant R210 et est désormais obsolète.
+
+Le pont R206 est maintenant appelé par la route API de backtest :
+- [R120 run 47255478343](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/47255478343) : étapes d'intégration R210 réussies sur PostgreSQL 16, 18 et 19.
+- Contrat API R210 après migrations et restauration : **11 tests réussis par lane**.
+- R123 a ensuite validé l'exposition brute long/short multi-devises sur les trois lanes dans [run 47332528407](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/47332528407), avec **54 tests ciblés par lane**.
+
+La limite n'est donc plus le raccordement logiciel de la route. Les portes encore ouvertes sont la provenance et les entitlements OHLCV/FX réels, la disponibilité point-in-time des événements d'indice, les règlements de radiation sourcés, la validation sur historique fournisseur complet, l'isolation physique du holdout réel et l'exploitation hébergée. Massive a fourni des métadonnées de référence et corporate actions, mais le plan testé n'a pas donné accès à l'historique OHLCV actions ni aux quotes FX intraday nécessaires. Les validations de route et de portefeuille restent CI/synthétiques ; elles ne certifient pas un déploiement ou un compte Paper.
+
