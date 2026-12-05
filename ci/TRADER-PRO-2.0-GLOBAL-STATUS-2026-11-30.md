@@ -736,3 +736,20 @@ Lien console de la branche de validation : https://console.neon.tech/app/project
 
 Une tentative de protection de la seule branche de validation `trader-pro-r120-saas-validation` a été refusée par Neon : le plan actuel `free_v3` ne permet pas les protected branches (HTTP 422). Aucun paramètre n'a donc changé ; la branche reste non protégée. Ne pas tenter de contourner cette restriction. Mesures compensatoires : conserver la branche isolée, ne jamais y placer de données de production, garder la vérification stricte du runner et contrôler l'identité de la branche avant migration. La protection native pourra être activée après évolution du plan si cela devient nécessaire.
 
+
+## Résultat final de la CI R120 — 5 décembre 2026
+
+Le run [47464029979 — SUCCESS](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/47464029979), commit testé `517be5ac464321553a634303a34206e55133a3cc`, est maintenant terminé. Les trois jobs de la matrice PostgreSQL 16, 18 et 19 sont **success**.
+
+- PostgreSQL 16 : migrations R120/R165 jusqu'à `9f120e3a2026`, contrôles de privilèges et FORCE RLS, smoke HTTP client, isolation de deux tenants, backup/restore avec tête Alembic `a120c0ffee01`, contrat API R210 **11 passed** ; job success.
+- PostgreSQL 18 : mêmes contrôles et contrat API R210 **11 passed** ; job success.
+- PostgreSQL 19 : mêmes contrôles et contrat API R210 **11 passed** ; job success. PostgreSQL 19 reste un canari, pas la version de production recommandée.
+- Les tests R120 ont également confirmé que le rôle worker email n'accède pas aux hashes de mots de passe, tokens d'action, jobs d'export ni appartenances opérateur ; les contrôles RLS limitent les leases et résultats aux tâches propres au worker.
+- L'inventaire statique R120-A s'est terminé sans erreur d'analyse : **343 fichiers**, **74 routes candidates**, **17 montages de routeur**, **27 candidats de modèles SQLAlchemy**, **431 candidats de sorties externes**, **0 erreur AST**. Ce sont des compteurs d'inventaire, pas une certification de sécurité exhaustive.
+- Les artefacts de source reconstruite PostgreSQL 16 et 18 ont été publiés dans le run. Les preuves PostgreSQL 19 sont présentes dans le job réussi ; vérifier la liste d'artefacts du run avant toute distribution d'un paquet PG19.
+
+### Interprétation exacte du succès du run
+
+Le run GitHub est **SUCCESS**, mais l'étape facultative « Validate isolated Neon R120 branch online » a échoué avant connexion et migration : le préflight a refusé la DSN épinglée sur les champs `sslmode`, `host`, `database`, `username_present` et `password_present`. Comme cette étape est explicitement tolérée par le workflow (`continue-on-error`), son échec n'a pas fait échouer le job PostgreSQL 18. Il ne faut donc pas interpréter le statut vert global comme une validation Neon. La branche Neon reste à sa révision initiale `f19a6c3d8b42`, sans écriture de migration attestée. Corriger le secret GitHub `TRADER_PRO_R120_VALIDATION_DATABASE_URL` avec la DSN **Direct** épinglée du runbook, sans transmettre la DSN dans le chat et sans assouplir les contrôles.
+
+Le dépôt testé est la branche `ci/r120-saas-readiness`. Le commit `main` reste inchangé et la PR #1 demeure non fusionnée ; aucun déploiement, aucun ordre Alpaca Paper/Live et aucune utilisation du holdout réel ne sont autorisés par ces résultats CI.
