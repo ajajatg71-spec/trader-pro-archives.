@@ -713,3 +713,22 @@ Les mises à jour documentaires R205/R120 et la revue statique Compose/worker so
 
 Les limites de déploiement restent identiques : aucun serveur ni worker hébergé, aucun UID/GID de conteneur de production, aucun volume persistant réel, aucune isolation du holdout réel sur un hôte. Aucun secret Alpaca Paper configuré et aucun ordre Paper/Live.
 
+## Vérification Neon en lecture seule — 5 décembre 2026
+
+Une inspection directe, en lecture seule, a été effectuée sur le projet Neon isolé `trader-pro-ci-validation-2026-11-26` (`long-butterfly-24636550`) et uniquement sur la branche `trader-pro-r120-saas-validation` (`br-long-darkness-bh7m4yby`), base `trader_pro_test`, rôle `trader_pro_ci`.
+
+Requête de contrôle exécutée sous le rôle dédié :
+- PostgreSQL : **18.7**.
+- Base / rôle effectifs : `trader_pro_test` / `trader_pro_ci`.
+- Révision Alembic : **`f19a6c3d8b42`**, exactement la révision de départ attendue.
+- Tables publiques : **17**, comme attendu.
+- RLS activé : **0** ; FORCE RLS : **0**, comme attendu avant migration.
+- Tables client attendues déjà protégées : **0**, comme attendu avant migration.
+- Métadonnée Neon `written_data_bytes` de la branche : **0** ; aucune écriture de migration n'a été effectuée.
+
+Conclusion : la cible isolée Neon est prête pour le préflight R120 et son état initial correspond exactement au contrat du runner. Le blocage restant est le secret GitHub `TRADER_PRO_R120_VALIDATION_DATABASE_URL`, dont le contrôle a rejeté les champs `sslmode`, `host`, `database`, `username_present` et `password_present`. Le runner a refusé la migration avant connexion. La chaîne correcte doit provenir du bouton **Direct** de cette branche, utiliser `postgresql+psycopg`, la base et le rôle ci-dessus, l'hôte direct épinglé dans le runbook et `sslmode=require` (ou `verify-full`). Ne pas utiliser le pooler, ne pas affaiblir le préflight et ne pas transmettre la chaîne dans le chat.
+
+État de gouvernance observé : la branche de validation Neon est `ready`, non-default et enfant de `ci-validation`, mais son indicateur `protected` est actuellement **false**. Aucun paramètre de branche n'a été modifié. La branche par défaut `ci-validation` et toute branche Neon de production n'ont pas été modifiées.
+
+Lien console de la branche de validation : https://console.neon.tech/app/projects/long-butterfly-24636550/branches/br-long-darkness-bh7m4yby
+
