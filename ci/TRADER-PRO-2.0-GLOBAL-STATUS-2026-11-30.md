@@ -753,3 +753,15 @@ Le run [47464029979 — SUCCESS](https://github.com/ajajatg71-spec/trader-pro-ar
 Le run GitHub est **SUCCESS**, mais l'étape facultative « Validate isolated Neon R120 branch online » a échoué avant connexion et migration : le préflight a refusé la DSN épinglée sur les champs `sslmode`, `host`, `database`, `username_present` et `password_present`. Comme cette étape est explicitement tolérée par le workflow (`continue-on-error`), son échec n'a pas fait échouer le job PostgreSQL 18. Il ne faut donc pas interpréter le statut vert global comme une validation Neon. La branche Neon reste à sa révision initiale `f19a6c3d8b42`, sans écriture de migration attestée. Corriger le secret GitHub `TRADER_PRO_R120_VALIDATION_DATABASE_URL` avec la DSN **Direct** épinglée du runbook, sans transmettre la DSN dans le chat et sans assouplir les contrôles.
 
 Le dépôt testé est la branche `ci/r120-saas-readiness`. Le commit `main` reste inchangé et la PR #1 demeure non fusionnée ; aucun déploiement, aucun ordre Alpaca Paper/Live et aucune utilisation du holdout réel ne sont autorisés par ces résultats CI.
+
+
+## R212 — durcissement de la frontière API Massive — 5 décembre 2026
+
+- Le client historique Massive n'accepte désormais que HTTPS vers l'hôte exact `api.massive.com` (port standard 443, sans userinfo). L'alias `api.polygon.io` n'est plus accepté comme cible de pagination.
+- L'ouverture HTTP par défaut utilise un gestionnaire de redirection qui refuse toute redirection hors de ce même hôte HTTPS avant de la suivre. Les redirections HTTPS sur le même hôte restent autorisées.
+- Trois tests de régression ajoutés : rejet de l'ancien hôte Polygon, refus d'une redirection vers un domaine externe et acceptation d'une redirection interne HTTPS.
+- Le workflow R120 a été élargi pour se déclencher lorsque le client Massive ou ses tests changent. Cela évite que ces fichiers importants restent hors du filtre de déclenchement CI.
+- Preuve : [GitHub Actions run 47561746402](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/47561746402), commit workflow `cec8a36cd3bd16942be9d979bef4fddec9a9dc90`. Les jobs PostgreSQL 16, 18 et 19 sont **SUCCESS**. Les tests continus incluant `test_massive_historical_adapter.py` font partie d'une suite de **90 tests réussis par lane** ; les tests R210 API comptent **11 réussis par lane**. Alembic, backup/restore et inventaire ont également réussi.
+- Le contrôle Neon facultatif reste refusé au préflight sur la DSN (`sslmode`, `host`, `database`, présence username/password) avant connexion/migration. Son échec est toléré par le workflow ; **ce run ne valide toujours pas Neon**.
+- Aucun appel API Massive réel n'a été exécuté par cette CI : les tests du client utilisent des réponses déterministes. Aucun historique OHLCV/FX supplémentaire, événement d'indice ou règlement de radiation n'est validé par ce patch.
+- Aucun changement de `main`, aucun merge, aucune clé broker, aucun ordre Paper/Live et aucune écriture Neon.
