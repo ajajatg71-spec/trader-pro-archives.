@@ -732,3 +732,7 @@ Conclusion : la cible isolée Neon est prête pour le préflight R120 et son ét
 
 Lien console de la branche de validation : https://console.neon.tech/app/projects/long-butterfly-24636550/branches/br-long-darkness-bh7m4yby
 
+### Protection de la branche Neon — limite du plan
+
+Une tentative de protection de la seule branche de validation `trader-pro-r120-saas-validation` a été refusée par Neon : le plan actuel `free_v3` ne permet pas les protected branches (HTTP 422). Aucun paramètre n'a donc changé ; la branche reste non protégée. Ne pas tenter de contourner cette restriction. Mesures compensatoires : conserver la branche isolée, ne jamais y placer de données de production, garder la vérification stricte du runner et contrôler l'identité de la branche avant migration. La protection native pourra être activée après évolution du plan si cela devient nécessaire.
+
