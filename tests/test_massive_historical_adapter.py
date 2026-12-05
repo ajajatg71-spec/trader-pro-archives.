@@ -68,3 +68,34 @@ def test_delisted_snapshot_rejects_future_or_missing_delisting_time(monkeypatch)
         {"ticker":"AAA","delisted_utc":None}])
     with pytest.raises(MassiveAPIError, match="lacks delisted_utc"):
         client.delisted_snapshot(as_of=date(2020,1,1))
+
+
+def test_massive_pagination_rejects_legacy_polygon_host():
+    client = MassiveHistoricalClient("secret", opener=lambda *a, **k: None)
+    with pytest.raises(MassiveAPIError, match="outside the Massive API host"):
+        client._get("https://api.polygon.io/v3/reference/tickers")
+
+
+def test_massive_redirect_handler_rejects_cross_host_before_following():
+    from urllib.request import Request
+    from services.providers.massive_historical import _MassiveRedirectHandler
+
+    handler = _MassiveRedirectHandler()
+    request = Request("https://api.massive.com/v3/reference/tickers?apiKey=secret")
+    with pytest.raises(MassiveAPIError, match="refusing redirect outside"):
+        handler.redirect_request(
+            request, None, 302, "Found", {}, "https://attacker.example/collect"
+        )
+
+
+def test_massive_redirect_handler_allows_same_host_https_redirect():
+    from urllib.request import Request
+    from services.providers.massive_historical import _MassiveRedirectHandler
+
+    handler = _MassiveRedirectHandler()
+    request = Request("https://api.massive.com/v3/reference/tickers?apiKey=secret")
+    redirected = handler.redirect_request(
+        request, None, 302, "Found", {}, "https://api.massive.com/v3/reference/tickers?cursor=next"
+    )
+    assert redirected.full_url.startswith("https://api.massive.com/")
+
