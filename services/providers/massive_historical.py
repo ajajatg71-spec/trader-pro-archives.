@@ -11,10 +11,27 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Callable, Mapping
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 import json
 
 BASE_URL = "https://api.massive.com"
+_ALLOWED_HOST = "api.massive.com"
+
+
+class _MassiveRedirectHandler(HTTPRedirectHandler):
+    """Permit HTTPS redirects only when they remain on the credential host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parsed = urlparse(newurl)
+        if (parsed.scheme != "https" or parsed.hostname != _ALLOWED_HOST
+                or parsed.port not in (None, 443)
+                or parsed.username is not None or parsed.password is not None):
+            raise MassiveAPIError("refusing redirect outside the Massive API host")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _safe_urlopen(request, *, timeout):
+    return build_opener(_MassiveRedirectHandler()).open(request, timeout=timeout)
 
 
 class MassiveAPIError(RuntimeError):
@@ -22,16 +39,18 @@ class MassiveAPIError(RuntimeError):
 
 
 class MassiveHistoricalClient:
-    def __init__(self, api_key: str, *, opener: Callable = urlopen, timeout: float = 20.0):
+    def __init__(self, api_key: str, *, opener: Callable | None = None, timeout: float = 20.0):
         if not isinstance(api_key, str) or not api_key.strip():
             raise ValueError("MASSIVE_API_KEY is required")
         self._api_key = api_key.strip()
-        self._opener = opener
+        self._opener = opener or _safe_urlopen
         self._timeout = timeout
 
     def _get(self, url: str, params: Mapping | None = None) -> dict:
         parsed = urlparse(url)
-        if parsed.scheme != "https" or parsed.netloc not in {"api.massive.com", "api.polygon.io"}:
+        if (parsed.scheme != "https" or parsed.hostname != _ALLOWED_HOST
+                or parsed.port not in (None, 443)
+                or parsed.username is not None or parsed.password is not None):
             raise MassiveAPIError("refusing pagination URL outside the Massive API host")
         query = parse_qs(parsed.query, keep_blank_values=True)
         if params:
