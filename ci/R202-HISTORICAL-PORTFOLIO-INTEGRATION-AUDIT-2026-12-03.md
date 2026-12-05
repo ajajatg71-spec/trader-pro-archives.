@@ -59,3 +59,42 @@ Limites observées :
 - Ne pas écrire dans Neon.
 - Aucun secret Alpaca, ordre Paper/Live ni capital réel.
 - Ne pas déclarer la validation quantitative complète avant dataset fournisseur audité et holdout physiquement isolé.
+
+## Mise à jour de statut — intégration R205/R206/R210 (4–5 décembre 2026)
+
+Les constats d'intégration ci-dessus décrivent l'état au moment de l'audit R202. Ils ont été partiellement dépassés par les incréments R205, R206 et R210 ; il ne faut plus présenter l'absence de raccordement au moteur continu comme un blocage actuel.
+
+### A. Corporate actions — raccordement au moteur continu livré
+
+R205 intègre au moteur continu le traitement de session du ledger existant : splits avant dividendes, disponibilité point-in-time et idempotence par identifiant stable d'événement. R206 fait appliquer les événements à la frontière de session dans le pont stratégie. Le scénario de cycle de vie R204 couvre conjointement split, dividende, financement FX, retrait d'univers, règlement de radiation sourcé, valorisation FX, rejeu idempotent et reprise.
+
+La limite demeure pour le chemin legacy `simulate_portfolio`, qui n'est pas remplacé par le moteur continu. Les tests R204 sont déterministes et synthétiques ; ils ne prouvent pas la qualité ou l'exhaustivité d'un historique corporate actions réel.
+
+### B. FX / multi-devises — ledger continu livré, flux fournisseur incomplet
+
+R203/R205 exposent au moteur continu le cash natif par devise, les financements par paire directe, les contrôles de fraîcheur, les frais de conversion et la valorisation en devise de base. R206 transmet les quotes FX au contrôle point-in-time du ledger. R123 corrige l'exposition brute pour sommer les valeurs absolues des positions marquées en devise de base, sans compensation entre positions longues et vendeuses.
+
+Le chemin legacy `PortfolioState` / `simulate_portfolio` reste distinct. Le ledger continu n'autorise ni inversion implicite, ni cross-rate improvisé, ni taux périmé. Le point non résolu est l'accès à des quotes intraday suffisamment granulaires et autorisées : le plan Massive testé n'a pas fourni l'historique FX intraday requis ; les barres quotidiennes ne satisfont pas le contrat de fraîcheur.
+
+### C. Univers historique / radiations — transitions et règlement intégrés, provenance incomplète
+
+R205 raccorde les transitions d'univers point-in-time au cycle continu et exige un règlement de radiation sourcé lorsqu'une position reste ouverte. R207 expose les tickers Massive inactifs et leur métadonnée `delisted_utc`, sans inventer prix de règlement, rendement de radiation ou appartenance historique à un indice. Le cycle combiné R204 couvre le retrait d'un constituant et la clôture par règlement fourni.
+
+Limite : les snapshots de tickers historiques sont des reconstructions rétrospectives, pas une preuve de l'instant de publication de l'appartenance. Aucune source complète et indépendante d'événements d'indice, de symboles remplacés et de rendements de radiation n'a été validée sur une période historique réelle.
+
+### D. Route API — raccordement R210 confirmé
+
+Le pont stratégie/moteur continu a été raccordé à la route API de backtest par R210. La preuve [R120 run 47255478343](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/47255478343) montre l'étape d'intégration R210 et **11 tests de contrat API réussis par lane** sur PostgreSQL 16, 18 et 19 après migration/restauration. R123 a ensuite passé sa matrice dédiée sur les trois versions dans [run 47332528407](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/47332528407), avec **54 tests ciblés par lane**. PostgreSQL 19 reste un canari expérimental.
+
+Ces validations s'exécutent sur des bases CI jetables. Elles ne démontrent ni déploiement API hébergé, ni connexion Massive en production, ni exécution Paper.
+
+### Portes restantes réelles
+
+1. Obtenir et auditer une source autorisée d'OHLCV actions et de quotes FX suffisamment granulaires ; Massive n'a pas démontré les droits/entitlements nécessaires sur le plan testé.
+2. Obtenir des événements d'appartenance d'indice et des règlements de radiation indépendamment sourcés, datés selon leur disponibilité réelle.
+3. Rejouer le portefeuille continu sur un historique multi-actifs complet, avec corporate actions, FX, radiations, reprises et contrôles de survivorship.
+4. Garder le véritable holdout hors d'accès des workers de recherche ; le coffre et les tests CI restent synthétiques jusqu'à mise en place d'un volume dédié sur un hôte réel.
+5. Conserver le parcours legacy explicitement séparé jusqu'à décision et tests de migration ; ne pas le présenter comme équivalent au parcours continu.
+
+Aucune clé broker, aucun ordre Paper/Live, aucune écriture Neon et aucune modification de `main` ne sont impliqués par ces mises à jour.
+
