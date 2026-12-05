@@ -86,7 +86,7 @@ postgresql+psycopg://trader_pro_ci:<MOT_DE_PASSE_URL_ENCODE>@ep-wild-wildflower-
 
 Remplacer `<MOT_DE_PASSE_URL_ENCODE>` par le vrai mot de passe encodé pour une URI. Les caractères réservés du mot de passe doivent être percent-encodés. Ne pas mettre les chevrons, ne pas utiliser de valeur fictive et ne jamais envoyer cette chaîne dans le chat, un ticket ou un commit.
 
-Le runner vérifie ensuite réellement `current_user`, PostgreSQL 18, l'hôte, la base et la révision initiale. Un DSN qui passe le précontrôle syntaxique mais échoue à l'authentification restera bloqué sans que les vérifications de sécurité soient affaiblies. L'étape est facultative au sens où elle n'est lancée que pour PG18 ; un DSN configuré mais incorrect fait volontairement échouer le job PG18.
+Le runner vérifie ensuite réellement `current_user`, PostgreSQL 18, l'hôte, la base et la révision initiale. Un DSN qui passe le précontrôle syntaxique mais échoue à l'authentification restera bloqué sans que les vérifications de sécurité soient affaiblies. L'étape est facultative au sens où elle n'est lancée que pour PG18 ; un DSN configuré mais incorrect fait volontairement échouer l'étape Neon du job PG18.
 
 État Neon confirmé en lecture seule après le run : PostgreSQL 18.7, `trader_pro_ci`, Alembic `f19a6c3d8b42`, 17 tables publiques, 0 table avec RLS, 0 table FORCE RLS, `written_data_bytes=0`. Aucun `alembic upgrade` n'a été atteint.
 
@@ -96,3 +96,19 @@ Le runner vérifie ensuite réellement `current_user`, PostgreSQL 18, l'hôte, l
 Le run [R120 #349](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46821383919) confirme que les **17 tests de garde DSN** passent. La tentative de migration est refusée avant connexion car le précontrôle signale `sslmode`, `host`, `database`, `username_present` et `password_present` en défaut. Le driver `postgresql+psycopg` est reconnu.
 
 La branche reste à `f19a6c3d8b42`, PG18.7, 17 tables, sans RLS et sans écriture de données mesurée. Il faut remplacer le secret GitHub par une URI **Direct complète** issue de la branche Neon isolée, avec base `trader_pro_test`, rôle `trader_pro_ci`, hôte épinglé, authentification présente et `sslmode=require` (ou `verify-full`). Ne pas assouplir les contrôles, utiliser le pooler ou partager la chaîne dans le chat.
+
+## R195 — recontrôle en lecture seule de la cible et clarification du statut CI (5 décembre 2026)
+
+La branche Neon `trader-pro-r120-saas-validation` (`br-long-darkness-bh7m4yby`) a été inspectée en lecture seule, via le rôle `trader_pro_ci`, sans révéler ni récupérer de chaîne de connexion :
+- projet `trader-pro-ci-validation-2026-11-26` (`long-butterfly-24636550`) ;
+- base `trader_pro_test`, PostgreSQL **18.7** ;
+- Alembic `f19a6c3d8b42` ;
+- **17** tables publiques, **0** RLS et **0** FORCE RLS ;
+- `written_data_bytes=0` au niveau de la branche.
+
+La cible est donc conforme au préflight initial. Le secret GitHub reste la seule anomalie connue : le dernier diagnostic a signalé `sslmode`, `host`, `database`, `username_present` et `password_present` en défaut, avant toute connexion. Reprendre la procédure de remplacement du secret plus haut ; ne pas partager le DSN dans le chat.
+
+**Comportement du workflow :** l'étape Neon est volontairement configurée avec `continue-on-error: true`. Si le secret est incorrect, l'étape apparaît en échec, mais les validations CI indépendantes continuent et le job PG18 peut se terminer avec succès. Il faut donc lire séparément le résultat de l'étape `Validate isolated Neon R120 branch online` ; un job global vert ne signifie pas que Neon a été migré.
+
+**Protection de branche :** une demande de protection native de cette branche a été refusée par Neon, car le plan `free_v3` ne prend pas en charge les protected branches (HTTP 422). La branche reste non protégée ; aucune modification de paramètre n'a été effectuée. Ne pas contourner cette restriction et ne jamais utiliser cette branche pour des données de production.
+
