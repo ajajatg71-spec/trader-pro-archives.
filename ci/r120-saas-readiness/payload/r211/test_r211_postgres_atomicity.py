@@ -31,6 +31,30 @@ def pg_repository():
     engine.dispose()
 
 
+def _seed_tenant(repo: ContinuousPortfolioRepository):
+    """Create the parent rows required by the real migrated PostgreSQL FKs."""
+    owner, account = uuid.uuid4(), uuid.uuid4()
+    suffix = uuid.uuid4().hex
+    with repo.engine.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO users (id, email_normalized, password_hash, status)
+            VALUES (:id, :email, :password_hash, 'active')
+        """), {
+            "id": owner,
+            "email": f"r211-{suffix}@example.invalid",
+            "password_hash": "synthetic-r211-test-fixture-not-a-real-credential",
+        })
+        conn.execute(text("""
+            INSERT INTO trading_accounts (id, owner_user_id, display_name, status)
+            VALUES (:id, :owner, :display_name, 'active')
+        """), {
+            "id": account,
+            "owner": owner,
+            "display_name": f"R211 synthetic {suffix}",
+        })
+    return str(owner), str(account)
+
+
 def _checkpoint(index: int):
     return {
         "schema": "trader-pro-continuous-engine/v1",
@@ -40,7 +64,8 @@ def _checkpoint(index: int):
 
 
 def test_50_concurrent_writers_have_one_atomic_winner(pg_repository):
-    owner, account, portfolio = str(uuid.uuid4()), str(uuid.uuid4()), "r211-" + uuid.uuid4().hex
+    owner, account = _seed_tenant(pg_repository)
+    portfolio = "r211-" + uuid.uuid4().hex
     initial = pg_repository.save(owner, account, portfolio, _checkpoint(1), expected_revision=0)
     assert initial["revision"] == 1
 
@@ -78,7 +103,8 @@ def test_50_concurrent_writers_have_one_atomic_winner(pg_repository):
 
 
 def test_concurrent_create_race_leaves_exactly_one_checkpoint(pg_repository):
-    owner, account, portfolio = str(uuid.uuid4()), str(uuid.uuid4()), "r211-create-" + uuid.uuid4().hex
+    owner, account = _seed_tenant(pg_repository)
+    portfolio = "r211-create-" + uuid.uuid4().hex
     barrier = threading.Barrier(50)
 
     def writer(i):
