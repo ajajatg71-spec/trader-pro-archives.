@@ -1,6 +1,7 @@
 name: Trader Pro Alpaca Paper Read-only Smoke
 
 on:
+  # Run manually after configuring PAPER-only repository secrets.
   workflow_dispatch:
   push:
     branches:
@@ -18,10 +19,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Checkout isolated validation branch
+      - name: Checkout the selected validation ref
         uses: actions/checkout@v4
         with:
-          ref: ci/postgres-r113-validation
+          # workflow_dispatch now validates the branch selected in GitHub Actions,
+          # rather than silently checking out the legacy R113 branch.
+          ref: ${{ github.ref }}
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
