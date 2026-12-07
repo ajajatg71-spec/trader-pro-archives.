@@ -1,14 +1,9 @@
 name: Trader Pro Alpaca Paper Read-only Smoke
 
 on:
-  # Run manually after configuring PAPER-only repository secrets.
+  # Manual only: operator selects the validation branch after PAPER secrets
+  # are configured. Never expose broker credentials on ordinary push events.
   workflow_dispatch:
-  push:
-    branches:
-      - ci/postgres-r113-validation
-    paths:
-      - scripts/alpaca_paper_readonly_smoke.py
-      - .github/workflows/alpaca-paper-readonly-smoke.yml
 
 permissions:
   contents: read
@@ -16,14 +11,13 @@ permissions:
 jobs:
   alpaca-paper-readonly:
     name: Verify Alpaca Paper connectivity without trading
+    if: github.ref == 'refs/heads/ci/r120-saas-readiness'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Checkout the selected validation ref
         uses: actions/checkout@v4
         with:
-          # workflow_dispatch now validates the branch selected in GitHub Actions,
-          # rather than silently checking out the legacy R113 branch.
           ref: ${{ github.ref }}
 
       - name: Set up Python 3.12
