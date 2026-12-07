@@ -11,6 +11,8 @@ on:
       - 'ci/r119-portfolio-lab-payload/**'
       - 'ci/r119-portfolio-lab-payload.sha256'
       - 'ci/r120-saas-readiness/**'
+      - 'ci/R211-CI-INTEGRATION-2026-12-07.md'
+      - 'ci/r120-saas-readiness/payload/r211/**'
       - 'ci/neon_r120_online_migration.py'
       - 'ci/tests/**'
       - 'research_v1/backtesting/**'
@@ -1458,6 +1460,14 @@ jobs:
           PY
           PYTHONPATH="$TRADER_PRO_SOURCE" BROKER=sim APP_PASSWORD=research-test-password-long-enough python -m pytest -q tests/test_research_v1_api_contract.py
 
+      - name: Validate R211 PostgreSQL 50-writer CAS and concurrent creation
+        shell: bash
+        run: |
+          set -euo pipefail
+          install -D "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/r211/test_r211_postgres_atomicity.py" "$TRADER_PRO_SOURCE/tests/test_r211_postgres_atomicity.py"
+          cd "$TRADER_PRO_SOURCE"
+          TRADER_PRO_TEST_DATABASE_URL="$DATABASE_URL" PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q tests/test_r211_postgres_atomicity.py
+
       - name: Validate isolated Neon R120 branch online (optional, PostgreSQL 18 only)
         if: matrix.postgres_version == '18'
         # This external, optional smoke must remain visibly failed when its DSN
@@ -1725,5 +1735,47 @@ jobs:
             ${{ runner.temp }}/r120-source-review.tar.gz.sha256
             ${{ runner.temp }}/r120-complete-source.tar.gz
             ${{ runner.temp }}/r120-complete-source.tar.gz.sha256
+          if-no-files-found: warn
+          retention-days: 14
+
+  holdout-isolation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated test dependency
+        run: python -m pip install pytest
+      - name: Prove synthetic Docker volume, identity and mount isolation
+        env:
+          R211_REQUIRE_DOCKER: '1'
+          R211_PROOF_DIR: r211-proof
+        run: python -m pytest -q ci/r120-saas-readiness/payload/r211/test_r211_holdout_isolation.py
+      - name: Preserve synthetic holdout isolation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r211-holdout-isolation-proof
+          path: r211-proof/
+          if-no-files-found: warn
+          retention-days: 14
+
+  linux-mount-namespace-isolation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prove Linux private mount namespace and OS identity separation
+        env:
+          R211_PROOF_DIR: r211-linux-proof
+        run: sudo --preserve-env=R211_PROOF_DIR bash ci/r120-saas-readiness/payload/r211/r211_linux_mount_isolation.sh
+      - name: Preserve Linux namespace evidence and SHA-256
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r211-linux-mount-namespace-proof
+          path: r211-linux-proof/
           if-no-files-found: warn
           retention-days: 14
