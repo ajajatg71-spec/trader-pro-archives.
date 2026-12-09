@@ -104,7 +104,6 @@ jobs:
             ci/patches/r115-operator-auth-atomic-throttle.patch \
             ci/patches/r115-deployment-preflight-hardening.patch \
             ci/patches/r120-dashboard-provider-error-redaction.patch \
-            ci/patches/r213-massive-provider-opt-in.patch
           do
             test -s "$GITHUB_WORKSPACE/$patch_file"
             patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$GITHUB_WORKSPACE/$patch_file"
@@ -119,6 +118,11 @@ jobs:
           test -s "$r116_env_patch"
           patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$r116_env_patch"
           patch --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$r116_env_patch"
+          # R213 overlays app.py and the now-hardened .env.example after R116.
+          r213_patch="$GITHUB_WORKSPACE/ci/patches/r213-massive-provider-opt-in.patch"
+          test -s "$r213_patch"
+          patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$r213_patch"
+          patch --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$r213_patch"
           r117_patch_b64="$GITHUB_WORKSPACE/ci/patches/r117-user-totp-replay-protection.patch.gz"
           test -s "$r117_patch_b64"
           r117_patch_gz="$RUNNER_TEMP/r117-user-totp-replay.patch.gz"
