@@ -9,6 +9,7 @@ as retrospective reconstructions, not contemporaneous feed captures.
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta, timezone
+import os
 import math
 import re
 from typing import Callable, Mapping
@@ -274,37 +275,72 @@ class MassiveHistoricalClient:
             "availability_basis": "historical_bid_quote_derived_aggregates_not_executable_bid_ask_or_traded_volume",
         }
 
-    def stock_history_reader(self, *, start: date, end: date,
-                             multiplier: int = 1, timespan: str = "day",
-                             adjusted: bool = False):
-        """Build a reader matching the existing market-data ProviderChain contract.
+    def stock_history_reader(self, *, start: date | None = None, end: date | None = None,
+                             adjusted: bool = True, utc_clock: Callable[[], datetime] | None = None):
+        """Build a live daily reader matching the ProviderChain contract.
 
-        The reader returns (UTC timestamps, closes, volumes). The adjustment_mode
-        attribute is consumed by ProviderChain for audit/provenance reporting.
-        This is a stock-history bridge only; FX bars are not executable FX quotes.
+        With no explicit range, its calendar window is recalculated on every
+        read. Split-adjusted prices are the default to match the Alpaca primary.
+        Each result is checked against the application's XNYS freshness gate;
+        an incomplete newest bar is discarded once, never date-shifted.
         """
+        if (start is None) != (end is None):
+            raise ValueError("start and end must either both be supplied or both be omitted")
         if not isinstance(adjusted, bool):
             raise ValueError("adjusted must be a boolean")
-        self._validate_aggregate_request(
-            start=start, end=end, multiplier=multiplier,
-            timespan=timespan, limit=50000,
-        )
+        if utc_clock is not None and not callable(utc_clock):
+            raise ValueError("utc_clock must be callable")
+        if start is not None:
+            self._validate_aggregate_request(
+                start=start, end=end, multiplier=1, timespan="day", limit=50000,
+            )
+        clock = utc_clock or (lambda: datetime.now(timezone.utc))
 
         def read(symbol: str, limit: int):
-            if not isinstance(limit, int) or isinstance(limit, bool) or not 2 <= limit <= 50000:
-                raise ValueError("reader limit must be an integer from 2 to 50000")
+            if not isinstance(limit, int) or isinstance(limit, bool) or not 2 <= limit <= 10000:
+                raise ValueError("reader limit must be an integer from 2 to 10000")
+            now = clock()
+            if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+                raise ValueError("utc_clock must return a timezone-aware datetime")
+            now = now.astimezone(timezone.utc)
+            if start is None:
+                end_date = now.date()
+                start_date = end_date - timedelta(days=max(400, limit * 2))
+            else:
+                start_date, end_date = start, end
             response = self.stock_bars(
-                ticker=symbol, start=start, end=end, multiplier=multiplier,
-                timespan=timespan, adjusted=adjusted, limit=50000,
+                ticker=symbol, start=start_date, end=end_date, multiplier=1,
+                timespan="day", adjusted=adjusted, limit=50000,
             )
             selected = response["bars"][-limit:]
-            timestamps = [
-                datetime.fromtimestamp(bar["timestamp_ms"] / 1000.0, tz=timezone.utc)
-                for bar in selected
-            ]
-            closes = [bar["close"] for bar in selected]
-            volumes = [bar["volume"] for bar in selected]
-            return timestamps, closes, volumes
+            if len(selected) < 2:
+                raise MassiveAPIError("Massive returned fewer than two daily bars")
+            from services.market_data import DailyBars, MarketDataError, require_fresh_daily_bars
+
+            def validate_fresh(rows):
+                timestamps = tuple(
+                    datetime.fromtimestamp(row["timestamp_ms"] / 1000.0, tz=timezone.utc)
+                    for row in rows
+                )
+                daily = DailyBars(
+                    symbol=str(symbol).strip().upper(),
+                    closes=tuple(row["close"] for row in rows),
+                    volumes=tuple(row["volume"] for row in rows),
+                    fetched_at=now, source="massive", timestamps=timestamps,
+                    adjustment_mode="split" if adjusted else "raw",
+                )
+                require_fresh_daily_bars(daily, now=now, calendar_name="XNYS")
+                return timestamps, daily.closes, daily.volumes
+
+            try:
+                return validate_fresh(selected)
+            except MarketDataError:
+                if len(selected) <= 2:
+                    raise MassiveAPIError("Massive daily bars failed the XNYS freshness gate") from None
+                try:
+                    return validate_fresh(selected[:-1])
+                except MarketDataError:
+                    raise MassiveAPIError("Massive daily bars failed the XNYS freshness gate") from None
 
         read.adjustment_mode = "split" if adjusted else "raw"
         return read
@@ -359,3 +395,23 @@ class MassiveHistoricalClient:
             ex_date=date.fromisoformat(str(row["execution_date"])), available_at=available_at,
             source="massive", event_id=str(row["id"]), split_ratio=ratio)
 
+
+
+def configured_massive_stock_reader(*, environ=None, opener: Callable | None = None,
+                                     utc_clock: Callable[[], datetime] | None = None):
+    """Return the optional Massive daily reader only when explicitly enabled.
+
+    The default is disabled. Enabling requires MASSIVE_API_KEY and uses
+    split-adjusted daily bars to match the Alpaca ProviderChain primary.
+    """
+    values = os.environ if environ is None else environ
+    flag = str(values.get("TRADER_MARKET_DATA_MASSIVE_ENABLED", "false")).strip().lower()
+    if flag in {"false", "0"}:
+        return None
+    if flag not in {"true", "1"}:
+        raise ValueError("TRADER_MARKET_DATA_MASSIVE_ENABLED must be true or false")
+    api_key = str(values.get("MASSIVE_API_KEY", "")).strip()
+    if not api_key:
+        raise ValueError("MASSIVE_API_KEY is required when the Massive provider is enabled")
+    client = MassiveHistoricalClient(api_key, opener=opener)
+    return client.stock_history_reader(adjusted=True, utc_clock=utc_clock)
