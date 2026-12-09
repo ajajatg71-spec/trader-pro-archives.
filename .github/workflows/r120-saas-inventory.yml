@@ -124,11 +124,11 @@ jobs:
           patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$r213_patch"
           patch --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$r213_patch"
           # R213 env defaults are appended after all baseline env hardening to avoid context-sensitive patch hunks.
-          if grep -q "^TRADER_MARKET_DATA_MASSIVE_ENABLED=" "$TRADER_PRO_SOURCE/.env.example"; then
+          if grep -q "^TRADER_MARKET_DATA_MASSIVE_ENABLED=" "$RUNNER_TEMP/trader-pro-source/.env.example"; then
             echo "::error::R213 Massive env defaults already exist in the reconstructed source; refusing duplicate append."
             exit 1
           fi
-          printf "\n# Source secondaire Massive (barres actions), strictement désactivée par défaut.\n# Ne l\x27activer qu\x27après validation de la couverture, des horodatages et de la cohérence inter-fournisseurs.\nTRADER_MARKET_DATA_MASSIVE_ENABLED=false\nMASSIVE_API_KEY=\n" >> "$TRADER_PRO_SOURCE/.env.example"
+          printf "\n# Source secondaire Massive (barres actions), strictement désactivée par défaut.\n# Ne l\x27activer qu\x27après validation de la couverture, des horodatages et de la cohérence inter-fournisseurs.\nTRADER_MARKET_DATA_MASSIVE_ENABLED=false\nMASSIVE_API_KEY=\n" >> "$RUNNER_TEMP/trader-pro-source/.env.example"
           r117_patch_b64="$GITHUB_WORKSPACE/ci/patches/r117-user-totp-replay-protection.patch.gz"
           test -s "$r117_patch_b64"
           r117_patch_gz="$RUNNER_TEMP/r117-user-totp-replay.patch.gz"
