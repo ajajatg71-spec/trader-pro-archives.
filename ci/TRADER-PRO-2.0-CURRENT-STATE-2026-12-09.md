@@ -13,10 +13,10 @@ Le défaut concret détecté est une dérive du runner Neon et de sa documentati
 
 ## 2. Inventaire et déduplication
 
-- 359 entrées dans l'arbre Git, dont **328 blobs** suivis.
-- **328 empreintes uniques sur 328** : aucun doublon de fichier strictement identique octet pour octet.
-- PR #1 : **327 fichiers modifiés**, 21 435 additions et 1 suppression.
-- **820 commits d'avance sur `main`, 0 commit de retard** au dernier relevé documentaire (HEAD `a7cff544`).
+- 360 entrées dans l'arbre Git, dont **329 blobs** suivis.
+- **329 empreintes uniques sur 329** : aucun doublon de fichier strictement identique octet pour octet.
+- PR #1 : **328 fichiers modifiés**, 21 506 additions et 1 suppression.
+- **823 commits d'avance sur `main`, 0 commit de retard** au HEAD documentaire `251c582e`.
 - Neuf workflows présents. R120 est le workflow de la branche active ; R113/R114/R119 restent ciblés sur leurs branches historiques dédiées. Le workflow Alpaca Paper est séparé et manuel.
 
 ### Décision de déduplication
@@ -74,7 +74,13 @@ Le canari PG19 est expérimental ; la cible opérationnelle principale reste PG1
 - Contrôles de données par échantillons : SPY daily a répondu sur des dates échantillons 2020, 2024 et 2025 ; SPY 5 minutes et EURUSD 1/5 minutes ont répondu sur des échantillons du 8 décembre 2025. Ce n'est pas une preuve de couverture complète de l'univers ou de toute la profondeur historique.
 - Limites du plan confirmées : SPY daily 2015, les quotes historiques NBBO actions et les quotes BBO FX ont renvoyé NOT_ENTITLED ; une autre requête SPY intraday a rencontré une limite de débit. Les agrégats FX ne remplacent donc pas les quotes bid/ask exécutables et point-in-time nécessaires à l'exécution et à la calibration des spreads.
 
-## 5. Correctifs apportés par cet auditt
+### R214 : licence fournisseur et coût d'exploitation
+
+[Revue R214 des prix, endpoints et licences](ci/R214-MARKET-DATA-VENDOR-LICENSING-REVIEW-2026-12-09.md). Elle confirme que les plans individuels ou internes à 50–100 USD/mois ne constituent pas une licence de redistribution pour un SaaS client. Les options publiques de commercialisation observées commencent beaucoup plus haut (par exemple Twelve Data Venture à 499 USD/mois ou Massive Stocks Business à 2 499 USD/mois ; l'offre Business FX Massive doit être chiffrée séparément). EODHD indique 399 USD/mois pour l'usage commercial interne et 2 499 USD/mois pour Enterprise, avec un Custom plan nécessaire pour certains partages clients. Ces offres ne prouvent pas à elles seules la couverture NBBO/BBO ou la qualité d'exécution recherchée.
+
+Décision : ne pas acheter, ne pas configurer de secret et ne pas activer un fournisseur avant d'avoir choisi explicitement l'usage (R&D interne ou affichage client), obtenu la licence écrite et vérifié la matrice de couverture des données.
+
+## 5. Correctifs apportés par cet audit
 
 1. Runner Neon aligné sur la tête Alembic `a120c0ffee01` et les 17 tables FORCE RLS.
 2. Test anti-dérive ajouté : la tête attendue, la migration a120 et les trois tables ajoutées après B2-E doivent rester cohérentes.
@@ -82,6 +88,7 @@ Le canari PG19 est expérimental ; la cible opérationnelle principale reste PG1
 4. Résumé de job ajouté pour afficher le vrai `steps.neon_validation.outcome` : SUCCESS, FAILED ou SKIPPED, même si les tests jetables continuent après échec externe.
 5. README et runbook Neon actualisés ; les anciens rapports restent disponibles comme historique et ne sont pas supprimés.
 6. R213 intégré au `ProviderChain` existant, avec activation opt-in, défaut désactivé et garde de fraîcheur XNYS spécifique aux agrégats Massive.
+7. R214 documente les prix publics, les licences et les limites de couverture des fournisseurs ; aucune souscription ni activation n'est faite par l'audit.
 
 Aucun secret GitHub n'a été modifié, aucun mot de passe n'a été récupéré et aucune migration Neon n'a été lancée. Les changements de code R213 ont passé les validations #488 ; les commits documentaires ultérieurs ne changent pas le code exécuté.
 
@@ -89,7 +96,7 @@ Aucun secret GitHub n'a été modifié, aucun mot de passe n'a été récupéré
 
 | Priorité | Blocage | Condition de clôture |
 |---|---|---|
-| P0 | Couverture OHLCV/FX et quotes bid/ask historiques | Le lecteur Massive est déjà intégré au `ProviderChain`, mais le plan testé ne donne pas accès au NBBO actions ni au BBO FX et ne couvre pas toute la profondeur historique. Choisir un plan/fournisseur licencié avec couverture complète avant activation opérationnelle |
+| P0 | Couverture de marché + licence commerciale | R213 fournit déjà le lecteur Massive optionnel. R214 montre qu'aucun forfait public de 50–100 USD/mois ne prouve à la fois les droits SaaS, la profondeur historique et les quotes NBBO/BBO requises. Confirmer l'usage interne vs affichage client, obtenir un devis/licence écrit et vérifier la couverture avant toute activation |
 | P0 | Holdout final réellement isolé | Dataset réel, volume distinct, identité évaluateur dédiée et preuve que les workers/research ne le montent pas |
 | P1 | Univers historique et règlement de radiation | Source complète des membres historiques, dates d'annonce et prix de règlement des titres radiés |
 | P1 | Hôte de déploiement et volumes réels | UID/GID effectifs, ownership, volumes persistants et mountinfo vérifiés sur l'hôte réel |
