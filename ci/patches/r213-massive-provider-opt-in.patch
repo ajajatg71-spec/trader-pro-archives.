@@ -23,7 +23,7 @@
  _ohlcv_reader = None
  if not SIM and os.getenv("TWELVEDATA_API_KEY", "").strip():
      from services.providers.twelvedata import TwelveDataDailyBars
-@@ -396,7 +408,12 @@
+@@ -396,5 +408,10 @@
          "providers": providers,
          "last_selected_source": snapshot["last_selected_source"],
          "last_selection_at": snapshot["last_selection_at"].isoformat() if snapshot["last_selection_at"] else None,
@@ -37,7 +37,7 @@
      }
 --- a/services/market_data.py
 +++ b/services/market_data.py
-@@ -477,5 +477,13 @@
+@@ -477,5 +477,15 @@
          raise MarketDataError("Horodatages de marché dupliqués ou désordonnés")
  
      last_stamp = parsed[-1]
