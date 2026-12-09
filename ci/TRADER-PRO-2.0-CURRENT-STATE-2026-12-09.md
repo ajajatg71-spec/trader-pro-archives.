@@ -2,7 +2,7 @@
 
 Date de contrôle : **9 décembre 2026**
 Branche : `ci/r120-saas-readiness`
-HEAD audité avant corrections : `9da89d35aec4dcc22c6dce03d2e43c00c029c2fa`
+HEAD de référence après corrections : `4579b7bc6e9dee29489b7e0d9454c3bba630e3b0`
 PR : [#1 — ouverte, brouillon, non fusionnée](https://github.com/ajajatg71-spec/trader-pro-archives./pull/1)
 
 ## 1. Résultat exécutif
@@ -13,10 +13,10 @@ Le défaut concret détecté est une dérive du runner Neon et de sa documentati
 
 ## 2. Inventaire et déduplication
 
-- 357 entrées dans l'arbre Git, dont **326 blobs** suivis.
-- **326 empreintes uniques sur 326** : aucun doublon de fichier strictement identique octet pour octet.
-- 325 fichiers modifiés dans la PR, 20 708 additions et 1 suppression au snapshot audité.
-- 802 commits d'avance sur `main`, 0 commit de retard au snapshot.
+- 359 entrées dans l'arbre Git, dont **328 blobs** suivis.
+- **328 empreintes uniques sur 328** : aucun doublon de fichier strictement identique octet pour octet.
+- PR #1 : **327 fichiers modifiés**, 21 405 additions et 1 suppression.
+- **817 commits d'avance sur `main`, 0 commit de retard** au snapshot du commit `4579b7bc`.
 - Neuf workflows présents. R120 est le workflow de la branche active ; R113/R114/R119 restent ciblés sur leurs branches historiques dédiées. Le workflow Alpaca Paper est séparé et manuel.
 
 ### Décision de déduplication
@@ -40,44 +40,48 @@ Les rapports datés sont des pièces justificatives incrémentales, pas des copi
 | Bridge stratégie / API | R206/R207/R210 : catalogue de stratégies relié au moteur continu et route API de backtest | Contrat API validé en CI ; pas encore de validation quantitative sur historique complet licencié |
 | Atomicité / isolation CI | R211 : 50 écritures CAS, course de création, volume synthétique, identités séparées, namespace Linux | Validé sur runners CI éphémères ; pas une attestation de l'hôte réel |
 | Sécurité Massive | R212 : garde HTTPS de l'hôte et des redirections de pagination | Correctif et régressions documentés dans le rapport R206/R207 |
+| Intégration fournisseur Massive | R213 : agrégats actions OHLCV, agrégats FX explicitement non-volume, lecteur quotidien `ProviderChain` optionnel et contrôle de fraîcheur XNYS | Intégration CI réussie ; couverture du plan partielle, pas de NBBO actions ni BBO FX, flag désactivé par défaut |
 
 Les constats R202 sur l'absence de ledger multi-devises et de bridge décrivent l'état avant R203/R205/R206/R210 ; ils sont dépassés et ne doivent plus être inscrits comme tâches ouvertes.
 
-## 4. CI #473 — preuve et réserve
+## 4. CI #488 — preuve de référence actuelle
 
-[GitHub Actions — run #473](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/48213645303), commit `9da89d35aec4dcc22c6dce03d2e43c00c029c2fa` :
+[GitHub Actions — run #488](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/48220020658), commit `4579b7bc6e9dee29489b7e0d9454c3bba630e3b0` : **SUCCESS** pour les cinq jobs.
 
 | Job | Conclusion |
 |---|---|
-| Isolation synthétique volume Docker / identités | SUCCESS |
-| Namespace de montage Linux | SUCCESS |
 | PostgreSQL 16 | SUCCESS |
 | PostgreSQL 18 | SUCCESS |
 | PostgreSQL 19 | SUCCESS — canari expérimental |
+| Isolation synthétique volume Docker / identités | SUCCESS |
+| Namespace de montage Linux | SUCCESS |
 
-Le canari Node 26 / React 19.3 / Vite 8.4 / TypeScript 7 a réussi dans la lane PG18. Le test offline du runner Neon a exécuté 17 tests de garde dans cette même lane.
+Dans chaque lane PG16, PG18 et PG19, le bloc ciblé qui rassemble le moteur continu, le ledger multi-devises, le repository/checkpoints, le bridge stratégie et l'adaptateur Massive a exécuté **112 tests réussis**. Le contrôle R211 50 writers CAS + concurrent create a exécuté **2 tests réussis par lane**. Le canari frontend Node 26 / React 19.3 / Vite 8.4 / TypeScript 7 est également SUCCESS dans PG18.
 
-### Réserve Neon : le job vert ne signifiait pas migration réussie
+La lane PG18 a terminé la chaîne Alembic complète. Les étapes Neon distantes ont été **SKIPPED**, conformément au garde manuel : le run a été déclenché par push, sans `workflow_dispatch` ni confirmation explicite. Aucun accès SQL à Neon n'a été tenté pendant #488.
 
-Les logs du job PostgreSQL 18 contiennent `Refusing migration: pinned Neon DSN preflight mismatch (sslmode, host, database, username_present, password_present)`. L'étape était en `continue-on-error: true`, ce qui permettait au job global d'être vert malgré l'échec réel de ce sous-contrôle.
+### Neon : statut séparé de la CI PostgreSQL
 
-Le runner vérifie la chaîne avant de créer le moteur SQLAlchemy ; aucun accès SQL, aucune connexion à la base, aucune migration et aucune écriture Neon n'ont eu lieu.
+Le run #473 a précédemment refusé la DSN épinglée avant connexion (`sslmode`, `host`, `database`, `username_present`, `password_present`). Le runner a depuis été aligné sur la tête `a120c0ffee01` et 17 tables FORCE RLS, avec tests offline et migration distante manuelle uniquement. La branche de validation Neon n'est toujours pas migrée/validée ; le quota Free précédemment relevé dépassait l'active-time inclus. **Un job CI vert ne doit pas être interprété comme une validation Neon.**
 
-### Dérive de version trouvée
+Le canari PG19 est expérimental ; la cible opérationnelle principale reste PG16/PG18. Les tests de volumes et d'identités sont effectués sur runners éphémères, non sur l'hôte réel.
 
-Le workflow reconstruit la source et exécute Alembic jusqu'à `a120c0ffee01`, enfant de `9f120e3a2026`. Le runner en ligne attendait encore `9f120e3a2026` comme tête finale et ne contrôlait que les 14 tables B2-E.
+### R213 : adaptateur Massive et fraîcheur XNYS
 
-Trois tables plus récentes étaient oubliées dans son postflight FORCE RLS : `customer_email_outbox`, `customer_export_jobs` et `research_continuous_portfolio_states`. Ce défaut est corrigé dans le commit d'audit : nouvelle tête `a120c0ffee01`, 17 tables, migration a120 exigée et test anti-dérive ajouté.
+- Le client Massive expose des agrégats historiques actions et FX avec pagination, validation des champs et contrôle des dates/timestamps. Les nombres FX issus des agrégats ne sont jamais présentés comme volume négocié.
+- Le lecteur quotidien est raccordé au `ProviderChain` existant, comme source secondaire **opt-in** ; le démarrage applicatif garde `TRADER_MARKET_DATA_MASSIVE_ENABLED=false` par défaut. La source n'est pas activée et aucune clé Massive n'est configurée dans l'environnement de l'application.
+- Les barres quotidiennes Massive datées 21:00 ET la veille de la séance utilisent leur étiquette de séance XNYS documentée pour le contrôle de fraîcheur ; le timestamp brut du fournisseur reste inchangé. La séance incomplète est rejetée avant clôture ; les timestamps des autres fournisseurs ne sont pas modifiés.
+- Contrôles de données par échantillons : SPY daily a répondu sur des dates échantillons 2020, 2024 et 2025 ; SPY 5 minutes et EURUSD 1/5 minutes ont répondu sur des échantillons du 8 décembre 2025. Ce n'est pas une preuve de couverture complète de l'univers ou de toute la profondeur historique.
+- Limites du plan confirmées : SPY daily 2015, les quotes historiques NBBO actions et les quotes BBO FX ont renvoyé NOT_ENTITLED ; une autre requête SPY intraday a rencontré une limite de débit. Les agrégats FX ne remplacent donc pas les quotes bid/ask exécutables et point-in-time nécessaires à l'exécution et à la calibration des spreads.
 
-Le projet Neon de validation `trader-pro-ci-validation-2026-11-26` a atteint 4 172 secondes d'active time sur la période du 1 décembre 2026 au 1 janvier 2027, contre un quota Free précédemment vérifié de 3 600 secondes. Aucun upgrade n'a été acheté et aucun secret GitHub n'a été changé.
-
-## 5. Correctifs apportés par cet audit
+## 5. Correctifs apportés par cet auditt
 
 1. Runner Neon aligné sur la tête Alembic `a120c0ffee01` et les 17 tables FORCE RLS.
 2. Test anti-dérive ajouté : la tête attendue, la migration a120 et les trois tables ajoutées après B2-E doivent rester cohérentes.
 3. Contact Neon distant bloqué sur push ; désormais il exige workflow_dispatch, la branche R120 exacte, PostgreSQL 18 et `confirm_neon_validation_migration=true`.
 4. Résumé de job ajouté pour afficher le vrai `steps.neon_validation.outcome` : SUCCESS, FAILED ou SKIPPED, même si les tests jetables continuent après échec externe.
 5. README et runbook Neon actualisés ; les anciens rapports restent disponibles comme historique et ne sont pas supprimés.
+6. R213 intégré au `ProviderChain` existant, avec activation opt-in, défaut désactivé et garde de fraîcheur XNYS spécifique aux agrégats Massive.
 
 Ce lot ne modifie aucun secret GitHub, ne récupère aucun mot de passe et ne lance aucune migration Neon. Le nouveau correctif devra passer la CI sur le prochain commit.
 
@@ -85,7 +89,7 @@ Ce lot ne modifie aucun secret GitHub, ne récupère aucun mot de passe et ne la
 
 | Priorité | Blocage | Condition de clôture |
 |---|---|---|
-| P0 | Données historiques OHLCV actions, FX intraday et bid/ask de qualité | Choisir un fournisseur/plan et vérifier couverture, qualité, licences et provenance avant de développer un adaptateur supplémentaire |
+| P0 | Couverture OHLCV/FX et quotes bid/ask historiques | Le lecteur Massive est déjà intégré au `ProviderChain`, mais le plan testé ne donne pas accès au NBBO actions ni au BBO FX et ne couvre pas toute la profondeur historique. Choisir un plan/fournisseur licencié avec couverture complète avant activation opérationnelle |
 | P0 | Holdout final réellement isolé | Dataset réel, volume distinct, identité évaluateur dédiée et preuve que les workers/research ne le montent pas |
 | P1 | Univers historique et règlement de radiation | Source complète des membres historiques, dates d'annonce et prix de règlement des titres radiés |
 | P1 | Hôte de déploiement et volumes réels | UID/GID effectifs, ownership, volumes persistants et mountinfo vérifiés sur l'hôte réel |
