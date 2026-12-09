@@ -15,8 +15,8 @@ Le défaut concret détecté est une dérive du runner Neon et de sa documentati
 
 - 360 entrées dans l'arbre Git, dont **329 blobs** suivis.
 - **329 empreintes uniques sur 329** : aucun doublon de fichier strictement identique octet pour octet.
-- PR #1 : **328 fichiers modifiés**, 21 506 additions et 1 suppression.
-- **823 commits d'avance sur `main`, 0 commit de retard** au HEAD documentaire `251c582e`.
+- PR #1 : **328 fichiers modifiés**, 21 514 additions et 1 suppression.
+- **826 commits d'avance sur `main`, 0 commit de retard** au moment de cette mise à jour documentaire.
 - Neuf workflows présents. R120 est le workflow de la branche active ; R113/R114/R119 restent ciblés sur leurs branches historiques dédiées. Le workflow Alpaca Paper est séparé et manuel.
 
 ### Décision de déduplication
