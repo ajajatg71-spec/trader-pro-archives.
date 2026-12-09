@@ -40,7 +40,7 @@ Sources officielles consultées :
 
 EODHD expose un produit séparé de constituants historiques S&P/Dow Jones affiché à 29,99 USD/mois, avec 100+ indices actuels et 30 indices disposant de 2 à 12 ans d'historique des ajouts/exclusions. Cela peut couvrir une partie du besoin d'univers point-in-time, mais pas un univers général multi-indices complet sur toute l'histoire. Les snapshots historiques sont décrits pour 30 grands indices, dont le S&P 500 jusqu'à 12 ans.
 
-Les plans EODHD standard annoncent des tickers radiés dans les offres EOD, mais leurs propres avertissements indiquent que les prix Forex/CFD peuvent être indicatifs et non appropriés au trading. Les métadonnées de radiation ne constituent pas un prix final de règlement, de récupération ou de liquidation. Il faut donc conserver un registre distinct des règlements sourcés.
+Les plans EODHD standard annoncent des tickers radiés dans les offres EOD, mais leurs propres avertissements indiquent que les prix Forex/CFD peuvent être indicatifs et non appropriés au trading. Les métadonnées de radiation ne constituent pas un prix final de règlement, de récupération ou de liquidation. La documentation Massive signale aussi des lacunes de données FX : plusieurs majors USD présentent des semaines manquantes fin 2020, et les quotes XAUUSD/XAGUSD sont clairsemées sur certaines périodes historiques ; la couverture exacte de chaque paire doit être auditée avant backtest. Il faut donc conserver un registre distinct des règlements sourcés.
 
 Massive fournit une référence active/inactive et `delisted_utc`, mais cela ne remplace ni les membres historiques point-in-time des indices ni les prix de radiation/settlement. Aucun des tests actuels ne prouve ces deux éléments sur un univers historique réel complet.
 
