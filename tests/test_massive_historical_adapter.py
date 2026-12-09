@@ -99,3 +99,104 @@ def test_massive_redirect_handler_allows_same_host_https_redirect():
     )
     assert redirected.full_url.startswith("https://api.massive.com/")
 
+
+
+
+def test_stock_bars_normalize_ohlcv_and_follow_pagination():
+    calls = []
+
+    def opener(req, timeout):
+        calls.append(req.full_url)
+        if len(calls) == 1:
+            return Response({
+                "status": "OK",
+                "results": [
+                    {"o": 100.0, "h": 103.0, "l": 99.0, "c": 102.0,
+                     "v": 1200.5, "vw": 101.5, "t": 1765200000000, "n": 42}
+                ],
+                "next_url": "https://api.massive.com/v2/aggs/ticker/SPY/range/1/day/2025-12-08/2025-12-09?cursor=next",
+            })
+        return Response({
+            "status": "OK",
+            "results": [
+                {"o": 102.0, "h": 104.0, "l": 101.0, "c": 103.0,
+                 "v": 1400.0, "vw": 102.5, "t": 1765286400000, "n": 51}
+            ],
+        })
+
+    client = MassiveHistoricalClient("test-key", opener=opener)
+    result = client.stock_bars(
+        ticker="SPY", start=date(2025, 12, 8), end=date(2025, 12, 9),
+        adjusted=True, limit=50000,
+    )
+    assert len(result["bars"]) == 2
+    assert result["bars"][0]["volume"] == 1200.5
+    assert result["bars"][0]["source_n"] == 42
+    assert result["bars"][1]["timestamp_ms"] > result["bars"][0]["timestamp_ms"]
+    assert "adjusted=true" in calls[0]
+    assert "sort=asc" in calls[0]
+    assert "limit=50000" in calls[0]
+    assert "apiKey=test-key" in calls[1]
+
+
+def test_forex_bars_keep_quote_derived_counts_out_of_volume():
+    def opener(req, timeout):
+        return Response({
+            "status": "OK",
+            "results": [
+                {"o": 1.10, "h": 1.12, "l": 1.09, "c": 1.11,
+                 "v": 420, "vw": 1.105, "t": 1765152000000, "n": 420}
+            ],
+        })
+
+    result = MassiveHistoricalClient("test-key", opener=opener).forex_bars(
+        pair="EURUSD", start=date(2025, 12, 8), end=date(2025, 12, 8),
+        multiplier=5, timespan="minute",
+    )
+    bar = result["bars"][0]
+    assert result["ticker"] == "C:EURUSD"
+    assert bar["volume"] is None
+    assert bar["volume_semantics"] == "quote_derived_not_traded_volume"
+    assert bar["source_v"] == 420
+    assert result["availability_basis"].endswith("not_executable_bid_ask_or_traded_volume")
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"ticker": "spy", "start": date(2025, 1, 1), "end": date(2025, 1, 2)},
+        {"ticker": "AAPL", "start": date(2025, 1, 2), "end": date(2025, 1, 1)},
+        {"ticker": "AAPL", "start": date(2025, 1, 1), "end": date(2025, 1, 2), "multiplier": True},
+        {"ticker": "AAPL", "start": date(2025, 1, 1), "end": date(2025, 1, 2), "timespan": "fortnight"},
+        {"ticker": "AAPL", "start": date(2025, 1, 1), "end": date(2025, 1, 2), "limit": 50001},
+    ],
+)
+def test_stock_bars_reject_invalid_requests_without_network(kwargs):
+    client = MassiveHistoricalClient("test-key", opener=lambda *a, **k: pytest.fail("network must not be called"))
+    with pytest.raises(ValueError):
+        client.stock_bars(**kwargs)
+
+
+def test_forex_bars_reject_invalid_pair_without_network():
+    client = MassiveHistoricalClient("test-key", opener=lambda *a, **k: pytest.fail("network must not be called"))
+    with pytest.raises(ValueError, match="six-letter"):
+        client.forex_bars(
+            pair="C:EURUSD", start=date(2025, 1, 1), end=date(2025, 1, 2)
+        )
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        {"o": 1, "h": 1, "l": 1, "c": 1, "v": 1, "t": 1765152000000, "n": 1},
+        {"o": 1, "h": float("nan"), "l": 1, "c": 1, "v": 1, "t": 1765152000000, "n": 1},
+        {"o": 1, "h": 1, "l": 2, "c": 1, "v": 1, "t": 1765152000000, "n": 1},
+        {"o": 1, "h": 1, "l": 1, "c": 1, "v": -1, "t": 1765152000000, "n": 1},
+        {"o": 1, "h": 1, "l": 1, "c": 1, "v": 1, "t": True, "n": 1},
+    ],
+)
+def test_aggregate_rows_reject_invalid_market_data(row):
+    with pytest.raises(MassiveAPIError):
+        MassiveHistoricalClient._normalize_aggregate_rows(
+            [row], ticker="EURUSD", market="forex"
+        )

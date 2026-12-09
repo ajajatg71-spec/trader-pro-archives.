@@ -9,6 +9,8 @@ as retrospective reconstructions, not contemporaneous feed captures.
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta, timezone
+import math
+import re
 from typing import Callable, Mapping
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -137,6 +139,136 @@ class MassiveHistoricalClient:
         records.sort(key=lambda item: (item["delisted_at"], item["symbol"]))
         return {"as_of": as_of.isoformat(), "records": records, "count": len(records),
                 "availability_basis": "retrospective_inactive_reference_not_settlement_or_index_membership"}
+
+    @staticmethod
+    def _validate_aggregate_request(*, start: date, end: date, multiplier: int,
+                                    timespan: str, limit: int) -> None:
+        """Validate bounded aggregate requests before constructing a vendor URL."""
+        if not isinstance(start, date) or isinstance(start, datetime):
+            raise ValueError("start must be a date")
+        if not isinstance(end, date) or isinstance(end, datetime):
+            raise ValueError("end must be a date")
+        if start > end:
+            raise ValueError("start must not be after end")
+        if not isinstance(multiplier, int) or isinstance(multiplier, bool) or multiplier < 1:
+            raise ValueError("multiplier must be a positive integer")
+        if timespan not in {"second", "minute", "hour", "day", "week", "month", "quarter", "year"}:
+            raise ValueError("unsupported Massive aggregate timespan")
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 50000:
+            raise ValueError("limit must be an integer from 1 to 50000")
+
+    @staticmethod
+    def _aggregate_number(value, *, field: str, positive: bool = False) -> float:
+        if isinstance(value, bool):
+            raise MassiveAPIError(f"Massive aggregate {field} is not numeric")
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise MassiveAPIError(f"Massive aggregate {field} is not numeric") from exc
+        if not math.isfinite(number) or (positive and number <= 0):
+            raise MassiveAPIError(f"Massive aggregate {field} is outside the allowed range")
+        return number
+
+    @classmethod
+    def _normalize_aggregate_rows(cls, rows: list[dict], *, ticker: str,
+                                  market: str) -> list[dict]:
+        """Normalize compact Massive OHLC fields without confusing FX quotes with volume."""
+        if market not in {"stocks", "forex"}:
+            raise ValueError("unsupported aggregate market")
+        bars = []
+        previous_timestamp = None
+        for row in rows:
+            required = {"o", "h", "l", "c", "t", "v"}
+            if not required.issubset(row):
+                raise MassiveAPIError("Massive aggregate row lacks required OHLC fields")
+            opened = cls._aggregate_number(row["o"], field="open", positive=True)
+            high = cls._aggregate_number(row["h"], field="high", positive=True)
+            low = cls._aggregate_number(row["l"], field="low", positive=True)
+            close = cls._aggregate_number(row["c"], field="close", positive=True)
+            raw_v = cls._aggregate_number(row["v"], field="v")
+            if raw_v < 0 or high < max(opened, close, low) or low > min(opened, close, high):
+                raise MassiveAPIError("Massive aggregate OHLC envelope or count is invalid")
+            timestamp = row["t"]
+            if not isinstance(timestamp, int) or isinstance(timestamp, bool) or timestamp <= 0:
+                raise MassiveAPIError("Massive aggregate timestamp must be positive milliseconds")
+            if previous_timestamp is not None and timestamp <= previous_timestamp:
+                raise MassiveAPIError("Massive aggregate timestamps must be strictly increasing")
+            previous_timestamp = timestamp
+            raw_n = row.get("n")
+            if raw_n is not None:
+                if not isinstance(raw_n, int) or isinstance(raw_n, bool) or raw_n < 0:
+                    raise MassiveAPIError("Massive aggregate observation count is invalid")
+            vwap = row.get("vw")
+            if vwap is not None:
+                vwap = cls._aggregate_number(vwap, field="vwap", positive=True)
+            bar = {
+                "symbol": ticker,
+                "market": market,
+                "timestamp_ms": timestamp,
+                "open": opened,
+                "high": high,
+                "low": low,
+                "close": close,
+                "vwap": vwap,
+                "source_v": raw_v,
+                "source_n": raw_n,
+                "source": "massive:/v2/aggs",
+            }
+            if market == "stocks":
+                bar["volume"] = raw_v
+                bar["volume_semantics"] = "reported_stock_trade_volume"
+            else:
+                # Massive FX bars are constructed from quote updates, not
+                # executed currency transactions. Do not expose counts as volume.
+                bar["volume"] = None
+                bar["volume_semantics"] = "quote_derived_not_traded_volume"
+            bars.append(bar)
+        return bars
+
+    def stock_bars(self, *, ticker: str, start: date, end: date,
+                   multiplier: int = 1, timespan: str = "day",
+                   adjusted: bool = True, limit: int = 50000) -> dict:
+        """Fetch paginated historical stock OHLCV bars from Massive."""
+        if not isinstance(ticker, str) or not re.fullmatch(r"[A-Z0-9][A-Z0-9.\\-]{0,31}", ticker):
+            raise ValueError("ticker must be a valid uppercase stock symbol")
+        if not isinstance(adjusted, bool):
+            raise ValueError("adjusted must be a boolean")
+        self._validate_aggregate_request(
+            start=start, end=end, multiplier=multiplier, timespan=timespan, limit=limit
+        )
+        path = f"/v2/aggs/ticker/{ticker}/range/{multiplier}/{timespan}/{start.isoformat()}/{end.isoformat()}"
+        rows = self._pages(path, {
+            "adjusted": str(adjusted).lower(), "sort": "asc", "limit": limit,
+        })
+        bars = self._normalize_aggregate_rows(rows, ticker=ticker, market="stocks")
+        return {
+            "ticker": ticker, "market": "stocks", "start": start.isoformat(),
+            "end": end.isoformat(), "multiplier": multiplier, "timespan": timespan,
+            "adjusted": adjusted, "bars": bars,
+            "source": "massive:/v2/aggs",
+            "availability_basis": "historical_stock_trade_aggregates_not_quote_level_execution_data",
+        }
+
+    def forex_bars(self, *, pair: str, start: date, end: date,
+                   multiplier: int = 1, timespan: str = "minute",
+                   limit: int = 50000) -> dict:
+        """Fetch paginated historical FX OHLC bars; never label quote counts as volume."""
+        if not isinstance(pair, str) or not re.fullmatch(r"[A-Z]{6}", pair):
+            raise ValueError("pair must be an uppercase six-letter forex pair such as EURUSD")
+        self._validate_aggregate_request(
+            start=start, end=end, multiplier=multiplier, timespan=timespan, limit=limit
+        )
+        massive_ticker = f"C:{pair}"
+        path = f"/v2/aggs/ticker/{massive_ticker}/range/{multiplier}/{timespan}/{start.isoformat()}/{end.isoformat()}"
+        rows = self._pages(path, {"sort": "asc", "limit": limit})
+        bars = self._normalize_aggregate_rows(rows, ticker=pair, market="forex")
+        return {
+            "ticker": massive_ticker, "pair": pair, "market": "forex",
+            "start": start.isoformat(), "end": end.isoformat(),
+            "multiplier": multiplier, "timespan": timespan,
+            "bars": bars, "source": "massive:/v2/aggs",
+            "availability_basis": "historical_bid_quote_derived_aggregates_not_executable_bid_ask_or_traded_volume",
+        }
 
     def list_splits(self, *, ticker: str | None = None, start: date | None = None,
                     end: date | None = None) -> list[dict]:
