@@ -227,8 +227,12 @@ class MassiveHistoricalClient:
 
     def stock_bars(self, *, ticker: str, start: date, end: date,
                    multiplier: int = 1, timespan: str = "day",
-                   adjusted: bool = True, limit: int = 50000) -> dict:
-        """Fetch paginated historical stock OHLCV bars from Massive."""
+                   adjusted: bool = False, limit: int = 50000) -> dict:
+        """Fetch paginated stock bars; unadjusted by default for point-in-time replay.
+
+        Set adjusted=True only when the caller explicitly wants vendor split-adjusted
+        history instead of applying corporate actions through the portfolio ledger.
+        """
         if not isinstance(ticker, str) or not re.fullmatch(r"[A-Z0-9][A-Z0-9.\\-]{0,31}", ticker):
             raise ValueError("ticker must be a valid uppercase stock symbol")
         if not isinstance(adjusted, bool):

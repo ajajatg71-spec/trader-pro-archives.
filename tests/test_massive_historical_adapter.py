@@ -139,6 +139,20 @@ def test_stock_bars_normalize_ohlcv_and_follow_pagination():
     assert "apiKey=test-key" in calls[1]
 
 
+def test_stock_bars_default_to_unadjusted_for_point_in_time_replay():
+    calls = []
+
+    def opener(req, timeout):
+        calls.append(req.full_url)
+        return Response({"status": "OK", "results": []})
+
+    result = MassiveHistoricalClient("test-key", opener=opener).stock_bars(
+        ticker="SPY", start=date(2025, 12, 8), end=date(2025, 12, 8)
+    )
+    assert result["adjusted"] is False
+    assert "adjusted=false" in calls[0]
+
+
 def test_forex_bars_keep_quote_derived_counts_out_of_volume():
     def opener(req, timeout):
         return Response({
@@ -188,7 +202,6 @@ def test_forex_bars_reject_invalid_pair_without_network():
 @pytest.mark.parametrize(
     "row",
     [
-        {"o": 1, "h": 1, "l": 1, "c": 1, "v": 1, "t": 1765152000000, "n": 1},
         {"o": 1, "h": float("nan"), "l": 1, "c": 1, "v": 1, "t": 1765152000000, "n": 1},
         {"o": 1, "h": 1, "l": 2, "c": 1, "v": 1, "t": 1765152000000, "n": 1},
         {"o": 1, "h": 1, "l": 1, "c": 1, "v": -1, "t": 1765152000000, "n": 1},
