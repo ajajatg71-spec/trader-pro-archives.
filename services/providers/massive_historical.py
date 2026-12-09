@@ -233,7 +233,7 @@ class MassiveHistoricalClient:
         Set adjusted=True only when the caller explicitly wants vendor split-adjusted
         history instead of applying corporate actions through the portfolio ledger.
         """
-        if not isinstance(ticker, str) or not re.fullmatch(r"[A-Z0-9][A-Z0-9.\\-]{0,31}", ticker):
+        if not isinstance(ticker, str) or not re.fullmatch(r"[A-Z0-9][A-Z0-9.-]{0,31}", ticker):
             raise ValueError("ticker must be a valid uppercase stock symbol")
         if not isinstance(adjusted, bool):
             raise ValueError("adjusted must be a boolean")
@@ -291,8 +291,8 @@ class MassiveHistoricalClient:
         )
 
         def read(symbol: str, limit: int):
-            if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 50000:
-                raise ValueError("reader limit must be an integer from 1 to 50000")
+            if not isinstance(limit, int) or isinstance(limit, bool) or not 2 <= limit <= 50000:
+                raise ValueError("reader limit must be an integer from 2 to 50000")
             response = self.stock_bars(
                 ticker=symbol, start=start, end=end, multiplier=multiplier,
                 timespan=timespan, adjusted=adjusted, limit=50000,

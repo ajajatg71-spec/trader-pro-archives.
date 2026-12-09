@@ -179,6 +179,7 @@ def test_forex_bars_keep_quote_derived_counts_out_of_volume():
     "kwargs",
     [
         {"ticker": "spy", "start": date(2025, 1, 1), "end": date(2025, 1, 2)},
+        {"ticker": "BAD\\SYMBOL", "start": date(2025, 1, 1), "end": date(2025, 1, 2)},
         {"ticker": "AAPL", "start": date(2025, 1, 2), "end": date(2025, 1, 1)},
         {"ticker": "AAPL", "start": date(2025, 1, 1), "end": date(2025, 1, 2), "multiplier": True},
         {"ticker": "AAPL", "start": date(2025, 1, 1), "end": date(2025, 1, 2), "timespan": "fortnight"},
@@ -235,12 +236,12 @@ def test_stock_history_reader_matches_provider_chain_contract():
     reader = client.stock_history_reader(
         start=date(2025, 12, 8), end=date(2025, 12, 9)
     )
-    timestamps, closes, volumes = reader("SPY", 1)
-    assert len(timestamps) == len(closes) == len(volumes) == 1
+    timestamps, closes, volumes = reader("SPY", 2)
+    assert len(timestamps) == len(closes) == len(volumes) == 2
     assert timestamps[0].tzinfo is not None
     assert timestamps[0].utcoffset().total_seconds() == 0
-    assert closes == [103.0]
-    assert volumes == [1400.0]
+    assert closes == [102.0, 103.0]
+    assert volumes == [1200.0, 1400.0]
     assert reader.adjustment_mode == "raw"
     assert "adjusted=false" in calls[0]
 
@@ -257,6 +258,6 @@ def test_stock_history_reader_rejects_invalid_limit_before_network():
         "test-key", opener=lambda *a, **k: pytest.fail("network must not be called")
     )
     reader = client.stock_history_reader(start=date(2025, 1, 1), end=date(2025, 1, 2))
-    for value in (True, 0, -1, 50001):
-        with pytest.raises(ValueError, match="reader limit"):
+    for value in (True, 0, 1, -1, 50001):
+        with pytest.raises(ValueError, match="reader limit must be an integer from 2 to 50000"):
             reader("SPY", value)
