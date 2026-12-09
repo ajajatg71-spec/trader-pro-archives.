@@ -2,7 +2,7 @@
 
 Date de contrôle : **9 décembre 2026**
 Branche : `ci/r120-saas-readiness`
-HEAD de référence après corrections : `4579b7bc6e9dee29489b7e0d9454c3bba630e3b0`
+Commit du code validé par la CI #488 : `4579b7bc6e9dee29489b7e0d9454c3bba630e3b0`
 PR : [#1 — ouverte, brouillon, non fusionnée](https://github.com/ajajatg71-spec/trader-pro-archives./pull/1)
 
 ## 1. Résultat exécutif
@@ -15,8 +15,8 @@ Le défaut concret détecté est une dérive du runner Neon et de sa documentati
 
 - 359 entrées dans l'arbre Git, dont **328 blobs** suivis.
 - **328 empreintes uniques sur 328** : aucun doublon de fichier strictement identique octet pour octet.
-- PR #1 : **327 fichiers modifiés**, 21 405 additions et 1 suppression.
-- **817 commits d'avance sur `main`, 0 commit de retard** au snapshot du commit `4579b7bc`.
+- PR #1 : **327 fichiers modifiés**, 21 435 additions et 1 suppression.
+- **820 commits d'avance sur `main`, 0 commit de retard** au dernier relevé documentaire (HEAD `a7cff544`).
 - Neuf workflows présents. R120 est le workflow de la branche active ; R113/R114/R119 restent ciblés sur leurs branches historiques dédiées. Le workflow Alpaca Paper est séparé et manuel.
 
 ### Décision de déduplication
@@ -83,7 +83,7 @@ Le canari PG19 est expérimental ; la cible opérationnelle principale reste PG1
 5. README et runbook Neon actualisés ; les anciens rapports restent disponibles comme historique et ne sont pas supprimés.
 6. R213 intégré au `ProviderChain` existant, avec activation opt-in, défaut désactivé et garde de fraîcheur XNYS spécifique aux agrégats Massive.
 
-Ce lot ne modifie aucun secret GitHub, ne récupère aucun mot de passe et ne lance aucune migration Neon. Le nouveau correctif devra passer la CI sur le prochain commit.
+Aucun secret GitHub n'a été modifié, aucun mot de passe n'a été récupéré et aucune migration Neon n'a été lancée. Les changements de code R213 ont passé les validations #488 ; les commits documentaires ultérieurs ne changent pas le code exécuté.
 
 ## 6. Vrais chantiers encore ouverts — sans doublons
 
