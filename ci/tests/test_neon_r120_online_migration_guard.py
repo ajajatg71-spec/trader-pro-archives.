@@ -70,6 +70,7 @@ def _prepare_head_source_root(tmp_path, monkeypatch):
     (tmp_path / "alembic" / "env.py").write_text("# test fixture\n")
     (tmp_path / "alembic" / "versions" / "4c120c2c2026_owner_scoped_research_families.py").write_text("# test fixture\n")
     (tmp_path / "alembic" / "versions" / "9f120e3a2026_worker_runtime_and_export_jobs.py").write_text("# test fixture\n")
+    (tmp_path / "alembic" / "versions" / "a120c0ffee01_continuous_portfolio_state.py").write_text("# test fixture\n")
     monkeypatch.setenv("TRADER_PRO_SOURCE", str(tmp_path))
     monkeypatch.setenv(
         "TRADER_PRO_R120_VALIDATION_DATABASE_URL",
@@ -177,3 +178,18 @@ def test_migration_runner_refuses_unexpected_role_before_alembic_upgrade(monkeyp
     with pytest.raises(SystemExit, match="database identity, role or PostgreSQL version"):
         migration.main()
     assert engine.disposed
+
+
+def test_migration_runner_tracks_current_alembic_head_and_force_rls_tables():
+    repo_root = Path(__file__).resolve().parents[2]
+    latest_migration = repo_root / "alembic" / "versions" / "a120c0ffee01_continuous_portfolio_state.py"
+    source = latest_migration.read_text(encoding="utf-8")
+    assert migration.EXPECTED_HEAD_REVISION == "a120c0ffee01"
+    assert 'revision = "a120c0ffee01"' in source
+    assert 'down_revision = "9f120e3a2026"' in source
+    assert {
+        "customer_email_outbox",
+        "customer_export_jobs",
+        "research_continuous_portfolio_states",
+    } <= set(migration.RLS_TABLES)
+    assert len(migration.RLS_TABLES) == 17

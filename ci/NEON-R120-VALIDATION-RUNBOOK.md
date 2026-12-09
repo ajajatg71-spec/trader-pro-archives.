@@ -26,7 +26,7 @@ export TRADER_PRO_SOURCE=/tmp/trader-pro-r120-source
 python -m pip install -r "$TRADER_PRO_SOURCE/requirements.txt"
 ```
 
-Le runner vérifie la présence de `alembic.ini`, `alembic/env.py` et de la migration B2-C qui nécessite une exécution online.
+Le runner vérifie la présence de `alembic.ini`, `alembic/env.py`, de la migration B2-C pour l'exécution online, et de la migration courante `a120c0ffee01_continuous_portfolio_state.py`.
 
 ## Exécution
 
@@ -42,7 +42,7 @@ Récupérer la chaîne de connexion dans Neon Console pour la branche de validat
 
 ## Garde-fous intégrés au runner
 
-Le script refuse de démarrer si l'hôte n'est pas exactement l'endpoint de validation épinglé, si la base n'est pas `trader_pro_test`, si le rôle de connexion n'est pas `trader_pro_ci`, si PostgreSQL n'est pas en version majeure 18, si la révision initiale n'est pas exactement `f19a6c3d8b42`, si le nombre de tables publiques diffère de 17 ou si RLS est déjà activé. Il exécute ensuite la chaîne Alembic **en mode online**, indispensable à la migration de données B2-C, puis vérifie la tête `9f120e3a2026` et FORCE RLS sur les 14 tables client attendues.
+Le script refuse de démarrer si l'hôte n'est pas exactement l'endpoint de validation épinglé, si la base n'est pas `trader_pro_test`, si le rôle de connexion n'est pas `trader_pro_ci`, si PostgreSQL n'est pas en version majeure 18, si la révision initiale n'est pas exactement `f19a6c3d8b42`, si le nombre de tables publiques diffère de 17 ou si RLS est déjà activé. Il exécute ensuite la chaîne Alembic **en mode online**, indispensable à la migration de données B2-C, puis vérifie la tête courante `a120c0ffee01` et FORCE RLS sur **17 tables** : les 14 tables B2-E, `customer_email_outbox`, `customer_export_jobs` et `research_continuous_portfolio_states`.
 
 Le runner n'accepte ni l'hôte Neon production, ni un autre endpoint. Il ne fait aucun downgrade automatique. Si une migration échoue, arrêter et recréer une branche de validation isolée depuis le parent contrôlé avant toute nouvelle tentative ; ne jamais corriger en exécutant un SQL manuel qui contourne Alembic.
 
@@ -53,17 +53,17 @@ Un succès de ce runner valide uniquement la migration sur cette branche de vali
 
 ## Intégration CI facultative et idempotence
 
-Le workflow R120 dispose maintenant d'une étape Neon facultative, exécutée uniquement dans la voie PostgreSQL 18. Elle lit le secret GitHub de dépôt `TRADER_PRO_R120_VALIDATION_DATABASE_URL`, puis appelle ce runner. **Aucune valeur de secret n'est stockée dans le dépôt ou imprimée dans les logs.** Si le secret n'est pas configuré, l'étape affiche une notice et ne tente aucune connexion ni migration.
+Le workflow R120 vérifie systématiquement hors ligne le runner et ses garde-fous. **Il ne contacte plus Neon sur les événements push.** La tentative de migration réseau est désormais conditionnée aux trois critères cumulatifs suivants :
 
-Pour activer cette validation :
-1. Dans les paramètres *Secrets and variables → Actions* du dépôt, créer le secret `TRADER_PRO_R120_VALIDATION_DATABASE_URL`.
-2. Y enregistrer uniquement la chaîne de connexion **Direct** de la branche `trader-pro-r120-saas-validation`, base `trader_pro_test`, rôle `trader_pro_ci`, avec hôte `ep-wild-wildflower-bh8owxcl.c-10.eu-central-1.aws.neon.tech` (sans `-pooler`), driver `postgresql+psycopg` et `sslmode=require` (ou `verify-full`). Ne pas utiliser le pooler. Le run #345 a trouvé le secret mais refusé son hostname pooler avant de se connecter.
-3. Ne jamais utiliser la branche Neon `production`, `ci-validation` ni un autre endpoint.
+1. déclenchement manuel `workflow_dispatch` ;
+2. entrée explicite `confirm_neon_validation_migration=true` ;
+3. branche `ci/r120-saas-readiness` et lane PostgreSQL 18.
 
-Le runner est idempotent : si la révision est déjà `9f120e3a2026`, il ne relance pas Alembic ; il vérifie d'abord les 14 tables attendues et leurs flags RLS + FORCE RLS, puis termine en succès uniquement si tout est conforme. Toute révision intermédiaire, autre base, autre hôte, mauvaise version PostgreSQL ou postflight incomplet est refusé. Une branche partiellement migrée doit être recréée depuis le parent contrôlé ; aucun SQL manuel ni downgrade automatique.
+L'étape conserve `continue-on-error` afin de ne pas interrompre les validations PostgreSQL jetables indépendantes, mais une étape de synthèse écrit désormais le véritable `steps.neon_validation.outcome` dans le résumé du job. Un échec facultatif ne doit plus être interprété comme un succès Neon.
 
-Le secret GitHub est désormais détecté par le workflow ; il doit être remplacé par la variante Direct ci-dessus. Tant que le DSN ne correspond pas exactement à l'endpoint direct épinglé, le runner refuse avant connexion et l'état reste inchangé : aucune migration Neon n'est exécutée.
+Le runner est idempotent : si la révision est déjà `a120c0ffee01`, il ne relance pas Alembic ; il vérifie les **17 tables FORCE RLS** attendues, y compris les ajouts postérieurs à B2-E. Toute révision intermédiaire, autre base, autre hôte, mauvaise version PostgreSQL ou postflight incomplet est refusé. Une branche partiellement migrée doit être recréée depuis le parent contrôlé ; aucun SQL manuel ni downgrade automatique.
 
+La tentative automatique du run R120 #473 a été refusée avant connexion car le secret DSN ne correspondait pas au précontrôle (`sslmode`, `host`, `database`, `username_present`, `password_present`). Aucun accès SQL ni `alembic upgrade` n'a été exécuté. L'appel réseau est maintenant manuel uniquement.
 
 ## R193 — diagnostic précis du DSN GitHub Actions (2 décembre 2026)
 
@@ -112,3 +112,12 @@ La cible est donc conforme au préflight initial. Le secret GitHub reste la seul
 
 **Protection de branche :** une demande de protection native de cette branche a été refusée par Neon, car le plan `free_v3` ne prend pas en charge les protected branches (HTTP 422). La branche reste non protégée ; aucune modification de paramètre n'a été effectuée. Ne pas contourner cette restriction et ne jamais utiliser cette branche pour des données de production.
 
+
+
+## R196 — audit du runner Neon et alignement de la tête Alembic (9 décembre 2026)
+
+L'audit complet de la branche a révélé que le runner en ligne conservait l'ancienne tête `9f120e3a2026`, alors que le workflow R120 reconstruit désormais jusqu'à `a120c0ffee01` (checkpoint R205). Le contrôle FORCE RLS s'arrêtait aussi aux 14 tables initiales et omettait trois tables ultérieures : `customer_email_outbox`, `customer_export_jobs` et `research_continuous_portfolio_states`.
+
+Le runner et ses tests sont alignés sur la tête `a120c0ffee01`, exigent le fichier de migration correspondant et vérifient 17 tables FORCE RLS. Le runbook est corrigé en conséquence. La validation CI de ce correctif est attendue dans le run déclenché par le commit de cette révision.
+
+Le projet Neon de validation restait au-dessus du quota Free observé : 4 172 secondes d'active time sur la période du 1 décembre 2026 au 1 janvier 2027, contre un quota Free précédemment vérifié de 3 600 secondes. Aucun secret GitHub n'a été modifié, aucun mot de passe n'a été récupéré et aucune migration Neon n'a été lancée. Attendre la remise à zéro du quota ou décider explicitement d'un plan adapté avant une nouvelle validation réseau.

@@ -25,6 +25,12 @@ on:
       - '.github/workflows/alpaca-paper-readonly-smoke.yml'
       - 'scripts/alpaca_paper_readonly_smoke.py'
   workflow_dispatch:
+    inputs:
+      confirm_neon_validation_migration:
+        description: "Autoriser explicitement la migration Alembic sur la branche Neon de validation (jamais production)"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -1470,11 +1476,11 @@ jobs:
           cd "$TRADER_PRO_SOURCE"
           TRADER_PRO_TEST_DATABASE_URL="$DATABASE_URL" PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q tests/test_r211_postgres_atomicity.py
 
-      - name: Validate isolated Neon R120 branch online (optional, PostgreSQL 18 only)
-        if: matrix.postgres_version == '18'
-        # This external, optional smoke must remain visibly failed when its DSN
-        # is wrong, but must not suppress the independent PostgreSQL source,
-        # security, statistical and packaging validation steps below.
+      - name: Validate isolated Neon R120 branch online (manual confirmation required, PostgreSQL 18 only)
+        id: neon_validation
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/ci/r120-saas-readiness' && inputs.confirm_neon_validation_migration == true && matrix.postgres_version == '18'
+        # Pushes never contact Neon. The external migration needs a manual
+        # dispatch, the exact validation branch and an explicit true input.
         continue-on-error: true
         env:
           TRADER_PRO_R120_VALIDATION_DATABASE_URL: ${{ secrets.TRADER_PRO_R120_VALIDATION_DATABASE_URL }}
@@ -1482,11 +1488,35 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "${TRADER_PRO_R120_VALIDATION_DATABASE_URL:-}" ]]; then
-            echo "::notice::Neon isolated validation DSN secret is not configured; no Neon migration was attempted."
-            exit 0
+            echo "::error::Manual Neon validation was confirmed but the DSN secret is not configured."
+            exit 1
           fi
           python -c "import psycopg; print('psycopg 3 driver available')"
           python "$GITHUB_WORKSPACE/ci/neon_r120_online_migration.py"
+
+      - name: Summarize isolated Neon validation outcome
+        if: always() && matrix.postgres_version == '18'
+        env:
+          NEON_VALIDATION_OUTCOME: ${{ steps.neon_validation.outcome }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$NEON_VALIDATION_OUTCOME" in
+            success)
+              echo "### Neon validation: SUCCESS (isolated validation branch only)" >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            failure)
+              echo "### Neon validation: FAILED — separate from disposable PostgreSQL CI" >> "$GITHUB_STEP_SUMMARY"
+              echo "::warning::The explicitly requested Neon validation failed; inspect this step's logs. Other disposable CI checks continue."
+              ;;
+            skipped)
+              echo "### Neon validation: SKIPPED — requires manual workflow dispatch and explicit confirmation" >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              echo "### Neon validation: UNKNOWN ($NEON_VALIDATION_OUTCOME)" >> "$GITHUB_STEP_SUMMARY"
+              echo "::warning::Neon validation did not produce a recognized outcome."
+              ;;
+          esac
 
       - name: Generate static R120-A source inventory
         shell: bash

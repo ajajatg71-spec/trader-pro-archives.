@@ -4,7 +4,8 @@ Projet de refonte institutionnelle du moteur Trader Pro V1 vers une architecture
 
 ## État de référence
 
-- **État consolidé au 1 décembre 2026 :** [rapport global des 12 phases](ci/TRADER-PRO-2.0-GLOBAL-STATUS-2026-11-30.md).
+- **État de référence vérifié le 9 décembre 2026 :** [rapport maître d'audit, preuves, déduplication et blocages](ci/TRADER-PRO-2.0-CURRENT-STATE-2026-12-09.md).
+- **Historique des 12 phases au 1 décembre 2026 :** [rapport global historique conservé](ci/TRADER-PRO-2.0-GLOBAL-STATUS-2026-11-30.md).
 - **Architecture SaaS et sécurité :** [R120 — architecture, décisions et portes de sortie](ci/R120-SAAS-READINESS-ARCHITECTURE.md).
 - **Revue de routes :** [R120-C — classification et limites de sécurité](ci/R120-C-ROUTE-SECURITY-REVIEW.md).
 - **Prévol de déploiement client :** [R120-B2-G — rapport de validation](ci/R120-B2-G-DEPLOYMENT-PREFLIGHT.md).
@@ -14,28 +15,15 @@ Projet de refonte institutionnelle du moteur Trader Pro V1 vers une architecture
 - **Dernière progression parallèle :** [R165 — sécurité des routes, supervision worker et export D6](ci/R120-R165-THREE-TRACKS-2026-12-01.md).
 - **Observabilité :** [R120-E1 — readiness et logs sûrs](ci/R120-E1-READINESS-AND-WORKER-LOGGING.md) et [R120-E2 — santé de l'outbox et runbooks](ci/R120-E2-OUTBOX-HEALTH-AND-RUNBOOKS.md).
 
-## Preuves CI récentes
+## Preuve CI de référence
 
-- [R114 — intégration PostgreSQL, frontend et Docker](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46267512273).
-- [PostgreSQL 18 — compatibilité et sauvegarde/restauration](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46266913986).
-- [R119 #2 — 1 081 tests de régression, PostgreSQL, npm typecheck/build, Docker et Portfolio Lab](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46308194586).
-- [R120 #121 — identité, sessions, séparation client, RLS, isolation HTTP et prévol](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46350103839).
-- [R120 #125 — jetons HMAC, outbox chiffrée, PostgreSQL 16 et 123 tests](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46437587892).
-- [R120 #126 — cycle de vie client, worker email, transitions et 129 tests](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46490983770).
-- [R120 #127 — readiness, logs sûrs et 131 tests](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46492431428).
-- [R120 #128 — export interne D6, PostgreSQL 16 et 133 tests](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46493131725).
-- [R120 #133 — outbox health E2, due-retry SLA et 136 tests](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46496806690).
-- [R120 #140 — matrice PostgreSQL 16/18, migrations, RLS, isolation HTTP, template `.env.example` et archive assainie (136 tests par version)](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46523852839).
-- [R120 #141 — paquet développeur complet et archive de revue assainie](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46524599802).
-- [R120 #158 — restauration complète du schéma PG16/18 après correction du contrôle de tables](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46531037044).
-- [R120 #160 — 154 tests R120 et 23 tests frontend/PWA par version, restauration complète et inventaire assaini](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46531914394).
-- [R120 #164 — heartbeat périodique E3 pendant les appels fournisseur, 155 tests R120 et restauration complète PG16/18](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46534185764).
-- [R120 #268 — rôle worker dédié, transitions outbox RLS, ledger D6 et restauration complète PG16/18](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46547421668).
-- [R120 #274 — adaptateur SIGTERM/SIGINT, identité d'instance, 37 tests D6/E5/E3 par version et restauration PG16/18](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46548508354).
+- [R120 run #473 — PostgreSQL 16/18/19, isolation synthétique du holdout et namespace Linux](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/48213645303) : cinq jobs terminés avec succès ; PostgreSQL 19 est un canari expérimental.
+- Le canari frontend Node 26 / React 19.3 / Vite 8.4 / TypeScript 7 est réussi dans la lane PG18.
+- Réserve à lire séparément : l'étape Neon facultative du run #473 a échoué au précontrôle DSN ; aucune connexion ni migration n'a eu lieu. Le runner a été réaligné sur la tête R205 et l'appel Neon est maintenant manuel uniquement.
 
 Branche active : `ci/r120-saas-readiness`. Les travaux restent isolés dans la PR brouillon #1 vers `main`.
 
-Dernière preuve CI de référence : **R120 #274 — PG16 et PG18 SUCCESS**. Le résultat ne signifie pas que le service client, le worker email ou l'export D6 sont déployés en production.
+Preuve CI courante : **R120 #473 — PG16, PG18, PG19, isolation synthétique du holdout et namespace Linux SUCCESS**. La validation Neon distante reste distincte et non validée. Le résultat ne signifie pas que le service client, le worker email ou l'export D6 sont déployés en production.
 
 ## Frontières de sécurité non négociables
 

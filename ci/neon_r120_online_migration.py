@@ -24,11 +24,15 @@ EXPECTED_DATABASE = "trader_pro_test"
 EXPECTED_ROLE = "trader_pro_ci"
 EXPECTED_PG_MAJOR = 18
 EXPECTED_START_REVISION = "f19a6c3d8b42"
-EXPECTED_HEAD_REVISION = "9f120e3a2026"
+EXPECTED_HEAD_REVISION = "a120c0ffee01"
 RLS_TABLES = (
+    # R120-B2-E tenant-owned tables.
     "users", "trading_accounts", "broker_credentials", "research_hypothesis_families",
     "strategy_configs", "orders", "fills", "account_snapshots", "position_snapshots",
     "strategy_proposals", "risk_events", "broker_event_inbox", "reconciliation_runs", "audit_events",
+    # Additional FORCE-RLS tables introduced by later R120/R205 migrations.
+    "customer_email_outbox", "customer_export_jobs",
+    "research_continuous_portfolio_states",
 )
 
 
@@ -68,6 +72,7 @@ def main() -> int:
         source_root / "alembic" / "env.py",
         source_root / "alembic" / "versions" / "4c120c2c2026_owner_scoped_research_families.py",
         source_root / "alembic" / "versions" / "9f120e3a2026_worker_runtime_and_export_jobs.py",
+        source_root / "alembic" / "versions" / "a120c0ffee01_continuous_portfolio_state.py",
     )
     if not all(path.is_file() for path in required_source):
         _fail("TRADER_PRO_SOURCE must point to the reconstructed R120 source root")
