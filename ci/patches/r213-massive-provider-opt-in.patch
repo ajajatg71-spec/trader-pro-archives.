@@ -35,18 +35,3 @@
 +            else "Aucune source secondaire réelle configurée; Massive et Twelve Data restent désactivés sans configuration explicite."
 +        ),
      }
- 
- 
---- a/.env.example
-+++ b/.env.example
-@@ -18,6 +18,11 @@
- # Alpaca Paper seulement. Créer ces clés depuis le compte Paper, jamais Live.
- APCA_API_KEY_ID=REPLACE_WITH_ALPACA_PAPER_KEY_ID
- APCA_API_SECRET_KEY=REPLACE_WITH_ALPACA_PAPER_SECRET_KEY
-+
-+# Source secondaire Massive (barres actions), strictement désactivée par défaut.
-+# Ne l'activer qu'après validation de la couverture, des horodatages et de la cohérence inter-fournisseurs.
-+TRADER_MARKET_DATA_MASSIVE_ENABLED=false
-+MASSIVE_API_KEY=
- 
- # Authentification opérateur : secrets distincts des deux secrets ci-dessus.
