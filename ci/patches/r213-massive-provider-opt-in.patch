@@ -35,3 +35,22 @@
 +            else "Aucune source secondaire réelle configurée; Massive et Twelve Data restent désactivés sans configuration explicite."
 +        ),
      }
+--- a/services/market_data.py
++++ b/services/market_data.py
+@@ -477,7 +477,17 @@
+         raise MarketDataError("Horodatages de marché dupliqués ou désordonnés")
+ 
+     last_stamp = parsed[-1]
+-    local_session_date = last_stamp.astimezone(exchange_tz).date()
++    last_local_stamp = last_stamp.astimezone(exchange_tz)
++    # Massive's current daily aggregate contract dates the bar at 21:00 ET
++    # on the evening before that session's overnight trading starts. Keep the
++    # original vendor timestamp intact, but derive its documented XNYS session
++    # label for freshness checks. Other providers still use their timestamp's
++    # exchange-local calendar date directly.
++    if (bars.source == "massive" and last_local_stamp.hour == 21
++            and last_local_stamp.minute == 0 and last_local_stamp.second == 0):
++        local_session_date = last_local_stamp.date() + timedelta(days=1)
++    else:
++        local_session_date = last_local_stamp.date()
+     current_local_date = current.astimezone(exchange_tz).date()

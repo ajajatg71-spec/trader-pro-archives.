@@ -1,7 +1,8 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 import pytest
 from services.providers.massive_historical import MassiveHistoricalClient, MassiveAPIError
+from services.market_data import DailyBars, MarketDataError, require_fresh_daily_bars
 
 class Response:
     def __init__(self, value): self.value = value
@@ -239,8 +240,8 @@ def test_stock_history_reader_matches_provider_chain_contract():
     assert len(timestamps) == len(closes) == len(volumes) == 2
     assert timestamps[0].tzinfo is not None
     assert timestamps[0].utcoffset().total_seconds() == 0
-    assert closes == [102.0, 103.0]
-    assert volumes == [1200.0, 1400.0]
+    assert closes == (102.0, 103.0)
+    assert volumes == (1200.0, 1400.0)
     assert reader.adjustment_mode == "split"
     assert "adjusted=true" in calls[0]
 
@@ -311,3 +312,41 @@ def test_configured_massive_reader_is_disabled_by_default_and_requires_key_when_
     )
     assert callable(reader)
     assert reader.adjustment_mode == "split"
+
+
+def test_massive_daily_aggregate_21_et_timestamp_uses_next_xnys_session_date():
+    ny = timezone(timedelta(hours=-5))  # December is standard time in New York.
+    timestamps = (
+        datetime(2026, 12, 7, 21, 0, tzinfo=ny),
+        datetime(2026, 12, 8, 21, 0, tzinfo=ny),
+    )
+    after_close = datetime(2026, 12, 9, 16, 30, tzinfo=ny).astimezone(timezone.utc)
+    bars = DailyBars(
+        symbol="SPY", closes=(100.0, 101.0), volumes=(1000.0, 1100.0),
+        fetched_at=after_close, source="massive", timestamps=timestamps,
+        adjustment_mode="split",
+    )
+    # Keep Massive's original 21:00 timestamps; map only the documented XNYS session label.
+    assert bars.timestamps == timestamps
+    age = require_fresh_daily_bars(bars, now=after_close, calendar_name="XNYS")
+    assert age.total_seconds() >= 0
+
+    before_close = datetime(2026, 12, 9, 15, 45, tzinfo=ny).astimezone(timezone.utc)
+    with pytest.raises(MarketDataError, match="avance sur la dernière séance clôturée"):
+        require_fresh_daily_bars(bars, now=before_close, calendar_name="XNYS")
+
+
+def test_massive_session_date_rule_does_not_change_other_provider_timestamps():
+    ny = timezone(timedelta(hours=-5))
+    timestamps = (
+        datetime(2026, 12, 7, 21, 0, tzinfo=ny),
+        datetime(2026, 12, 8, 21, 0, tzinfo=ny),
+    )
+    now = datetime(2026, 12, 9, 16, 30, tzinfo=ny).astimezone(timezone.utc)
+    bars = DailyBars(
+        symbol="SPY", closes=(100.0, 101.0), volumes=(1000.0, 1100.0),
+        fetched_at=now, source="alpaca", timestamps=timestamps,
+        adjustment_mode="split",
+    )
+    with pytest.raises(MarketDataError, match="Données périmées"):
+        require_fresh_daily_bars(bars, now=now, calendar_name="XNYS")
