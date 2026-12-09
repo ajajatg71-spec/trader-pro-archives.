@@ -213,3 +213,50 @@ def test_aggregate_rows_reject_invalid_market_data(row):
         MassiveHistoricalClient._normalize_aggregate_rows(
             [row], ticker="EURUSD", market="forex"
         )
+
+
+
+def test_stock_history_reader_matches_provider_chain_contract():
+    calls = []
+
+    def opener(req, timeout):
+        calls.append(req.full_url)
+        return Response({
+            "status": "OK",
+            "results": [
+                {"o": 100.0, "h": 103.0, "l": 99.0, "c": 102.0,
+                 "v": 1200.0, "vw": 101.5, "t": 1765200000000, "n": 42},
+                {"o": 102.0, "h": 104.0, "l": 101.0, "c": 103.0,
+                 "v": 1400.0, "vw": 102.5, "t": 1765286400000, "n": 51},
+            ],
+        })
+
+    client = MassiveHistoricalClient("test-key", opener=opener)
+    reader = client.stock_history_reader(
+        start=date(2025, 12, 8), end=date(2025, 12, 9)
+    )
+    timestamps, closes, volumes = reader("SPY", 1)
+    assert len(timestamps) == len(closes) == len(volumes) == 1
+    assert timestamps[0].tzinfo is not None
+    assert timestamps[0].utcoffset().total_seconds() == 0
+    assert closes == [103.0]
+    assert volumes == [1400.0]
+    assert reader.adjustment_mode == "raw"
+    assert "adjusted=false" in calls[0]
+
+
+def test_stock_history_reader_reports_explicit_split_adjustment_mode():
+    reader = MassiveHistoricalClient("test-key").stock_history_reader(
+        start=date(2025, 12, 8), end=date(2025, 12, 9), adjusted=True
+    )
+    assert reader.adjustment_mode == "split"
+
+
+def test_stock_history_reader_rejects_invalid_limit_before_network():
+    client = MassiveHistoricalClient(
+        "test-key", opener=lambda *a, **k: pytest.fail("network must not be called")
+    )
+    reader = client.stock_history_reader(start=date(2025, 1, 1), end=date(2025, 1, 2))
+    for value in (True, 0, -1, 50001):
+        with pytest.raises(ValueError, match="reader limit"):
+            reader("SPY", value)

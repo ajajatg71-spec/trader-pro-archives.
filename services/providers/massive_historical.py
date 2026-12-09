@@ -274,6 +274,41 @@ class MassiveHistoricalClient:
             "availability_basis": "historical_bid_quote_derived_aggregates_not_executable_bid_ask_or_traded_volume",
         }
 
+    def stock_history_reader(self, *, start: date, end: date,
+                             multiplier: int = 1, timespan: str = "day",
+                             adjusted: bool = False):
+        """Build a reader matching the existing market-data ProviderChain contract.
+
+        The reader returns (UTC timestamps, closes, volumes). The adjustment_mode
+        attribute is consumed by ProviderChain for audit/provenance reporting.
+        This is a stock-history bridge only; FX bars are not executable FX quotes.
+        """
+        if not isinstance(adjusted, bool):
+            raise ValueError("adjusted must be a boolean")
+        self._validate_aggregate_request(
+            start=start, end=end, multiplier=multiplier,
+            timespan=timespan, limit=50000,
+        )
+
+        def read(symbol: str, limit: int):
+            if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 50000:
+                raise ValueError("reader limit must be an integer from 1 to 50000")
+            response = self.stock_bars(
+                ticker=symbol, start=start, end=end, multiplier=multiplier,
+                timespan=timespan, adjusted=adjusted, limit=50000,
+            )
+            selected = response["bars"][-limit:]
+            timestamps = [
+                datetime.fromtimestamp(bar["timestamp_ms"] / 1000.0, tz=timezone.utc)
+                for bar in selected
+            ]
+            closes = [bar["close"] for bar in selected]
+            volumes = [bar["volume"] for bar in selected]
+            return timestamps, closes, volumes
+
+        read.adjustment_mode = "split" if adjusted else "raw"
+        return read
+
     def list_splits(self, *, ticker: str | None = None, start: date | None = None,
                     end: date | None = None) -> list[dict]:
         if ticker is not None and (not ticker or ticker != ticker.upper()):
