@@ -17,13 +17,14 @@ Projet de refonte institutionnelle du moteur Trader Pro V1 vers une architecture
 
 ## Preuve CI de référence
 
-- [R120 run #473 — PostgreSQL 16/18/19, isolation synthétique du holdout et namespace Linux](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/48213645303) : cinq jobs terminés avec succès ; PostgreSQL 19 est un canari expérimental.
-- Le canari frontend Node 26 / React 19.3 / Vite 8.4 / TypeScript 7 est réussi dans la lane PG18.
-- Réserve à lire séparément : l'étape Neon facultative du run #473 a échoué au précontrôle DSN ; aucune connexion ni migration n'a eu lieu. Le runner a été réaligné sur la tête R205 et l'appel Neon est maintenant manuel uniquement.
+- [R120 run #488 — PostgreSQL 16/18/19, isolation synthétique du holdout et namespace Linux](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/48220020658) : cinq jobs terminés avec succès.
+- Bloc moteur continu / ledger / bridge / Massive : **112 tests réussis par lane** PG16, PG18 et PG19 ; R211 atomicité : **2 tests réussis par lane**.
+- Canari frontend Node 26 / React 19.3 / Vite 8.4 / TypeScript 7 : SUCCESS dans PG18. PostgreSQL 19 reste un canari expérimental.
+- Le contrôle Neon a été SKIPPED comme prévu sur un événement push ; la migration Neon distante reste non validée et requiert le déclenchement manuel confirmé.
 
 Branche active : `ci/r120-saas-readiness`. Les travaux restent isolés dans la PR brouillon #1 vers `main`.
 
-Preuve CI courante : **R120 #473 — PG16, PG18, PG19, isolation synthétique du holdout et namespace Linux SUCCESS**. La validation Neon distante reste distincte et non validée. Le résultat ne signifie pas que le service client, le worker email ou l'export D6 sont déployés en production.
+Preuve CI courante : **R120 #488 — PG16, PG18, PG19, isolation synthétique du holdout et namespace Linux SUCCESS**. Neon distant reste distinct et non validé. Le résultat ne signifie pas que le service client, le worker email ou l'export D6 sont déployés en production.
 
 ## Frontières de sécurité non négociables
 
