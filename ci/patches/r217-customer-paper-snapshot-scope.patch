@@ -1,0 +1,98 @@
+--- a/db/order_repository.py
++++ b/db/order_repository.py
+@@ -1,13 +1,14 @@
+ """Durable Paper order/fill repository with idempotent client and fill IDs."""
+ from __future__ import annotations
+ from datetime import datetime, timezone, timedelta
++import uuid
+ from decimal import Decimal, InvalidOperation
+ from typing import Any
+ from sqlalchemy import select
+ from sqlalchemy.exc import IntegrityError
+ from services.order_lifecycle import evaluate_transition
+ from db.models import (OrderRecord, FillRecord, AccountSnapshotRecord, AuditEventRecord,
+-                       RiskEventRecord, PositionSnapshotRecord, RiskControlStateRecord, SystemSafetyStateRecord, ReconciliationRunRecord, OperatorAuthAttemptRecord, OperatorTotpStateRecord, UserTotpStateRecord)
++                       RiskEventRecord, PositionSnapshotRecord, RiskControlStateRecord, SystemSafetyStateRecord, ReconciliationRunRecord, OperatorAuthAttemptRecord, OperatorTotpStateRecord, UserTotpStateRecord, TradingAccountRecord)
+ 
+ 
+ class OrderRepositoryError(RuntimeError):
+@@ -557,6 +558,79 @@
+         except Exception as exc:
+             raise OrderRepositoryError(f"Snapshot de réconciliation non persisté ({type(exc).__name__})") from exc
+ 
++    def record_customer_reconciliation_snapshot(self, *, trading_account_id: uuid.UUID,
++                                                 account: dict[str, Any],
++                                                 positions: list[dict[str, Any]],
++                                                 captured_at: datetime | None = None) -> None:
++        """Persist one verified Alpaca Paper account snapshot under its SaaS account.
++
++        This is deliberately separate from the legacy/global reconciliation method:
++        customer snapshots are written only after the account is active, pinned to a
++        provider account ID, and the remote response identifies that exact account.
++        No NULL/legacy account scope is accepted on this path.
++        """
++        if not isinstance(trading_account_id, uuid.UUID):
++            raise OrderRepositoryError("Identifiant du compte client invalide")
++        if not isinstance(account, dict) or not isinstance(positions, list):
++            raise OrderRepositoryError("Snapshot client invalide")
++        remote_account_id = str(account.get("id") or "").strip()
++        if not remote_account_id:
++            raise OrderRepositoryError("Identifiant du compte courtier absent")
++        stamp = captured_at or datetime.now(timezone.utc)
++        if not isinstance(stamp, datetime) or stamp.tzinfo is None or stamp.utcoffset() is None:
++            raise OrderRepositoryError("Horodatage de snapshot client avec fuseau obligatoire")
++        stamp = stamp.astimezone(timezone.utc)
++        try:
++            equity = Decimal(str(account["equity"]))
++            cash = Decimal(str(account["cash"]))
++            buying_power_raw = account.get("buying_power")
++            buying_power = Decimal(str(buying_power_raw)) if buying_power_raw is not None else None
++            if (not equity.is_finite() or not cash.is_finite() or equity < 0 or cash < 0
++                    or (buying_power is not None and (not buying_power.is_finite() or buying_power < 0))):
++                raise OrderRepositoryError("Snapshot de compte client invalide")
++            normalized_positions = []
++            for item in positions:
++                if not isinstance(item, dict):
++                    raise OrderRepositoryError("Position client invalide")
++                symbol = str(item.get("symbol", "")).strip().upper()
++                qty = Decimal(str(item.get("qty", "0")))
++                market_value = Decimal(str(item.get("market_value", "0")))
++                avg = item.get("avg_entry_price")
++                upl = item.get("unrealized_pl")
++                avg_value = Decimal(str(avg)) if avg not in (None, "") else None
++                upl_value = Decimal(str(upl)) if upl not in (None, "") else None
++                if (not symbol or len(symbol) > 16 or not qty.is_finite() or qty == 0
++                        or not market_value.is_finite()
++                        or (avg_value is not None and (not avg_value.is_finite() or avg_value <= 0))
++                        or (upl_value is not None and not upl_value.is_finite())):
++                    raise OrderRepositoryError("Position du compte client invalide")
++                normalized_positions.append((symbol, qty, market_value, avg_value, upl_value))
++            with self.session_factory.begin() as session:
++                trading_account = session.scalar(select(TradingAccountRecord).where(
++                    TradingAccountRecord.id == trading_account_id).with_for_update())
++                if (trading_account is None or trading_account.status != "active"
++                        or trading_account.broker != "alpaca" or trading_account.environment != "paper"
++                        or not trading_account.provider_account_id
++                        or trading_account.provider_account_id != remote_account_id):
++                    raise OrderRepositoryError("Compte client inactif ou identité Paper non concordante")
++                session.add(AccountSnapshotRecord(trading_account_id=trading_account_id,
++                    captured_at=stamp, equity=equity, cash=cash, buying_power=buying_power, source="paper"))
++                for symbol, qty, market_value, avg_value, upl_value in normalized_positions:
++                    session.add(PositionSnapshotRecord(trading_account_id=trading_account_id,
++                        captured_at=stamp, symbol=symbol, quantity=qty, market_value=market_value,
++                        average_entry_price=avg_value, unrealized_pl=upl_value, source="paper"))
++                session.add(AuditEventRecord(trading_account_id=trading_account_id,
++                    event_type="customer_paper_snapshot", message="Snapshot du compte client Paper enregistré",
++                    details={"source": "paper", "positions": len(normalized_positions),
++                             "provider_account_id_verified": True,
++                             "equity": str(equity), "cash": str(cash)}))
++        except OrderRepositoryError:
++            raise
++        except Exception as exc:
++            raise OrderRepositoryError(
++                f"Snapshot client de réconciliation non persisté ({type(exc).__name__})"
++            ) from exc
++
+     def record_risk_decision(self, *, client_order_id: str, symbol: str, side: str,
+                              notional: float, decision: str, gate: str,
+                              reason: str | None = None, metrics: dict[str, Any] | None = None) -> None:
