@@ -113,3 +113,30 @@ Cette passe confirme les tests unitaires/contractuels existants pour la frontiè
 - PR #1 reste ouverte en brouillon et non fusionnée.
 
 **Décision :** conserver R120 comme backend client préproduction validé par ses tests, mais ne pas déclarer la Phase 10/12 SaaS client prête tant qu'un frontend client distinct, son routage isolé et sa recette navigateur ne sont pas livrés.
+
+
+## 9. Mise à jour de livraison R215 — 14 décembre 2026
+
+Cette section actualise la conclusion du présent audit : le frontend client distinct décrit ci-dessus a depuis été ajouté à la branche et validé par la CI. Les éléments des sections 4 et 7 décrivent l'état avant cet incrément ; la livraison ci-dessous les remplace pour le code de la branche.
+
+### Implémentation
+
+- Nouveau projet React client dans `customer_frontend/`, séparé du terminal opérateur/legacy.
+- Écrans : connexion, session, sélection de compte Paper, positions, historique d'ordres en lecture seule, historique d'equity, registre privé et pré-enregistrement de recherche.
+- Client API isolé : cookies same-origin, pas d'en-tête `X-Trader` legacy, CSRF lié à la session pour le POST de pré-enregistrement.
+- En mode `TRADER_CUSTOMER_HOST_MODE=isolated`, `/` sert l'index client ; si le bundle manque, l'hôte échoue fermé avec HTTP 503.
+- Les assets client sont servis sous `/customer-assets/`. La frontière refuse toujours `/login`, les routes legacy/trading et, après le correctif #494, l'ancien préfixe `/assets/`.
+
+### Validation CI
+
+- [R120 #491](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/49382218720) : livraison initiale React client, build TypeScript/Vite, tests HTTP client et jobs globaux réussis.
+- [R120 #494](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/49383822770) : **5 jobs sur 5 réussis** — PG16, PG18, PG19, isolation synthétique du volume holdout et namespace Linux.
+- Dans chacune des trois lanes PostgreSQL, le build client dédié a exécuté TypeScript et Vite 6.3.5, puis **9 tests R215 réussis**. Les tests couvrent le shell client, le refus des routes legacy et l'accès aux assets client compilés. PG19 reste expérimental.
+- Le patch de l'allowlist a été contrôlé localement sans conflit et la CI confirme le refus de `/assets/app.js`.
+
+### Limites persistantes
+
+- Pas de recette navigateur contre un vrai déploiement, DNS, reverse proxy, TLS ou hôte persistant.
+- Aucun fournisseur email/secret de cycle de vie n'est configuré ; inscription et récupération restent désactivées.
+- La CI n'établit pas l'existence de comptes de clients réels ni l'alimentation par compte des positions et historiques. Voir [R216 — gap d'alimentation des comptes Paper](R216-CUSTOMER-PAPER-DATA-PROVISIONING-GAP-2026-12-14.md).
+- Le frontend est donc **construit et validé dans une hôte synthétique isolé**, mais reste préproduction. Ne pas déclarer la Phase 10/12 SaaS client terminée avant R217 et la recette du déploiement réel.
