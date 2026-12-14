@@ -1057,9 +1057,10 @@ jobs:
         run: |
           set -euo pipefail
           payload_dir="$RUNNER_TEMP/r215-customer-frontend"
-          bundle_b64="$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/r215-customer-frontend.tar.gz.b64"
+          bundle_b64="$RUNNER_TEMP/r215-customer-frontend.tar.gz.b64"
           bundle="$RUNNER_TEMP/r215-customer-frontend.tar.gz"
           mkdir -p "$payload_dir"
+          cat "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/r215-customer-frontend.part-"*.b64 > "$bundle_b64"
           test -s "$bundle_b64"
           base64 --decode "$bundle_b64" > "$bundle"
           tar -tzf "$bundle" >/dev/null
@@ -1088,7 +1089,7 @@ jobs:
 
           cd "$TRADER_PRO_SOURCE"
           python -m py_compile app.py customer_host_boundary.py tests/test_r215_customer_frontend.py
-          PYTHONPATH="$TRADER_PRO_SOURCE" BROKER=sim APP_PASSWORD=research-test-password-long-enough python -m pytest -q \
+          PYTHONPATH="$TRADER_PRO_SOURCE" BROKER=sim APP_PASSWORD=research-test-password-long-enough TRADER_CUSTOMER_HOST_MODE=isolated TRADER_CUSTOMER_ORIGIN=https://customer.example.test python -m pytest -q \
             tests/test_r120_customer_host_boundary.py \
             tests/test_r215_customer_frontend.py
           echo "R215 dedicated customer app: TypeScript, Vite bundle, isolated host shell, legacy route denial and static assets passed." >> "$GITHUB_STEP_SUMMARY"
