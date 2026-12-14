@@ -1113,7 +1113,7 @@ jobs:
           PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q \
             tests/test_r217_customer_reconciliation_persistence.py \
             tests/test_order_repository.py
-          echo "R217-A customer Paper snapshot ownership, provider identity, rollback and two-account isolation passed." >> "$GITHUB_STEP_SUMMARY"
+          echo "R217-B1 customer Paper snapshot ownership, provider identity, rollback and two-account isolation passed." >> "$GITHUB_STEP_SUMMARY"
 
       - name: R217-A provision and resolve customer Alpaca Paper credential envelopes
         shell: bash
@@ -1125,6 +1125,20 @@ jobs:
           python -m py_compile customer_broker_credentials.py tests/test_r217_customer_broker_credentials.py
           PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q tests/test_r217_customer_broker_credentials.py
           echo "R217-A credential envelope, KMS injection, Paper verification, rotation, revocation and GET-only adapter tests passed." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: R217-B2 synchronize customer Paper snapshots and order history atomically
+        shell: bash
+        run: |
+          set -euo pipefail
+          install -D "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/customer_paper_sync.py" "$TRADER_PRO_SOURCE/customer_paper_sync.py"
+          install -D "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/test_customer_paper_sync.py" "$TRADER_PRO_SOURCE/tests/test_customer_paper_sync.py"
+          cd "$TRADER_PRO_SOURCE"
+          python -m py_compile customer_paper_sync.py tests/test_customer_paper_sync.py
+          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q \
+            tests/test_customer_paper_sync.py \
+            tests/test_r217_customer_reconciliation_persistence.py \
+            tests/test_r217_customer_broker_credentials.py
+          echo "R217-B2 account-scoped Paper snapshots/orders, pagination safety, ownership checks and atomic rollback passed." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Validate full Alembic chain on isolated PostgreSQL ${{ matrix.postgres_version }}
         shell: bash
