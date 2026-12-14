@@ -1074,6 +1074,10 @@ jobs:
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
           install -D "$payload_dir/test_r215_customer_frontend.py" "$TRADER_PRO_SOURCE/tests/test_r215_customer_frontend.py"
           install -D "$payload_dir/test_r120_customer_host_boundary.py" "$TRADER_PRO_SOURCE/tests/test_r120_customer_host_boundary.py"
+          static_allowlist_patch="$GITHUB_WORKSPACE/ci/patches/r215-customer-host-static-allowlist.patch"
+          test -s "$static_allowlist_patch"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$static_allowlist_patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$static_allowlist_patch"
 
           test -d "$TRADER_PRO_SOURCE/frontend/node_modules"
           ln -s "$TRADER_PRO_SOURCE/frontend/node_modules" "$TRADER_PRO_SOURCE/customer_frontend/node_modules"
