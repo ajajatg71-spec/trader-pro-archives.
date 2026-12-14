@@ -209,7 +209,7 @@ class CustomerPaperReadOnlySyncService:
         fills_duplicate = 0
 
         try:
-            with self.session_factory.begin() as session
+            with self.session_factory.begin() as session:
                 account = session.scalar(select(TradingAccountRecord).where(
                     TradingAccountRecord.id == trading_account_id).with_for_update())
                 owner = session.get(UserRecord, account.owner_user_id) if account is not None else None
