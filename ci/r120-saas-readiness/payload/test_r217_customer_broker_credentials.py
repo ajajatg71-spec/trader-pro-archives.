@@ -139,7 +139,7 @@ def test_wrong_owner_or_unverified_user_cannot_provision(fixture):
 
 
 def test_provider_identity_mismatch_never_activates_account(fixture):
-    service, sessions, verifier, _, owner_id, account_id = fixture
+    service, sessions, _, verifier, owner_id, account_id = fixture
     verifier.actual_provider_id = "paper-provider-001"
     with pytest.raises(CustomerBrokerCredentialError):
         provision(service, owner_id, account_id, provider_id="wrong-provider-id")
