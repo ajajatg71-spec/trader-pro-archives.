@@ -326,3 +326,35 @@ def test_read_only_adapter_rejects_malformed_fills_and_nonprogressing_pages():
     fills = broker.fills(pages=10)
     assert fills[0]["id"] == "fill-1"
     assert fills[0]["time"] == "2026-12-14T20:00:00Z"
+
+
+def test_read_only_adapter_paginates_fills_with_last_activity_id_as_page_token():
+    from customer_broker_credentials import CustomerAlpacaPaperReadOnlyBroker
+
+    calls = []
+
+    def activity(index):
+        return {
+            "id": f"20261214200100000::{index:08d}",
+            "order_id": "order-1", "symbol": "AAPL", "side": "buy",
+            "qty": "1", "price": "100.00",
+            "transaction_time": "2026-12-14T20:01:00Z",
+        }
+
+    first_page = [activity(i) for i in range(100)]
+    second_page = [activity(100)]
+
+    def fake_get(url, *, headers, params, timeout, allow_redirects):
+        calls.append((url, params, allow_redirects))
+        page = first_page if params.get("page_token") is None else second_page
+        return SimpleNamespace(status_code=200, json=lambda: page)
+
+    broker = CustomerAlpacaPaperReadOnlyBroker(_resolved_credential(), request_get=fake_get)
+    fills = broker.fills(pages=3)
+    assert len(fills) == 101
+    assert fills[0]["id"] == first_page[0]["id"]
+    assert fills[-1]["id"] == second_page[0]["id"]
+    assert calls[0][0] == "https://paper-api.alpaca.markets/v2/account/activities/FILL"
+    assert calls[0][1] == {"direction": "desc", "page_size": 100}
+    assert calls[1][1]["page_token"] == first_page[-1]["id"]
+    assert calls[0][2] is False and calls[1][2] is False

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from decimal import Decimal
 import tempfile
 import uuid
 from pathlib import Path
@@ -12,7 +13,7 @@ from sqlalchemy import create_engine, select, func
 
 from db.base import Base
 from db.models import (
-    AccountSnapshotRecord, AuditEventRecord, OrderRecord,
+    AccountSnapshotRecord, AuditEventRecord, FillRecord, OrderRecord,
     PositionSnapshotRecord, TradingAccountRecord, UserRecord,
 )
 from db.session import build_session_factory
@@ -38,7 +39,7 @@ class FakeCredentials:
 
 
 class FakePaperHttp:
-    def __init__(self, provider_id, *, positions=None, orders=None, account_id_override=None):
+    def __init__(self, provider_id, *, positions=None, orders=None, fills=None, account_id_override=None):
         self.provider_id = provider_id
         self.positions_payload = positions if positions is not None else [{
             "symbol": "AAPL", "qty": "2", "market_value": "400.50",
@@ -48,6 +49,12 @@ class FakePaperHttp:
             "id": f"provider-order-{provider_id}", "client_order_id": "same-client-id-in-two-accounts",
             "symbol": "AAPL", "side": "buy", "status": "new", "qty": "2",
             "notional": None, "submitted_at": "2026-12-14T20:00:00Z",
+        }]
+        self.fills_payload = fills if fills is not None else [{
+            "id": f"provider-fill-{provider_id}",
+            "order_id": f"provider-order-{provider_id}",
+            "symbol": "AAPL", "side": "buy", "qty": "2", "price": "190.00",
+            "transaction_time": "2026-12-14T20:01:00Z", "fee": "0.01",
         }]
         self.account_id_override = account_id_override
         self.calls = []
@@ -68,6 +75,8 @@ class FakePaperHttp:
             return SimpleNamespace(status_code=200, json=lambda: self.positions_payload)
         if url.endswith("/v2/orders"):
             return SimpleNamespace(status_code=200, json=lambda: self.orders_payload)
+        if url.endswith("/v2/account/activities/FILL"):
+            return SimpleNamespace(status_code=200, json=lambda: self.fills_payload)
         raise AssertionError(f"unexpected URL: {url}")
 
 
@@ -112,16 +121,21 @@ def test_sync_persists_account_positions_and_orders_in_account_scope(fixture):
     second_result = second.sync_account(trading_account_id=second_id)
     assert first_result["positions_saved"] == second_result["positions_saved"] == 1
     assert first_result["orders_seen"] == second_result["orders_seen"] == 1
-    assert len(first_http.calls) == len(second_http.calls) == 3
+    assert first_result["fills_synced"] is True
+    assert first_result["reconciliation_complete"] is False
+    assert len(first_http.calls) == len(second_http.calls) == 4
     with sessions() as db:
         snapshots = db.scalars(select(AccountSnapshotRecord)).all()
         positions = db.scalars(select(PositionSnapshotRecord)).all()
         orders = db.scalars(select(OrderRecord)).all()
+        fills = db.scalars(select(FillRecord)).all()
         audits = db.scalars(select(AuditEventRecord).where(
             AuditEventRecord.event_type == "customer_paper_sync_completed")).all()
         assert {row.trading_account_id for row in snapshots} == {first_id, second_id}
         assert {row.trading_account_id for row in positions} == {first_id, second_id}
         assert {row.trading_account_id for row in orders} == {first_id, second_id}
+        assert {row.trading_account_id for row in fills} == {first_id, second_id}
+        assert len({row.broker_fill_id for row in fills}) == 2
         assert len({row.client_order_id for row in orders}) == 2
         assert len({row.broker_order_id for row in orders}) == 2
         assert all("same-client-id-in-two-accounts" not in row.client_order_id for row in orders)
@@ -138,6 +152,7 @@ def test_sync_refuses_provider_identity_change_without_writes(fixture):
     with sessions() as db:
         assert db.scalar(select(func.count()).select_from(AccountSnapshotRecord)) == 0
         assert db.scalar(select(func.count()).select_from(OrderRecord)) == 0
+        assert db.scalar(select(func.count()).select_from(FillRecord)) == 0
 
 
 def test_sync_validates_all_orders_before_transaction(fixture):
@@ -155,6 +170,7 @@ def test_sync_validates_all_orders_before_transaction(fixture):
         assert db.scalar(select(func.count()).select_from(AccountSnapshotRecord)) == 0
         assert db.scalar(select(func.count()).select_from(PositionSnapshotRecord)) == 0
         assert db.scalar(select(func.count()).select_from(OrderRecord)) == 0
+        assert db.scalar(select(func.count()).select_from(FillRecord)) == 0
 
 
 def test_sync_rejects_order_history_that_reaches_safety_limit(fixture):
@@ -171,6 +187,7 @@ def test_sync_rejects_order_history_that_reaches_safety_limit(fixture):
     with sessions() as db:
         assert db.scalar(select(func.count()).select_from(AccountSnapshotRecord)) == 0
         assert db.scalar(select(func.count()).select_from(OrderRecord)) == 0
+        assert db.scalar(select(func.count()).select_from(FillRecord)) == 0
 
 
 def test_sync_is_idempotent_for_orders_and_does_not_duplicate_snapshots_on_error(fixture):
@@ -184,6 +201,7 @@ def test_sync_is_idempotent_for_orders_and_does_not_duplicate_snapshots_on_error
         assert db.scalar(select(func.count()).select_from(AccountSnapshotRecord)) == 2
         assert db.scalar(select(func.count()).select_from(PositionSnapshotRecord)) == 2
         assert db.scalar(select(func.count()).select_from(OrderRecord)) == 1
+        assert db.scalar(select(func.count()).select_from(FillRecord)) == 1
 
 
 def test_sync_rejects_cross_tenant_reuse_of_existing_broker_order_id_atomically(fixture):
@@ -203,4 +221,97 @@ def test_sync_rejects_cross_tenant_reuse_of_existing_broker_order_id_atomically(
     with sessions() as db:
         assert db.scalar(select(func.count()).select_from(AccountSnapshotRecord)) == 1
         assert db.scalar(select(func.count()).select_from(OrderRecord)) == 1
+        assert db.scalar(select(func.count()).select_from(FillRecord)) == 1
         assert db.scalar(select(func.count()).select_from(PositionSnapshotRecord)) == 1
+
+
+def test_sync_rejects_fill_without_account_scoped_parent_order_atomically(fixture):
+    sessions, credentials, (account_id, _) = fixture
+    fills = [{
+        "id": "provider-fill-orphan", "order_id": "missing-order", "symbol": "AAPL",
+        "side": "buy", "qty": "1", "price": "100", "transaction_time": "2026-12-14T20:01:00Z",
+    }]
+    http = FakePaperHttp("paper-provider-001", fills=fills)
+    service = CustomerPaperReadOnlySyncService(
+        session_factory=sessions, credential_service=credentials, request_get=http)
+    with pytest.raises(CustomerPaperSyncError, match="parent order"):
+        service.sync_account(trading_account_id=account_id)
+    with sessions() as db:
+        assert db.scalar(select(func.count()).select_from(AccountSnapshotRecord)) == 0
+        assert db.scalar(select(func.count()).select_from(PositionSnapshotRecord)) == 0
+        assert db.scalar(select(func.count()).select_from(OrderRecord)) == 0
+        assert db.scalar(select(func.count()).select_from(FillRecord)) == 0
+
+
+def test_sync_is_idempotent_for_fills_and_keeps_account_scope(fixture):
+    sessions, credentials, (first_id, _) = fixture
+    http = FakePaperHttp("paper-provider-001")
+    service = CustomerPaperReadOnlySyncService(
+        session_factory=sessions, credential_service=credentials, request_get=http)
+    first = service.sync_account(trading_account_id=first_id)
+    second = service.sync_account(trading_account_id=first_id)
+    assert first["fills_saved"] == 1 and second["fills_saved"] == 0
+    assert second["fills_duplicate"] == 1
+    with sessions() as db:
+        fill = db.scalar(select(FillRecord))
+        assert fill.trading_account_id == first_id
+        assert fill.symbol == "AAPL" and fill.quantity == Decimal("2.0000000000")
+
+
+def test_sync_rejects_replayed_fill_id_with_changed_payload_and_rolls_back(fixture):
+    sessions, credentials, (account_id, _) = fixture
+    service = CustomerPaperReadOnlySyncService(
+        session_factory=sessions, credential_service=credentials,
+        request_get=FakePaperHttp("paper-provider-001"))
+    service.sync_account(trading_account_id=account_id)
+    changed = [{
+        "id": "provider-fill-paper-provider-001",
+        "order_id": "provider-order-paper-provider-001",
+        "symbol": "AAPL", "side": "buy", "qty": "2", "price": "191.00",
+        "transaction_time": "2026-12-14T20:01:00Z", "fee": "0.01",
+    }]
+    with pytest.raises(CustomerPaperSyncError, match="reused with different data"):
+        CustomerPaperReadOnlySyncService(
+            session_factory=sessions, credential_service=credentials,
+            request_get=FakePaperHttp("paper-provider-001", fills=changed)
+        ).sync_account(trading_account_id=account_id)
+    with sessions() as db:
+        assert db.scalar(select(func.count()).select_from(AccountSnapshotRecord)) == 1
+        assert db.scalar(select(func.count()).select_from(FillRecord)) == 1
+        stored_fill = db.scalar(select(FillRecord))
+        assert stored_fill.price == Decimal("190.00000000")
+
+
+def test_sync_rejects_fill_that_exceeds_parent_order_quantity(fixture):
+    sessions, credentials, (account_id, _) = fixture
+    fills = [{
+        "id": "provider-fill-over", "order_id": "provider-order-paper-provider-001",
+        "symbol": "AAPL", "side": "buy", "qty": "3", "price": "190.00",
+        "transaction_time": "2026-12-14T20:01:00Z",
+    }]
+    with pytest.raises(CustomerPaperSyncError, match="exceeds its parent order quantity"):
+        CustomerPaperReadOnlySyncService(
+            session_factory=sessions, credential_service=credentials,
+            request_get=FakePaperHttp("paper-provider-001", fills=fills)
+        ).sync_account(trading_account_id=account_id)
+    with sessions() as db:
+        assert db.scalar(select(func.count()).select_from(AccountSnapshotRecord)) == 0
+        assert db.scalar(select(func.count()).select_from(OrderRecord)) == 0
+        assert db.scalar(select(func.count()).select_from(FillRecord)) == 0
+
+
+def test_sync_rejects_fill_precision_loss_before_database_write(fixture):
+    sessions, credentials, (account_id, _) = fixture
+    fills = [{
+        "id": "provider-fill-precision", "order_id": "provider-order-paper-provider-001",
+        "symbol": "AAPL", "side": "buy", "qty": "2.00000000001", "price": "190.00",
+        "transaction_time": "2026-12-14T20:01:00Z",
+    }]
+    with pytest.raises(CustomerPaperSyncError, match="exceeds database precision"):
+        CustomerPaperReadOnlySyncService(
+            session_factory=sessions, credential_service=credentials,
+            request_get=FakePaperHttp("paper-provider-001", fills=fills)
+        ).sync_account(trading_account_id=account_id)
+    with sessions() as db:
+        assert db.scalar(select(func.count()).select_from(AccountSnapshotRecord)) == 0
+        assert db.scalar(select(func.count()).select_from(FillRecord)) == 0

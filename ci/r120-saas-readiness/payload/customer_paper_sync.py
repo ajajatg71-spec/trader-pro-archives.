@@ -1,7 +1,7 @@
 """Account-scoped, read-only Paper data ingestion for the customer frontend.
 
 This path never calls the legacy global broker or any broker mutation endpoint.
-Snapshots and order history are committed atomically only after every remote
+Account, position, order and fill snapshots are committed atomically only after every remote
 response has passed validation and the persisted Paper account identity matches.
 """
 from __future__ import annotations
@@ -22,6 +22,7 @@ from customer_broker_credentials import (
 from db.models import (
     AccountSnapshotRecord,
     AuditEventRecord,
+    FillRecord,
     OrderRecord,
     PositionSnapshotRecord,
     TradingAccountRecord,
@@ -50,6 +51,19 @@ def _decimal(value: Any, *, field: str, positive: bool = False, nonnegative: boo
     if not result.is_finite() or (positive and result <= 0) or (nonnegative and result < 0):
         raise CustomerPaperSyncError(f"Invalid Paper {field}")
     return result
+
+
+def _fixed_scale(value: Decimal, *, scale: str, precision: int, field: str) -> Decimal:
+    """Reject precision loss before values enter fixed-scale SQL NUMERIC columns."""
+    quantum = Decimal(scale)
+    try:
+        quantized = value.quantize(quantum)
+    except InvalidOperation:
+        raise CustomerPaperSyncError(f"Paper {field} exceeds database precision") from None
+    max_integer_digits = precision - abs(quantum.as_tuple().exponent)
+    if quantized != value or (quantized != 0 and quantized.copy_abs().adjusted() >= max_integer_digits):
+        raise CustomerPaperSyncError(f"Paper {field} exceeds database precision")
+    return quantized
 
 
 def _aware_datetime(value: Any, *, field: str) -> datetime | None:
@@ -94,6 +108,7 @@ class CustomerPaperReadOnlySyncService:
             remote_account = broker.account()
             positions = broker.positions()
             orders = broker.orders(status="all", limit=self.order_limit)
+            fills = broker.fills(pages=100)
         except CustomerBrokerCredentialError:
             raise
         except Exception as exc:
@@ -101,7 +116,8 @@ class CustomerPaperReadOnlySyncService:
 
         if len(orders) >= self.order_limit:
             raise CustomerPaperSyncError("Customer Paper order history may be truncated; no snapshot committed")
-        if not isinstance(remote_account, dict) or not isinstance(positions, list) or not isinstance(orders, list):
+        if (not isinstance(remote_account, dict) or not isinstance(positions, list)
+                or not isinstance(orders, list) or not isinstance(fills, list)):
             raise CustomerPaperSyncError("Customer Paper snapshot shape is invalid")
         provider_account_id = str(remote_account.get("id") or "").strip()
         if provider_account_id != credential.provider_account_id:
@@ -155,8 +171,45 @@ class CustomerPaperReadOnlySyncService:
                 "quantity": quantity, "notional": notional, "submitted_at": submitted_at,
             })
 
+        normalized_fills: list[dict[str, Any]] = []
+        seen_provider_fill_ids: set[str] = set()
+        for item in fills:
+            if not isinstance(item, dict):
+                raise CustomerPaperSyncError("Customer Paper fill is malformed")
+            provider_fill_id = str(item.get("id") or "").strip()
+            provider_order_id = str(item.get("order_id") or "").strip()
+            symbol = str(item.get("symbol") or "").strip().upper()
+            side = str(item.get("side") or "").strip().lower()
+            if (not provider_fill_id or len(provider_fill_id) > 128
+                    or not provider_order_id or len(provider_order_id) > 128
+                    or not symbol or len(symbol) > 16 or side not in {"buy", "sell"}
+                    or provider_fill_id in seen_provider_fill_ids):
+                raise CustomerPaperSyncError("Customer Paper fill identity/side is invalid")
+            seen_provider_fill_ids.add(provider_fill_id)
+            quantity = _decimal(item.get("qty"), field="fill quantity", positive=True)
+            price = _decimal(item.get("price"), field="fill price", positive=True)
+            fee = _decimal(item.get("fee", 0), field="fill fee", nonnegative=True)
+            executed_at = _aware_datetime(item.get("time"), field="fill timestamp")
+            if executed_at is None:
+                raise CustomerPaperSyncError("Customer Paper fill timestamp is missing")
+            normalized_fills.append({
+                "provider_fill_id": provider_fill_id,
+                "broker_fill_id": "customer-fill-" + hashlib.sha256(
+                    trading_account_id.bytes + b"\x00" + provider_fill_id.encode("utf-8")
+                ).hexdigest(),
+                "provider_order_id": provider_order_id,
+                "symbol": symbol, "side": side,
+                "quantity": _fixed_scale(quantity, scale="0.0000000001", precision=24, field="fill quantity"),
+                "price": _fixed_scale(price, scale="0.00000001", precision=24, field="fill price"),
+                "fee": _fixed_scale(fee, scale="0.00000001", precision=24, field="fill fee"),
+                "executed_at": executed_at,
+            })
+
+        fills_saved = 0
+        fills_duplicate = 0
+
         try:
-            with self.session_factory.begin() as session:
+            with self.session_factory.begin() as session
                 account = session.scalar(select(TradingAccountRecord).where(
                     TradingAccountRecord.id == trading_account_id).with_for_update())
                 owner = session.get(UserRecord, account.owner_user_id) if account is not None else None
@@ -213,13 +266,72 @@ class CustomerPaperReadOnlySyncService:
                     if row.submitted_at is None:
                         row.submitted_at = incoming["submitted_at"]
 
+                # The shared session factory disables autoflush. Persist newly
+                # materialized orders inside this transaction before resolving
+                # fill parent relationships by their broker order IDs.
+                session.flush()
+
+                filled_quantity_by_order: dict[str, Decimal] = {}
+                parent_orders: dict[str, OrderRecord] = {}
+                for incoming in normalized_fills:
+                    order = parent_orders.get(incoming["provider_order_id"])
+                    if order is None:
+                        order = session.scalar(select(OrderRecord).where(
+                            OrderRecord.trading_account_id == trading_account_id,
+                            OrderRecord.broker_order_id == incoming["provider_order_id"],
+                        ).with_for_update())
+                        if order is not None:
+                            parent_orders[incoming["provider_order_id"]] = order
+                    if order is None:
+                        raise CustomerPaperSyncError("Customer Paper fill has no account-scoped parent order")
+                    if order.symbol != incoming["symbol"] or order.side != incoming["side"]:
+                        raise CustomerPaperSyncError("Customer Paper fill does not match its parent order")
+                    filled_quantity_by_order[incoming["provider_order_id"]] = (
+                        filled_quantity_by_order.get(incoming["provider_order_id"], Decimal("0"))
+                        + incoming["quantity"]
+                    )
+                    if order.quantity is not None and filled_quantity_by_order[incoming["provider_order_id"]] > order.quantity:
+                        raise CustomerPaperSyncError("Customer Paper fill quantity exceeds its parent order quantity")
+                    existing = session.scalar(select(FillRecord).where(
+                        FillRecord.broker_fill_id == incoming["broker_fill_id"]).with_for_update())
+                    if existing is not None:
+                        stored_stamp = existing.executed_at
+                        if stored_stamp.tzinfo is None or stored_stamp.utcoffset() is None:
+                            stored_stamp = stored_stamp.replace(tzinfo=timezone.utc)
+                        else:
+                            stored_stamp = stored_stamp.astimezone(timezone.utc)
+                        same_fill = (
+                            existing.trading_account_id == trading_account_id
+                            and existing.order_id == order.id
+                            and existing.symbol == incoming["symbol"]
+                            and existing.quantity == incoming["quantity"]
+                            and existing.price == incoming["price"]
+                            and existing.fee == incoming["fee"]
+                            and stored_stamp == incoming["executed_at"]
+                        )
+                        if not same_fill:
+                            raise CustomerPaperSyncError("Customer Paper fill ID reused with different data")
+                        fills_duplicate += 1
+                        continue
+                    session.add(FillRecord(
+                        trading_account_id=trading_account_id,
+                        broker_fill_id=incoming["broker_fill_id"],
+                        order_id=order.id, symbol=incoming["symbol"],
+                        quantity=incoming["quantity"], price=incoming["price"],
+                        fee=incoming["fee"], executed_at=incoming["executed_at"],
+                    ))
+                    fills_saved += 1
+
                 session.add(AuditEventRecord(
                     trading_account_id=trading_account_id,
                     event_type="customer_paper_sync_completed",
                     message="Synchronisation Paper client en lecture seule terminée",
                     details={"source": "alpaca-paper", "provider_account_id_verified": True,
                              "positions_saved": len(normalized_positions),
-                             "orders_seen": len(normalized_orders), "fills_synced": False},
+                             "orders_seen": len(normalized_orders),
+                             "fills_seen": len(normalized_fills),
+                             "fills_saved": fills_saved, "fills_duplicate": fills_duplicate,
+                             "fills_synced": True, "reconciliation_complete": False},
                 ))
         except CustomerPaperSyncError:
             raise
@@ -231,6 +343,10 @@ class CustomerPaperReadOnlySyncService:
             "captured_at": captured_at.isoformat(),
             "positions_saved": len(normalized_positions),
             "orders_seen": len(normalized_orders),
-            "fills_synced": False,
+            "fills_seen": len(normalized_fills),
+            "fills_saved": fills_saved,
+            "fills_duplicate": fills_duplicate,
+            "fills_synced": True,
+            "reconciliation_complete": False,
             "status": "succeeded",
         }
