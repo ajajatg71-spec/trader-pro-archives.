@@ -5,6 +5,7 @@ Projet de refonte institutionnelle du moteur Trader Pro V1 vers une architecture
 ## État de référence
 
 - **État de référence vérifié le 9 décembre 2026 :** [rapport maître d'audit, preuves, déduplication et blocages](ci/TRADER-PRO-2.0-CURRENT-STATE-2026-12-09.md).
+- **Audit frontend SaaS client du 14 décembre 2026 :** [R215 — incompatibilité du terminal historique avec l'API client, inventaire et travaux de raccordement](ci/R215-CUSTOMER-FRONTEND-BOUNDARY-AUDIT-2026-12-14.md).
 - **Historique des 12 phases au 1 décembre 2026 :** [rapport global historique conservé](ci/TRADER-PRO-2.0-GLOBAL-STATUS-2026-11-30.md).
 - **Fournisseurs de données et licences commerciales :** [R214 — comparaison des prix, de la couverture et des droits d'utilisation](ci/R214-MARKET-DATA-VENDOR-LICENSING-REVIEW-2026-12-09.md).
 - **Architecture SaaS et sécurité :** [R120 — architecture, décisions et portes de sortie](ci/R120-SAAS-READINESS-ARCHITECTURE.md).
