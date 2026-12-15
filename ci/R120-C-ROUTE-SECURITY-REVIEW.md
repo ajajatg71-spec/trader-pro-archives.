@@ -331,3 +331,46 @@ Le résultat post-commit est confirmé par [R120 #349](https://github.com/ajajat
 - le test confirme que l'événement d'échec d'authentification n'enregistre plus l'IP brute ; les routes opérateur restent bloquées sur l'hôte client.
 
 Cette preuve valide uniquement les surfaces et tests listés ; elle ne clôt pas la revue R120-F complète.
+
+
+## R217/R214/R211 — actualisation de la revue sécurité et des limites de déploiement (15 décembre 2026)
+
+Cette section remplace les anciens chiffres d'inventaire pour l'artefact source courant examiné. Les constats des sections précédentes restent des preuves historiques limitées à leur version ; ils ne constituent pas une revue exhaustive de la tête actuelle.
+
+### Source et CI courantes
+
+- Source reconstruite examinée : artefact PG18 de [R120 #506](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/49396114307), construit depuis le commit code `ecfe71c49a7957fbdda095cfacfc664aa685d76e`.
+- Cinq jobs terminés avec succès : PostgreSQL 16, PostgreSQL 18, PostgreSQL 19 canari, isolation synthétique du holdout et namespace de montage Linux.
+- Inventaire de l'artefact : 604 fichiers dans l'archive, 350 fichiers source, 74 routes candidates, 17 montages de routeur, 27 candidats SQLAlchemy, 509 sorties externes candidates, zéro erreur AST.
+- Les 509 sorties externes restent des candidats de triage statique ; elles ne sont pas 509 vulnérabilités confirmées. Elles n'ont pas toutes été auditées manuellement.
+- L'étape Neon en ligne a été **skipped** ; la CI #506 ne prouve aucune migration ou écriture Neon.
+
+### API client et périmètre Paper R217
+
+La relecture du code actuel confirme que `routers/customer_api_v1.py` expose sept routes : comptes, ordres, positions, equity history et registre de recherche (lectures + pré-enregistrement CSRF). Les réponses de données de compte restent filtrées par propriétaire, compte Alpaca Paper et projections allowlistées.
+
+Les modules `customer_broker_credentials.py` et `customer_paper_sync.py` sont présents et leurs contrats isolés passent dans la CI, mais ils ne sont pas importés/raccordés par `app.py` et ne sont pas appelés par les routes de l'API client. L'interface `customer_frontend` consomme les routes de lecture et affiche les snapshots persistés ; elle ne propose pas encore le provisionnement d'identifiants ni le déclenchement de synchronisation.
+
+Le service d'identifiants requiert un `EnvelopeKeyManager` injecté. Le paquet définit un protocole, pas un adaptateur KMS concret ; sans gestionnaire de clés, le provisionnement échoue fermé. Le sync indique lui-même `reconciliation_complete=false`. Les tests R217-A/B1/B2/B3 réussis valident des composants et leurs invariants ciblés, pas un parcours utilisateur complet, un KMS réel ou une réconciliation financière complète.
+
+Référence détaillée : [revue d'intégration Paper R217 du 15 décembre 2026](R217-PAPER-RUNTIME-INTEGRATION-REVIEW-2026-12-15.md).
+
+### R211 — portée exacte des preuves d'isolation
+
+Les artefacts holdout et namespace du run #506 ont été téléchargés et vérifiés. Ils prouvent, sur un runner Docker temporaire avec données synthétiques, la lecture read-only par UID 21001, l'absence de montage et le refus d'accès pour UID 21002, ainsi qu'un namespace de montage Linux privé.
+
+Ces artefacts excluent explicitement toute attestation de l'hôte de production et tout accès au vrai holdout. Le `compose.yaml` courant ne déclare pas de service évaluateur ni de volume dédié au holdout ; il déclare seulement les volumes PostgreSQL et état applicatif. La configuration du Dockerfile donne UID/GID 10001:10001 aux services applicatifs construits depuis cette image, mais l'UID/GID des processus, les montages et permissions de l'hôte réel restent à relever sur le déploiement effectif.
+
+Référence détaillée : [revue UID/GID et montages R211 du 15 décembre 2026](R211-PRODUCTION-UID-GID-AND-MOUNT-REVIEW-2026-12-15.md).
+
+### R214 — fournisseurs de marché
+
+Massive est opt-in et désactivé par défaut dans `app.py`. L'adaptateur Massive du paquet consomme des historiques journaliers, pas un flux NBBO/BBO. Twelve Data ne fournit ici qu'une série temporelle journalière. Les droits d'affichage/redistribution SaaS doivent être prouvés par les accords fournisseurs ; les plans individuels ne suffisent pas pour exposer des données brutes à des clients. Aucun fournisseur n'a été activé par cette revue.
+
+Référence détaillée : [revue de licences fournisseurs R214 du 15 décembre 2026](R214-MARKET-DATA-LICENSING-REVIEW-2026-12-15.md).
+
+### Statut de la revue manuelle
+
+Le périmètre statique courant reste **MANUAL_REVIEW_REQUIRED** : 74 routes candidates, 27 candidats de modèles et 509 sorties externes candidates. Les routes client dédiées ont des contrôles ciblés et testés, mais la revue de chaque route, modèle et sortie n'est pas terminée. Les vérifications proxy/TLS/CORS/CSRF sur hôte réel, l'attestation des volumes/UID/GID de production, la revue indépendante et les validations sécurité/confidentialité restent des portes de sortie.
+
+Aucune activation de l'API client, aucun KMS réel, aucune migration Neon, aucun déploiement, aucun fournisseur de marché réel, aucun ordre Paper/Live et aucune fusion de PR n'ont été effectués par cette actualisation.
