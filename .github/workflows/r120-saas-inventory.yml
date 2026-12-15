@@ -1144,14 +1144,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # This is the complete R218 patch, including the asynchronous enqueue boundary.
+          # Do not apply the historical async delta separately.
           patch_file="$GITHUB_WORKSPACE/ci/patches/r218-customer-paper-api-routes.patch"
           test -s "$patch_file"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
-          async_patch="$GITHUB_WORKSPACE/ci/patches/r218-customer-paper-async-dispatch.patch"
-          test -s "$async_patch"
-          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$async_patch"
-          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$async_patch"
           cd "$TRADER_PRO_SOURCE"
           python -m py_compile routers/customer_api_v1.py tests/test_r120_b2_d_customer_api.py
           PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q tests/test_r120_b2_d_customer_api.py
