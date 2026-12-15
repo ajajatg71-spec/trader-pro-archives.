@@ -1140,6 +1140,19 @@ jobs:
             tests/test_r217_customer_broker_credentials.py
           echo "R217-B2/B3 account-scoped Paper snapshots/orders/fills, exact parent linkage, idempotency, precision and atomic rollback passed; full accounting reconciliation remains explicitly incomplete." >> "$GITHUB_STEP_SUMMARY"
 
+      - name: R218 validate customer Paper API provisioning and sync boundary
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch_file="$GITHUB_WORKSPACE/ci/patches/r218-customer-paper-api-routes.patch"
+          test -s "$patch_file"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          cd "$TRADER_PRO_SOURCE"
+          python -m py_compile routers/customer_api_v1.py tests/test_r120_b2_d_customer_api.py
+          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q tests/test_r120_b2_d_customer_api.py
+          echo "R218 customer Paper provisioning/sync routes are opt-in by service injection, session/CSRF/rate-limit protected, owner scoped, and secret-minimizing; reconciliation remains explicitly incomplete." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Validate full Alembic chain on isolated PostgreSQL ${{ matrix.postgres_version }}
         shell: bash
         run: |
