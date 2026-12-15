@@ -31,7 +31,7 @@
  ) -> APIRouter:
      """Construct an isolated customer router; caller must not mount pre-B2-E.
  
-@@ -129,6 +137,8 @@
+@@ -129,5 +137,7 @@
      limiter fails closed. Production wiring must use the PostgreSQL-backed
      """
 +    if (paper_credential_service is None) != (paper_sync_service is None):
