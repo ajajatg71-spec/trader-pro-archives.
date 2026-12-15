@@ -116,7 +116,7 @@
 +                        "reconciliation_complete": False}
 +            except Exception:
 +                raise HTTPException(503, "Synchronisation Paper indisponible") from None
- 
++
      @router.get("/research/families")
      def list_research_families(
          request: Request,
@@ -126,8 +126,8 @@
      assert 'session_factory=CUSTOMER_DATA_SESSION_FACTORY' in app_source
      assert 'auth_session_factory=DB_SESSION_FACTORY' in app_source
      assert 'reserve_api_attempt=DB_ORDER_REPOSITORY.reserve_user_auth_attempt' in app_source
- 
- 
++
++
 +def test_r218_paper_routes_are_absent_without_explicit_control_plane_services(customer_api_env):
 +    client_a, _, _, _, _, _, ids = customer_api_env
 +    # Assert at the HTTP boundary rather than inspecting framework internals:
@@ -218,18 +218,18 @@
 +    )
 +    assert missing_csrf.status_code == 403
 +    assert sync.calls == []
-
-    foreign = client_b.post(
-        f"/api/customer/v1/accounts/{ids['account_a']}/sync",
-        headers={"Origin": ORIGIN, "X-CSRF-Token": csrf_b},
-    )
-    assert foreign.status_code == 404
-    assert sync.calls == []
-
-    accepted = client_a.post(
-        f"/api/customer/v1/accounts/{ids['account_a']}/sync", json={},
-        headers={"Origin": ORIGIN, "X-CSRF-Token": csrf_a},
-    )
-    assert accepted.status_code == 202
-    assert accepted.json() == {"status": "accepted", "job_id": "paper-sync-job-001", "reconciliation_complete": False}
-    assert sync.calls == [{"trading_account_id": uuid.UUID(ids["account_a"])}]
++
++    foreign = client_b.post(
++        f"/api/customer/v1/accounts/{ids['account_a']}/sync",
++        headers={"Origin": ORIGIN, "X-CSRF-Token": csrf_b},
++    )
++    assert foreign.status_code == 404
++    assert sync.calls == []
++
++    accepted = client_a.post(
++        f"/api/customer/v1/accounts/{ids['account_a']}/sync", json={},
++        headers={"Origin": ORIGIN, "X-CSRF-Token": csrf_a},
++    )
++    assert accepted.status_code == 202
++    assert accepted.json() == {"status": "accepted", "job_id": "paper-sync-job-001", "reconciliation_complete": False}
++    assert sync.calls == [{"trading_account_id": uuid.UUID(ids["account_a"])}]
