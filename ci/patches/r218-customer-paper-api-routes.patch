@@ -1,0 +1,234 @@
+--- a/routers/customer_api_v1.py
++++ b/routers/customer_api_v1.py
+@@ -17,7 +17,7 @@
+ import uuid
+ 
+ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+-from pydantic import BaseModel, Field
++from pydantic import BaseModel, Field, SecretStr
+ from sqlalchemy import select
+ from sqlalchemy.orm import load_only
+ from sqlalchemy.orm import Session
+@@ -47,6 +47,12 @@
+ )
+ 
+ 
++class CustomerPaperCredentialPayload(BaseModel):
++    provider_account_id: str = Field(min_length=1, max_length=128)
++    api_key_id: SecretStr
++    api_secret_key: SecretStr
++
++
+ class CustomerResearchPreregisterPayload(BaseModel):
+     study: str = Field(min_length=1, max_length=120)
+     universe: list[str] = Field(min_length=1, max_length=500)
+@@ -122,6 +128,8 @@
+     reserve_api_attempt,
+     client_ip,
+     auth_session_factory=None,
++    paper_credential_service=None,
++    paper_sync_service=None,
+ ) -> APIRouter:
+     """Construct an isolated customer router; caller must not mount pre-B2-E.
+ 
+@@ -129,6 +137,8 @@
+     limiter fails closed. A missing or failing persistent limiter fails closed.
+     """
++    if (paper_credential_service is None) != (paper_sync_service is None):
++        raise ValueError("Customer Paper services must be injected together")
+     router = APIRouter(prefix="/api/customer/v1", tags=["customer-api-v1"])
+     configured_origin = normalize_customer_origin(customer_origin)
+     auth_factory = auth_session_factory or session_factory
+@@ -344,6 +354,84 @@
+         ).all()
+         return {"items": [_snapshot_payload(row) for row in rows], "since": start.isoformat(), "until": end.isoformat(), "limit": limit}
+ 
++    # R218: Paper provisioning and synchronization are mounted only when the
++    # trusted control-plane services are explicitly injected by deployment.
++    # The customer runtime DB role is never used to read credential envelopes.
++    if paper_credential_service is not None and paper_sync_service is not None:
++        @router.post("/accounts/{account_id}/paper-credentials", status_code=status.HTTP_202_ACCEPTED)
++        def provision_paper_credentials(
++            account_id: str,
++            payload: CustomerPaperCredentialPayload,
++            request: Request,
++            principal=Depends(principal_dependency),
++        ):
++            apply_rate_limit(request, principal, scope="paper:provision", limit=5)
++            try:
++                account_uuid = uuid.UUID(account_id)
++                owner_uuid = uuid.UUID(principal.user_id)
++            except (TypeError, ValueError, AttributeError):
++                raise HTTPException(404, "Compte introuvable") from None
++            try:
++                with auth_factory() as auth_db:
++                    require_customer_csrf(
++                        request, auth_db, user_id=principal.user_id,
++                        session_id=principal.session_id, customer_origin=configured_origin,
++                    )
++            except HTTPException:
++                raise
++            except Exception as exc:
++                raise HTTPException(503, "Service CSRF indisponible") from exc
++            try:
++                result = paper_credential_service.provision_paper_credentials(
++                    owner_user_id=owner_uuid,
++                    trading_account_id=account_uuid,
++                    provider_account_id=payload.provider_account_id,
++                    api_key_id=payload.api_key_id.get_secret_value(),
++                    api_secret_key=payload.api_secret_key.get_secret_value(),
++                )
++                if not isinstance(result, dict) or result.get("status") != "active":
++                    raise RuntimeError("Unexpected Paper provisioning result")
++                return {"status": "accepted", "environment": "paper"}
++            except Exception:
++                # Never echo credential-provider errors or secret-bearing payloads.
++                raise HTTPException(409, "Association du compte Paper impossible") from None
++
++        @router.post("/accounts/{account_id}/sync", status_code=status.HTTP_202_ACCEPTED)
++        def synchronize_paper_account(
++            account_id: str,
++            request: Request,
++            principal=Depends(principal_dependency),
++            db: Session = Depends(db_dependency),
++        ):
++            apply_rate_limit(request, principal, scope="paper:sync", limit=6)
++            context = account_context(db, principal, account_id)
++            try:
++                with auth_factory() as auth_db:
++                    require_customer_csrf(
++                        request, auth_db, user_id=principal.user_id,
++                        session_id=principal.session_id, customer_origin=configured_origin,
++                    )
++            except HTTPException:
++                raise
++            except Exception as exc:
++                raise HTTPException(503, "Service CSRF indisponible") from exc
++            try:
++                result = paper_sync_service.sync_account(
++                    trading_account_id=context.trading_account_id,
++                )
++                if not isinstance(result, dict) or result.get("status") != "succeeded":
++                    raise RuntimeError("Unexpected Paper synchronization result")
++                return {
++                    "status": "accepted",
++                    "captured_at": result.get("captured_at"),
++                    "positions_saved": result.get("positions_saved", 0),
++                    "orders_seen": result.get("orders_seen", 0),
++                    "fills_seen": result.get("fills_seen", 0),
++                    "reconciliation_complete": False,
++                }
++            except Exception:
++                raise HTTPException(503, "Synchronisation Paper indisponible") from None
++
+     @router.get("/research/families")
+     def list_research_families(
+         request: Request,
+--- a/tests/test_r120_b2_d_customer_api.py
++++ b/tests/test_r120_b2_d_customer_api.py
+@@ -316,3 +316,105 @@
+     assert 'session_factory=CUSTOMER_DATA_SESSION_FACTORY' in app_source
+     assert 'auth_session_factory=DB_SESSION_FACTORY' in app_source
+     assert 'reserve_api_attempt=DB_ORDER_REPOSITORY.reserve_user_auth_attempt' in app_source
++
++
++def test_r218_paper_routes_are_absent_without_explicit_control_plane_services(customer_api_env):
++    client_a, _, _, _, _, _, _ = customer_api_env
++    paths = {route.path for route in client_a.app.routes}
++    assert "/api/customer/v1/accounts/{account_id}/paper-credentials" not in paths
++    assert "/api/customer/v1/accounts/{account_id}/sync" not in paths
++
++
++def test_r218_paper_provisioning_requires_csrf_and_never_echoes_credentials(customer_api_env):
++    client_a, client_b, csrf_a, csrf_b, factory, rate_calls, ids = customer_api_env
++
++    class CredentialService:
++        calls = []
++        def provision_paper_credentials(self, **kwargs):
++            self.calls.append(kwargs)
++            if str(kwargs["owner_user_id"]) != ids["user_a"] or str(kwargs["trading_account_id"]) != ids["account_a"]:
++                raise ValueError("owner mismatch")
++            return {"status": "active"}
++
++    class SyncService:
++        def sync_account(self, **kwargs):
++            return {"status": "succeeded", "captured_at": "2026-12-15T12:00:00+00:00",
++                    "positions_saved": 1, "orders_seen": 2, "fills_seen": 1,
++                    "reconciliation_complete": False}
++
++    credentials = CredentialService()
++    client_a.app.include_router(create_customer_api_v1_router(
++        session_factory=factory, auth_session_factory=factory,
++        customer_origin=ORIGIN, reserve_api_attempt=lambda key, **kwargs: True,
++        client_ip=lambda request: request.client.host if request.client else "?",
++        paper_credential_service=credentials, paper_sync_service=SyncService(),
++    ))
++    payload = {"provider_account_id": "paper-provider-001", "api_key_id": "PKTEST-API-KEY-001",
++               "api_secret_key": "TEST-SECRET-KEY-001"}
++    missing_csrf = client_a.post(
++        f"/api/customer/v1/accounts/{ids['account_a']}/paper-credentials",
++        json=payload, headers={"Origin": ORIGIN},
++    )
++    assert missing_csrf.status_code == 403
++    assert credentials.calls == []
++
++    accepted = client_a.post(
++        f"/api/customer/v1/accounts/{ids['account_a']}/paper-credentials",
++        json=payload, headers={"Origin": ORIGIN, "X-CSRF-Token": csrf_a},
++    )
++    assert accepted.status_code == 202
++    assert accepted.json() == {"status": "accepted", "environment": "paper"}
++    assert "TEST-SECRET-KEY-001" not in accepted.text
++    assert credentials.calls[0]["owner_user_id"] == uuid.UUID(ids["user_a"])
++    assert credentials.calls[0]["api_secret_key"] == "TEST-SECRET-KEY-001"
++
++    foreign = client_b.post(
++        f"/api/customer/v1/accounts/{ids['account_a']}/paper-credentials",
++        json=payload, headers={"Origin": ORIGIN, "X-CSRF-Token": csrf_b},
++    )
++    assert foreign.status_code == 409
++    assert "TEST-SECRET-KEY-001" not in foreign.text
++
++
++def test_r218_paper_sync_is_owner_scoped_csrf_protected_and_reports_incomplete_reconciliation(customer_api_env):
++    client_a, client_b, csrf_a, csrf_b, factory, _, ids = customer_api_env
++
++    class CredentialService:
++        def provision_paper_credentials(self, **kwargs):
++            return {"status": "active"}
++
++    class SyncService:
++        calls = []
++        def sync_account(self, **kwargs):
++            self.calls.append(kwargs)
++            return {"status": "succeeded", "captured_at": "2026-12-15T12:00:00+00:00",
++                    "positions_saved": 1, "orders_seen": 2, "fills_seen": 1,
++                    "reconciliation_complete": False}
++
++    sync = SyncService()
++    client_a.app.include_router(create_customer_api_v1_router(
++        session_factory=factory, auth_session_factory=factory,
++        customer_origin=ORIGIN, reserve_api_attempt=lambda key, **kwargs: True,
++        client_ip=lambda request: request.client.host if request.client else "?",
++        paper_credential_service=CredentialService(), paper_sync_service=sync,
++    ))
++    missing_csrf = client_a.post(
++        f"/api/customer/v1/accounts/{ids['account_a']}/sync", json={}, headers={"Origin": ORIGIN},
++    )
++    assert missing_csrf.status_code == 403
++    assert sync.calls == []
++
++    foreign = client_b.post(
++        f"/api/customer/v1/accounts/{ids['account_a']}/sync",
++        headers={"Origin": ORIGIN, "X-CSRF-Token": csrf_b},
++    )
++    assert foreign.status_code == 404
++    assert sync.calls == []
++
++    accepted = client_a.post(
++        f"/api/customer/v1/accounts/{ids['account_a']}/sync", json={},
++        headers={"Origin": ORIGIN, "X-CSRF-Token": csrf_a},
++    )
++    assert accepted.status_code == 202
++    assert accepted.json()["reconciliation_complete"] is False
++    assert sync.calls == [{"trading_account_id": uuid.UUID(ids["account_a"])}]
