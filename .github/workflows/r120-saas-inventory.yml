@@ -1492,7 +1492,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cid="$(docker ps --format '{{.ID}} {{.Image}}' | awk '$2 ~ /^postgres:/ {print $1; exit}')"
+          cid="$(docker ps --format '{{.ID}} {{.Image}}' | awk '$2 ~ /(^|\/)postgres:/ {print $1; exit}')"
           test -n "$cid"
           server_major="$(docker exec "$cid" psql -U postgres -d traderpro -Atqc "SELECT current_setting('server_version_num')::integer / 10000")"
           test "$server_major" = "$POSTGRES_EXPECTED_MAJOR"
