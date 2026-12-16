@@ -1159,14 +1159,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          patch_payload="$RUNNER_TEMP/r219-customer-paper-sync-queue.patch.gz.b64"
-          patch_gz="$RUNNER_TEMP/r219-customer-paper-sync-queue.patch.gz"
-          patch_file="$RUNNER_TEMP/r219-customer-paper-sync-queue.patch"
-          cat "$GITHUB_WORKSPACE"/ci/patches/r219-customer-paper-sync-queue.patch.gz.b64.part-* > "$patch_payload"
-          test -s "$patch_payload"
-          base64 --decode "$patch_payload" > "$patch_gz"
-          gzip --test "$patch_gz"
-          gzip -dc "$patch_gz" > "$patch_file"
+          patch_file="$GITHUB_WORKSPACE/ci/patches/r219-customer-paper-sync-queue.patch"
+          test -s "$patch_file"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
           cd "$TRADER_PRO_SOURCE"
