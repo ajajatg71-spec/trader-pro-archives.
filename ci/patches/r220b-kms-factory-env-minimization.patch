@@ -1,6 +1,6 @@
 --- a/customer_paper_runtime.py
 +++ b/customer_paper_runtime.py
-@@ -12,6 +12,7 @@
+@@ -10,6 +10,7 @@
  import os
  import re
  from collections.abc import Mapping
@@ -8,8 +8,7 @@
  
  from customer_broker_credentials import (
      AlpacaPaperCredentialVerifier,
-@@ -36,8 +37,13 @@
-     try:
+@@ -34,8 +35,14 @@
          factory = getattr(importlib.import_module(module_name), factory_name)
          if not callable(factory):
              raise TypeError
