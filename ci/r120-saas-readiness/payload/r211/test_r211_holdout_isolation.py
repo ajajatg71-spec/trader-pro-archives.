@@ -43,7 +43,7 @@ def test_r211_synthetic_holdout_volume_is_isolated(tmp_path):
         _docker("volume", "create", volume)
         # Initialize a separate Docker-managed volume, then lock ownership and modes.
         _docker("run", "--rm", "--user", "0:0", "--mount",
-                f"type=volume,source={volume},target=/vault", "alpine:3.20",
+                f"type=volume,source={volume},target=/vault", "public.ecr.aws/docker/library/alpine:3.20",
                 "sh", "-ec",
                 "printf '%s\\n' 'TRADER-PRO-R211-SYNTHETIC-CANARY-NOT-REAL-HOLDOUT' > /vault/canary.bin; "
                 "chown 21001:21001 /vault /vault/canary.bin; "
@@ -55,7 +55,7 @@ def test_r211_synthetic_holdout_volume_is_isolated(tmp_path):
         # Evaluator gets the volume read-only under its own non-root UID.
         _docker("create", "--name", evaluator_name, "--user", "21001:21001",
                 "--mount", f"type=volume,source={volume},target=/holdout,readonly",
-                "alpine:3.20", "sh", "-ec",
+                "public.ecr.aws/docker/library/alpine:3.20", "sh", "-ec",
                 "test \"$(id -u)\" = 21001; "
                 "sha256sum /holdout/canary.bin; "
                 "if touch /holdout/should-not-write 2>/dev/null; then exit 31; fi")
@@ -72,7 +72,7 @@ def test_r211_synthetic_holdout_volume_is_isolated(tmp_path):
 
         # Normal research worker receives no mount at all.
         _docker("create", "--name", worker_name, "--user", "21002:21002",
-                "alpine:3.20", "sh", "-ec",
+                "public.ecr.aws/docker/library/alpine:3.20", "sh", "-ec",
                 "test \"$(id -u)\" = 21002; test ! -e /holdout/canary.bin; echo UNMOUNTED")
         worker = json.loads(_docker("inspect", worker_name).stdout)[0]
         assert worker.get("Mounts", []) == []
@@ -86,7 +86,7 @@ def test_r211_synthetic_holdout_volume_is_isolated(tmp_path):
         # the separate UID cannot traverse the evaluator-owned 0500 directory.
         _docker("create", "--name", probe_name, "--user", "21002:21002",
                 "--mount", f"type=volume,source={volume},target=/holdout,readonly",
-                "alpine:3.20", "sh", "-ec",
+                "public.ecr.aws/docker/library/alpine:3.20", "sh", "-ec",
                 "if cat /holdout/canary.bin >/dev/null 2>/tmp/r211-denied; then exit 32; fi; "
                 "grep -qi 'permission denied' /tmp/r211-denied; echo ACCESS_DENIED")
         probe_out = _docker("start", "--attach", probe_name).stdout.strip()
