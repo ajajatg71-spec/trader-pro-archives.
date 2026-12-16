@@ -1184,6 +1184,28 @@ jobs:
             tests/test_r120_b2_d_customer_api.py
           echo "R219 dedicated Paper queue/worker unit and R217/R218 regression tests passed; the PostgreSQL role/RLS/concurrency proof runs after the full Alembic chain." >> "$GITHUB_STEP_SUMMARY"
 
+      - name: R220 build fail-closed customer Paper runtime injection
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch_file="$GITHUB_WORKSPACE/ci/patches/r220-customer-paper-runtime-injection.patch"
+          test -s "$patch_file"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          install -D "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/test_r220_customer_paper_runtime.py" "$TRADER_PRO_SOURCE/tests/test_r220_customer_paper_runtime.py"
+          cd "$TRADER_PRO_SOURCE"
+          python -m py_compile customer_paper_runtime.py app.py tests/test_r220_customer_paper_runtime.py
+          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q \
+            tests/test_r220_customer_paper_runtime.py \
+            tests/test_customer_paper_worker_runtime.py \
+            tests/test_customer_paper_sync_queue.py \
+            tests/test_customer_paper_sync_worker.py \
+            tests/test_r217_customer_broker_credentials.py \
+            tests/test_customer_paper_sync.py \
+            tests/test_r120_b2_d_customer_api.py \
+            tests/test_r120_b2_g_deployment_preflight.py
+          echo "R220 Paper control-service injection is opt-in, requires the isolated customer API and an external EnvelopeKeyManager; no real KMS or broker operation is performed in CI." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Validate full Alembic chain on isolated PostgreSQL ${{ matrix.postgres_version }}
         shell: bash
         run: |
