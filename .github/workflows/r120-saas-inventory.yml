@@ -1481,6 +1481,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          cd "$TRADER_PRO_SOURCE"
           export TRADER_CUSTOMER_PAPER_WORKER_DATABASE_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(36))')"
           echo "::add-mask::$TRADER_CUSTOMER_PAPER_WORKER_DATABASE_PASSWORD"
           python scripts/provision_customer_paper_worker_role.py
