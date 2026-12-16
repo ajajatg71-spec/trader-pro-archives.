@@ -378,7 +378,7 @@ new file mode 100644
 index 0000000..b2d8a9f
 --- /dev/null
 +++ b/customer_paper_sync_queue.py
-@@ -0,0 +1,456 @@
+@@ -0,0 +1,463 @@
 +"""Durable, fenced queue for account-scoped customer Alpaca Paper reads.
 +
 +Queue rows contain identifiers and aggregate result counts only. Credentials,
