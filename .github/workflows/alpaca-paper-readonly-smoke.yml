@@ -1,32 +1,70 @@
 name: Trader Pro Alpaca Paper Read-only Smoke
 
 on:
-  # Manual only: operator selects the validation branch after PAPER secrets
-  # are configured. Never expose broker credentials on ordinary push events.
+  # Manual only: run against the exact, successful R120 reconstructed source
+  # for this branch. No broker credentials are exposed on push events.
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   alpaca-paper-readonly:
-    name: Verify Alpaca Paper connectivity without trading
+    name: Verify Trader Pro Alpaca Paper connectivity without trading
     if: github.ref == 'refs/heads/ci/r120-saas-readiness'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Checkout the selected validation ref
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref }}
+          ref: ${{ github.sha }}
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Read-only Alpaca Paper API smoke test
+      - name: Download the exact successful R120 source artifact
         env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          response="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/r120-saas-inventory.yml/runs?branch=${GITHUB_REF_NAME}&status=success&per_page=1")"
+          run_id="$(printf '%s' "$response" | jq -r '.workflow_runs[0].id // empty')"
+          run_sha="$(printf '%s' "$response" | jq -r '.workflow_runs[0].head_sha // empty')"
+          if [[ -z "$run_id" || "$run_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::No successful R120 source artifact exists for this exact commit."
+            exit 1
+          fi
+
+          artifact_dir="$RUNNER_TEMP/r120-source-artifact"
+          source_dir="$RUNNER_TEMP/trader-pro-source"
+          mkdir -p "$artifact_dir" "$source_dir"
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" \
+            --name trader-pro-r120-complete-source-pg18 --dir "$artifact_dir"
+          test -s "$artifact_dir/r120-complete-source.tar.gz"
+          test -s "$artifact_dir/r120-complete-source.tar.gz.sha256"
+          (
+            cd "$artifact_dir"
+            sha256sum --check r120-complete-source.tar.gz.sha256
+          )
+          tar -xzf "$artifact_dir/r120-complete-source.tar.gz" -C "$source_dir"
+          test -s "$source_dir/scripts/verify_alpaca_paper_readonly.py"
+          test -s "$source_dir/requirements.txt"
+          echo "TRADER_PRO_SOURCE=$source_dir" >> "$GITHUB_ENV"
+
+      - name: Install the pinned Trader Pro runtime dependencies
+        run: python -m pip install --disable-pip-version-check -r "$TRADER_PRO_SOURCE/requirements.txt"
+
+      - name: Read-only Alpaca Paper API smoke test through Trader Pro broker adapter
+        env:
+          BROKER: alpaca
+          ALPACA_BASE_URL: https://paper-api.alpaca.markets
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
-        run: python scripts/alpaca_paper_readonly_smoke.py
+        run: |
+          cd "$TRADER_PRO_SOURCE"
+          python scripts/verify_alpaca_paper_readonly.py
