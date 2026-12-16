@@ -13,8 +13,8 @@ R220 ajoute un point de composition fail-closed pour cette intégration. Il ne c
 
 ## Changements R220-A
 
-- Nouveau `customer_paper_runtime.py` : charge exclusivement un adaptateur `EnvelopeKeyManager` via `TRADER_CUSTOMER_PAPER_KEY_MANAGER_FACTORY=module:factory` ; le factory reçoit l'environnement de déploiement et doit fournir `generate_data_key` et `decrypt_data_key`.
-- Aucun repli sur `APCA_API_KEY_ID`, `APCA_API_SECRET_KEY`, fichier local, clé en clair ou broker global.
+- Nouveau `customer_paper_runtime.py` : charge exclusivement un adaptateur `EnvelopeKeyManager` via `TRADER_CUSTOMER_PAPER_KEY_MANAGER_FACTORY=module:factory` ; le factory reçoit uniquement une copie immuable des paramètres `TRADER_CUSTOMER_PAPER_KMS_*` et doit fournir `generate_data_key` et `decrypt_data_key`.
+- Aucun repli sur `APCA_API_KEY_ID`, `APCA_API_SECRET_KEY`, fichier local, clé en clair ou broker global. Les identifiants Alpaca, DSN et autres variables de l'application ne sont pas transmis comme arguments au factory KMS.
 - Le constructeur du control plane assemble `CustomerBrokerCredentialService` avec le vérificateur Alpaca Paper GET-only et le dispatcher de la file durable R219.
 - Un factory compatible avec l'entrypoint R219 construit le `CustomerPaperReadOnlySyncService` à partir d'une session de contrôle fournie par l'orchestrateur.
 - `app.py` lit `TRADER_CUSTOMER_PAPER_SERVICES_ENABLED`, désactivé par défaut. Toute valeur invalide fait échouer le démarrage. L'activation est refusée si l'API client isolée n'est pas activée. Lorsque la fonction est activée, le credential service et le dispatcher sont injectés ensemble ; sinon, les routes de provisionnement et de synchronisation restent non montées.
