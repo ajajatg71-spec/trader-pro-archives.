@@ -18,7 +18,7 @@ R220 ajoute un point de composition fail-closed pour cette intégration. Il ne c
 - Le constructeur du control plane assemble `CustomerBrokerCredentialService` avec le vérificateur Alpaca Paper GET-only et le dispatcher de la file durable R219.
 - Un factory compatible avec l'entrypoint R219 construit le `CustomerPaperReadOnlySyncService` à partir d'une session de contrôle fournie par l'orchestrateur.
 - `app.py` lit `TRADER_CUSTOMER_PAPER_SERVICES_ENABLED`, désactivé par défaut. Toute valeur invalide fait échouer le démarrage. L'activation est refusée si l'API client isolée n'est pas activée. Lorsque la fonction est activée, le credential service et le dispatcher sont injectés ensemble ; sinon, les routes de provisionnement et de synchronisation restent non montées.
-- `compose.yaml` transmet le flag et la référence KMS au seul service client isolé, avec `false` et vide par défaut.
+- `compose.yaml` transmet le flag et la référence KMS au seul service client isolé, avec `false` et vide par défaut. Le patch ne modifie pas `.env.example`, dont le contenu a déjà évolué dans les incréments antérieurs.
 
 ## Validation locale ciblée
 
