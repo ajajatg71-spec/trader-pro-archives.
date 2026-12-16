@@ -1,0 +1,28 @@
+--- a/customer_paper_runtime.py
++++ b/customer_paper_runtime.py
+@@ -12,6 +12,7 @@
+ import os
+ import re
+ from collections.abc import Mapping
++from types import MappingProxyType
+ 
+ from customer_broker_credentials import (
+     AlpacaPaperCredentialVerifier,
+@@ -36,8 +37,13 @@
+     try:
+         factory = getattr(importlib.import_module(module_name), factory_name)
+         if not callable(factory):
+             raise TypeError
+-        # Factory contract: factory(env=<read-only deployment mapping>) -> KMS adapter.
+-        manager = factory(env=source)
++        # Only KMS-namespaced settings cross the adapter boundary. The mapping
++        # is copied and immutable; Alpaca, application and database secrets are
++        # deliberately excluded from the factory arguments.
++        kms_settings = MappingProxyType({
++            key: value for key, value in source.items()
++            if key.startswith("TRADER_CUSTOMER_PAPER_KMS_")
++        })
++        manager = factory(env=kms_settings)
+         if (not callable(getattr(manager, "generate_data_key", None))
+                 or not callable(getattr(manager, "decrypt_data_key", None))):
+             raise TypeError
