@@ -1155,6 +1155,41 @@ jobs:
           PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q tests/test_r120_b2_d_customer_api.py
           echo "R218 customer Paper provisioning/sync routes are opt-in by service injection, session/CSRF/rate-limit protected, owner scoped, and secret-minimizing; reconciliation remains explicitly incomplete." >> "$GITHUB_STEP_SUMMARY"
 
+      - name: R219 install durable customer Paper sync queue and worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch_payload="$RUNNER_TEMP/r219-customer-paper-sync-queue.patch.gz.b64"
+          patch_gz="$RUNNER_TEMP/r219-customer-paper-sync-queue.patch.gz"
+          patch_file="$RUNNER_TEMP/r219-customer-paper-sync-queue.patch"
+          cat "$GITHUB_WORKSPACE"/ci/patches/r219-customer-paper-sync-queue.patch.gz.b64.part-* > "$patch_payload"
+          test -s "$patch_payload"
+          base64 --decode "$patch_payload" > "$patch_gz"
+          gzip --test "$patch_gz"
+          gzip -dc "$patch_gz" > "$patch_file"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          cd "$TRADER_PRO_SOURCE"
+          python -m py_compile \
+            customer_paper_sync_queue.py customer_paper_sync_worker.py \
+            customer_paper_sync.py customer_broker_credentials.py \
+            routers/customer_api_v1.py db/models.py \
+            alembic/versions/b219d7e4c801_customer_paper_sync_queue.py \
+            scripts/run_customer_paper_sync_worker.py \
+            scripts/provision_customer_paper_worker_role.py \
+            scripts/probe_customer_paper_worker_health.py \
+            tests/test_customer_paper_sync_queue.py \
+            tests/test_customer_paper_sync_worker.py \
+            tests/test_customer_paper_sync_queue_postgres.py
+          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q \
+            tests/test_customer_paper_sync_queue.py \
+            tests/test_customer_paper_sync_worker.py \
+            tests/test_customer_paper_sync.py \
+            tests/test_r217_customer_reconciliation_persistence.py \
+            tests/test_r217_customer_broker_credentials.py \
+            tests/test_r120_b2_d_customer_api.py
+          echo "R219 dedicated Paper queue/worker unit and R217/R218 regression tests passed; the PostgreSQL role/RLS/concurrency proof runs after the full Alembic chain." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Validate full Alembic chain on isolated PostgreSQL ${{ matrix.postgres_version }}
         shell: bash
         run: |
@@ -1212,7 +1247,7 @@ jobs:
           from sqlalchemy import create_engine, inspect, text
           cfg = Config("alembic.ini")
           script = ScriptDirectory.from_config(cfg)
-          assert script.get_current_head() == "a120c0ffee01", script.get_heads()
+          assert script.get_current_head() == "b219d7e4c801", script.get_heads()
           engine = create_engine(os.environ["DATABASE_URL"])
           with engine.connect() as conn:
               server_version_num = int(conn.exec_driver_sql("SHOW server_version_num").scalar_one())
@@ -1220,8 +1255,57 @@ jobs:
               expected_major = int(os.environ["POSTGRES_EXPECTED_MAJOR"])
               assert actual_major == expected_major, (actual_major, expected_major)
           inspector = inspect(engine)
-          required = {"users", "trading_accounts", "broker_credentials", "user_sessions", "customer_action_tokens", "customer_email_outbox", "customer_worker_heartbeats", "customer_export_jobs", "research_continuous_portfolio_states"}
+          required = {"users", "trading_accounts", "broker_credentials", "user_sessions", "customer_action_tokens", "customer_email_outbox", "customer_worker_heartbeats", "customer_export_jobs", "research_continuous_portfolio_states", "customer_paper_sync_jobs", "customer_paper_worker_heartbeats"}
           assert required <= set(inspector.get_table_names())
+          paper_job_columns = {c["name"] for c in inspector.get_columns("customer_paper_sync_jobs")}
+          assert {"id", "owner_user_id", "trading_account_id", "status", "attempt_count", "available_at", "lease_owner", "lease_token", "lease_expires_at", "last_worker_id", "failure_code", "captured_at", "positions_saved", "orders_seen", "fills_seen"} <= paper_job_columns
+          assert not ({"api_key", "api_secret", "secret_key", "payload", "raw_payload", "provider_response", "raw_exception"} & paper_job_columns)
+          paper_job_checks = {c["name"] for c in inspector.get_check_constraints("customer_paper_sync_jobs")}
+          assert {"ck_customer_paper_sync_jobs_status", "ck_customer_paper_sync_jobs_attempt_count", "ck_customer_paper_sync_jobs_lease_state", "ck_customer_paper_sync_jobs_failure_code", "ck_customer_paper_sync_jobs_success_state"} <= paper_job_checks
+          paper_job_indexes = {x["name"] for x in inspector.get_indexes("customer_paper_sync_jobs")}
+          assert {"ix_customer_paper_sync_jobs_due", "ix_customer_paper_sync_jobs_lease", "ix_customer_paper_sync_jobs_owner", "uq_customer_paper_sync_jobs_one_active_per_account"} <= paper_job_indexes
+          paper_heartbeat_columns = {c["name"] for c in inspector.get_columns("customer_paper_worker_heartbeats")}
+          assert {"worker_id", "status", "last_started_at", "last_heartbeat_at", "last_completed_at", "last_batch_claimed", "last_batch_succeeded", "last_batch_retry", "last_batch_failed", "last_batch_lease_lost", "last_error_code"} <= paper_heartbeat_columns
+          assert not ({"owner_user_id", "email", "recipient", "payload", "raw_exception"} & paper_heartbeat_columns)
+          with engine.connect() as conn:
+              for table in ("customer_paper_sync_jobs", "customer_paper_worker_heartbeats"):
+                  paper_rls = conn.execute(text("""
+                      SELECT relrowsecurity, relforcerowsecurity
+                      FROM pg_class WHERE oid = CAST(:table AS regclass)
+                  """), {"table": "public." + table}).one()
+                  assert tuple(paper_rls) == (True, True), (table, paper_rls)
+              paper_policies = set(conn.execute(text("""
+                  SELECT policyname FROM pg_policies
+                  WHERE schemaname='public' AND tablename='customer_paper_sync_jobs'
+              """)).scalars().all())
+              assert {"r219_legacy_operator_compat", "r219_paper_worker_select", "r219_paper_worker_update"} <= paper_policies, paper_policies
+              paper_heartbeat_policies = set(conn.execute(text("""
+                  SELECT policyname FROM pg_policies
+                  WHERE schemaname='public' AND tablename='customer_paper_worker_heartbeats'
+              """)).scalars().all())
+              assert {"r219_legacy_operator_compat", "r219_paper_worker_heartbeat_self"} <= paper_heartbeat_policies, paper_heartbeat_policies
+              paper_worker_flags = conn.execute(text("""
+                  SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolbypassrls
+                  FROM pg_roles WHERE rolname='trader_customer_paper_worker'
+              """)).one()
+              assert tuple(paper_worker_flags) == (False, False, False, False, False, False), paper_worker_flags
+              assert conn.scalar(text("SELECT has_table_privilege('trader_legacy_operator_runtime', 'public.customer_paper_sync_jobs', 'SELECT')"))
+              assert conn.scalar(text("SELECT has_table_privilege('trader_legacy_operator_runtime', 'public.customer_paper_sync_jobs', 'INSERT')"))
+              assert not conn.scalar(text("SELECT has_table_privilege('trader_legacy_operator_runtime', 'public.customer_paper_sync_jobs', 'UPDATE')"))
+              assert conn.scalar(text("SELECT has_table_privilege('trader_customer_paper_worker', 'public.customer_paper_sync_jobs', 'SELECT')"))
+              assert not conn.scalar(text("SELECT has_table_privilege('trader_customer_paper_worker', 'public.customer_paper_sync_jobs', 'DELETE')"))
+              assert not conn.scalar(text("SELECT has_column_privilege('trader_customer_paper_worker', 'public.users', 'password_hash', 'SELECT')"))
+              assert not conn.scalar(text("SELECT has_column_privilege('trader_customer_paper_worker', 'public.trading_accounts', 'display_name', 'SELECT')"))
+              assert not conn.scalar(text("SELECT has_table_privilege('trader_customer_email_worker', 'public.customer_paper_sync_jobs', 'SELECT')"))
+              paper_trigger = conn.scalar(text("""
+                  SELECT EXISTS (
+                    SELECT 1 FROM pg_trigger
+                    WHERE tgrelid='public.customer_paper_sync_jobs'::regclass
+                      AND tgname='trg_r219_customer_paper_sync_job_worker_transition'
+                      AND NOT tgisinternal
+                  )
+              """))
+              assert paper_trigger is True, paper_trigger
           with engine.connect() as conn:
               rls = conn.execute(text("""
                   SELECT relrowsecurity, relforcerowsecurity
@@ -1398,6 +1482,17 @@ jobs:
           python scripts/r120_customer_tenant_isolation.py
           python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py tests/test_r120_b2_account_ownership_schema.py tests/test_r120_b2_scoped_repositories.py tests/test_r120_b2_c_research_isolation.py tests/test_r120_b2_d_customer_api.py tests/test_hypothesis_registry.py tests/test_hypothesis_registry_persistence.py tests/test_research_registry_router.py tests/test_r120_b2_e_rls.py tests/test_r120_b2_f_customer_runtime.py tests/test_r120_b2_g_deployment_preflight.py tests/test_r120_d_account_lifecycle.py tests/test_r120_d3_d5_lifecycle.py tests/test_r120_d6_export.py tests/test_r120_e2_outbox_health.py tests/test_r120_d6_encrypted_export.py tests/test_r120_e3_worker_heartbeat.py tests/test_r120_e4_d6_export_jobs.py
 
+
+      - name: R219 PostgreSQL worker RLS, fencing and 50-writer concurrency proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          export TRADER_CUSTOMER_PAPER_WORKER_DATABASE_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(36))')"
+          echo "::add-mask::$TRADER_CUSTOMER_PAPER_WORKER_DATABASE_PASSWORD"
+          python scripts/provision_customer_paper_worker_role.py
+          python -m pytest -q tests/test_customer_paper_sync_queue_postgres.py
+          echo "R219 PostgreSQL role/RLS, immutable account/fill guards, 50 concurrent unique claims, lease renewal, token-fenced completion, bounded retry and exhausted-attempt recovery passed on PostgreSQL $POSTGRES_EXPECTED_MAJOR." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Backup, restore and verify the complete R120 schema on PostgreSQL ${{ matrix.postgres_version }}
         shell: bash
         run: |
@@ -1422,7 +1517,7 @@ jobs:
           try:
               with engine.connect() as conn:
                   version = conn.scalar(text("SELECT version_num FROM alembic_version"))
-                  assert version == "a120c0ffee01", version
+                  assert version == "b219d7e4c801", version
                   restored_major = int(conn.scalar(text("SHOW server_version_num"))) // 10000
                   assert restored_major == int(os.environ["POSTGRES_EXPECTED_MAJOR"])
                   tables = conn.execute(text("""
@@ -1441,6 +1536,8 @@ jobs:
                       "customer_email_outbox",
                       "customer_worker_heartbeats",
                       "customer_export_jobs",
+                      "customer_paper_sync_jobs",
+                      "customer_paper_worker_heartbeats",
                       "fills",
                       "operator_auth_attempts",
                       "operator_totp_state",
@@ -1548,6 +1645,44 @@ jobs:
                       name == "ix_customer_worker_heartbeats_last_heartbeat_at"
                       for name, _ in heartbeat_indexes
                   ), heartbeat_indexes
+                  paper_job_rls = conn.execute(text("""
+                      SELECT relrowsecurity, relforcerowsecurity
+                      FROM pg_class WHERE oid = 'public.customer_paper_sync_jobs'::regclass
+                  """)).one()
+                  assert tuple(paper_job_rls) == (True, True), paper_job_rls
+                  paper_heartbeat_rls = conn.execute(text("""
+                      SELECT relrowsecurity, relforcerowsecurity
+                      FROM pg_class WHERE oid = 'public.customer_paper_worker_heartbeats'::regclass
+                  """)).one()
+                  assert tuple(paper_heartbeat_rls) == (True, True), paper_heartbeat_rls
+                  paper_job_policies = set(conn.execute(text("""
+                      SELECT policyname FROM pg_policies
+                      WHERE schemaname='public' AND tablename='customer_paper_sync_jobs'
+                  """)).scalars().all())
+                  assert {"r219_legacy_operator_compat", "r219_paper_worker_select", "r219_paper_worker_update"} <= paper_job_policies, paper_job_policies
+                  paper_heartbeat_policies = set(conn.execute(text("""
+                      SELECT policyname FROM pg_policies
+                      WHERE schemaname='public' AND tablename='customer_paper_worker_heartbeats'
+                  """)).scalars().all())
+                  assert {"r219_legacy_operator_compat", "r219_paper_worker_heartbeat_self"} <= paper_heartbeat_policies, paper_heartbeat_policies
+                  paper_job_indexes = {item["name"] for item in restore_inspector.get_indexes("customer_paper_sync_jobs")}
+                  assert {"ix_customer_paper_sync_jobs_due", "ix_customer_paper_sync_jobs_lease", "ix_customer_paper_sync_jobs_owner", "uq_customer_paper_sync_jobs_one_active_per_account"} <= paper_job_indexes
+                  paper_worker_flags = conn.execute(text("""
+                      SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolbypassrls
+                      FROM pg_roles WHERE rolname='trader_customer_paper_worker'
+                  """)).one()
+                  assert tuple(paper_worker_flags) == (False, False, False, False, False, False), paper_worker_flags
+                  paper_worker_trigger = conn.scalar(text("""
+                      SELECT EXISTS (
+                        SELECT 1 FROM pg_trigger
+                        WHERE tgrelid = 'public.customer_paper_sync_jobs'::regclass
+                          AND tgname = 'trg_r219_customer_paper_sync_job_worker_transition'
+                          AND NOT tgisinternal
+                      )
+                  """))
+                  assert paper_worker_trigger is True, paper_worker_trigger
+                  assert conn.scalar(text("SELECT count(*) FROM customer_paper_sync_jobs")) >= 1
+                  assert conn.scalar(text("SELECT count(*) FROM customer_paper_worker_heartbeats")) >= 1
                   forced_rls = conn.scalar(text("""
                       SELECT count(*)
                       FROM pg_class c
@@ -1556,11 +1691,12 @@ jobs:
                         ('orders','fills','strategy_configs','account_snapshots',
                          'audit_events','risk_events','strategy_proposals',
                          'position_snapshots','broker_event_inbox','reconciliation_runs',
-                         'customer_export_jobs','customer_email_outbox','research_continuous_portfolio_states')
+                         'customer_export_jobs','customer_email_outbox','research_continuous_portfolio_states',
+                         'customer_paper_sync_jobs','customer_paper_worker_heartbeats')
                         AND c.relrowsecurity AND c.relforcerowsecurity
                   """))
-                  assert forced_rls == 13, forced_rls
-              print(f"PostgreSQL {restored_major}: R120/R165 backup/restore passed; Alembic head a120c0ffee01, durable continuous portfolio checkpoints, legacy rows, heartbeat/outbox/export-job RLS and indexes, and role grants verified.")
+                  assert forced_rls == 15, forced_rls
+              print(f"PostgreSQL {restored_major}: R120/R165/R219 backup/restore passed; Alembic head b219d7e4c801, legacy rows, continuous portfolio checkpoints, Paper queue/heartbeat FORCE RLS, fencing trigger, policies and indexes verified.")
           finally:
               engine.dispose()
           PY
