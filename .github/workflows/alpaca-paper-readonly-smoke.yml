@@ -1,8 +1,8 @@
 name: Trader Pro Alpaca Paper Read-only Smoke
 
 on:
-  # Manual only: run against the exact, successful R120 reconstructed source
-  # for this branch. No broker credentials are exposed on push events.
+  # Manual only: run against the exact successful R120 source, or reuse its
+  # artifact only when the sole later change is this workflow file.
   workflow_dispatch:
 
 permissions:
@@ -26,17 +26,33 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Download the exact successful R120 source artifact
+      - name: Download a checksum-verified R120 source artifact
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          response="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/r120-saas-inventory.yml/runs?branch=${GITHUB_REF_NAME}&status=success&per_page=1")"
-          run_id="$(printf '%s' "$response" | jq -r '.workflow_runs[0].id // empty')"
-          run_sha="$(printf '%s' "$response" | jq -r '.workflow_runs[0].head_sha // empty')"
-          if [[ -z "$run_id" || "$run_sha" != "$GITHUB_SHA" ]]; then
-            echo "::error::No successful R120 source artifact exists for this exact commit."
+          response="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/r120-saas-inventory.yml/runs?branch=${GITHUB_REF_NAME}&status=completed&per_page=20")"
+          run_json="$(printf '%s' "$response" | jq -c '[.workflow_runs[] | select(.conclusion == "success")][0] // empty')"
+          run_id="$(printf '%s' "$run_json" | jq -r '.id // empty')"
+          run_sha="$(printf '%s' "$run_json" | jq -r '.head_sha // empty')"
+          if [[ -z "$run_id" || -z "$run_sha" ]]; then
+            echo "::error::No successful R120 source artifact is available for this branch."
+            exit 1
+          fi
+
+          # Reuse an older source artifact only if every intervening commit
+          # changed this workflow alone. Any application or payload change
+          # requires a fresh successful R120 reconstruction.
+          comparison="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${run_sha}...${GITHUB_SHA}")"
+          if [[ "$(printf '%s' "$comparison" | jq -r '.too_large // false')" == "true" \
+             || "$(printf '%s' "$comparison" | jq -r '.files | type')" != "array" ]]; then
+            echo "::error::Cannot verify source-artifact ancestry and changed paths."
+            exit 1
+          fi
+          unsafe_paths="$(printf '%s' "$comparison" | jq -r '.files[]?.filename | select(. != ".github/workflows/alpaca-paper-readonly-smoke.yml")')"
+          if [[ -n "$unsafe_paths" ]]; then
+            echo "::error::The successful R120 artifact is stale for this source revision."
             exit 1
           fi
 
