@@ -185,10 +185,6 @@ jobs:
           test -s "$patch_file"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
-          patch_file="$GITHUB_WORKSPACE/ci/patches/r220b-kms-factory-env-minimization.patch"
-          test -s "$patch_file"
-          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
-          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
           install -D "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/0f120b1a2026_identity_and_trading_accounts.py" \
             "$TRADER_PRO_SOURCE/alembic/versions/0f120b1a2026_identity_and_trading_accounts.py"
           install -D "$GITHUB_WORKSPACE/ci/r120-saas-readiness/payload/test_r120_identity_schema.py" \
@@ -1193,6 +1189,10 @@ jobs:
         run: |
           set -euo pipefail
           patch_file="$GITHUB_WORKSPACE/ci/patches/r220-customer-paper-runtime-injection.patch"
+          test -s "$patch_file"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          patch_file="$GITHUB_WORKSPACE/ci/patches/r220b-kms-factory-env-minimization.patch"
           test -s "$patch_file"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
