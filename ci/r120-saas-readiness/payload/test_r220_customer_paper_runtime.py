@@ -46,7 +46,12 @@ def test_control_services_require_explicit_kms_factory_even_with_legacy_alpaca_e
 
 
 def test_control_services_build_only_with_valid_injected_kms(monkeypatch):
-    env = {"TRADER_CUSTOMER_PAPER_KEY_MANAGER_FACTORY": "r220_test_kms_adapter:create_key_manager"}
+    env = {
+        "TRADER_CUSTOMER_PAPER_KEY_MANAGER_FACTORY": "r220_test_kms_adapter:create_key_manager",
+        "TRADER_CUSTOMER_PAPER_KMS_REGION": "eu-west-1",
+        "APCA_API_KEY_ID": "must-not-cross-the-KMS-factory-boundary",
+        "DATABASE_URL": "must-not-cross-the-KMS-factory-boundary",
+    }
     calls = install_factory(monkeypatch)
     credential_service, dispatcher = build_customer_paper_control_services(
         session_factory=object(), env=env,
@@ -54,7 +59,10 @@ def test_control_services_build_only_with_valid_injected_kms(monkeypatch):
     assert isinstance(credential_service, CustomerBrokerCredentialService)
     assert isinstance(dispatcher, CustomerPaperSyncDispatcher)
     assert credential_service.key_manager.__class__ is FakeKeyManager
-    assert calls == [env]
+    assert len(calls) == 1
+    assert dict(calls[0]) == {"TRADER_CUSTOMER_PAPER_KMS_REGION": "eu-west-1"}
+    with pytest.raises(TypeError):
+        calls[0]["TRADER_CUSTOMER_PAPER_KMS_REGION"] = "changed"
 
 
 def test_worker_factory_returns_read_only_sync_service(monkeypatch):
