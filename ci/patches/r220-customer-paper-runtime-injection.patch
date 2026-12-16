@@ -51,32 +51,6 @@
        TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
        TRADER_STATE_DIR: /tmp/customer-trader-state
        TZ: UTC
---- a/.env.example
-+++ b/.env.example
-@@ -54,3 +54,23 @@
- TRADER_WORKER_IDLE_POLL_SECONDS=5
- TRADER_WORKER_ERROR_BACKOFF_SECONDS=15
- TRADER_WORKER_MAX_CONSECUTIVE_FAILURES=5
-+
-+# Provisionnement et synchronisation Alpaca Paper multi-tenant — opt-in,
-+# désactivés par défaut. Ne pas utiliser les APCA_* globaux pour ces services.
-+# Le module:factory KMS doit retourner un adaptateur EnvelopeKeyManager et lire
-+# les identifiants via une identité workload/secret manager, jamais depuis Git.
-+TRADER_CUSTOMER_PAPER_SERVICES_ENABLED=false
-+TRADER_CUSTOMER_PAPER_KEY_MANAGER_FACTORY=
-+
-+# Worker Paper read-only (orchestrateur externe uniquement à ce stade).
-+# Pas de service Compose Paper tant qu'un rôle de contrôle SQL minimal n'est pas validé.
-+# Queue: rôle trader_customer_paper_worker_login avec TLS obligatoire.
-+# Control plane: DATABASE_URL distinct de la queue ; ne pas réutiliser un rôle owner/admin.
-+TRADER_CUSTOMER_PAPER_WORKER_DATABASE_URL=
-+TRADER_CUSTOMER_PAPER_WORKER_INSTANCE_ID=
-+TRADER_CUSTOMER_PAPER_SYNC_SERVICE_FACTORY=customer_paper_runtime:build_readonly_sync_service
-+TRADER_CUSTOMER_PAPER_WORKER_BATCH_LIMIT=1
-+TRADER_CUSTOMER_PAPER_WORKER_IDLE_POLL_SECONDS=5
-+TRADER_CUSTOMER_PAPER_WORKER_ERROR_BACKOFF_SECONDS=15
-+TRADER_CUSTOMER_PAPER_WORKER_MAX_FAILURES=5
-+TRADER_CUSTOMER_PAPER_WORKER_LEASE_SECONDS=600
 --- /dev/null
 +++ b/customer_paper_runtime.py
 @@ -0,0 +1,82 @@
