@@ -1214,6 +1214,10 @@ jobs:
           gzip -dc "$gzip_file" > "$patch_file"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          cleanup_patch="$GITHUB_WORKSPACE/ci/patches/r221-control-worker-test-cleanup.patch"
+          test -s "$cleanup_patch"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$cleanup_patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$cleanup_patch"
           cd "$TRADER_PRO_SOURCE"
           python -m py_compile \
             customer_paper_worker_scope.py customer_broker_credentials.py \
