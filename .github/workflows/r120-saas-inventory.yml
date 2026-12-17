@@ -1733,7 +1733,7 @@ jobs:
           try:
               with engine.connect() as conn:
                   version = conn.scalar(text("SELECT version_num FROM alembic_version"))
-                  assert version == "c221d7e4c801", version
+                  assert version == "d225e3a12026", version
                   restored_major = int(conn.scalar(text("SHOW server_version_num"))) // 10000
                   assert restored_major == int(os.environ["POSTGRES_EXPECTED_MAJOR"])
                   tables = conn.execute(text("""
@@ -1908,11 +1908,11 @@ jobs:
                          'audit_events','risk_events','strategy_proposals',
                          'position_snapshots','broker_event_inbox','reconciliation_runs',
                          'customer_export_jobs','customer_email_outbox','research_continuous_portfolio_states',
-                         'customer_paper_sync_jobs','customer_paper_worker_heartbeats')
+                         'customer_paper_sync_jobs','customer_paper_worker_heartbeats',\n                         'customer_worker_heartbeats')
                         AND c.relrowsecurity AND c.relforcerowsecurity
                   """))
-                  assert forced_rls == 15, forced_rls
-              print(f"PostgreSQL {restored_major}: R120/R165/R219/R221 backup/restore passed; Alembic head c221d7e4c801, legacy rows, continuous portfolio checkpoints, Paper queue/heartbeat FORCE RLS, fencing trigger, policies and indexes verified.")
+                  assert forced_rls == 16, forced_rls
+              print(f"PostgreSQL {restored_major}: R120/R165/R219/R221/R225 backup/restore passed; Alembic head d225e3a12026, legacy rows, continuous portfolio checkpoints, Paper queue and email-worker heartbeat FORCE RLS, fencing trigger, policies and indexes verified.")
           finally:
               engine.dispose()
           PY
