@@ -12,6 +12,7 @@ on:
       - 'ci/r119-portfolio-lab-payload.sha256'
       - 'ci/r120-saas-readiness/**'
       - 'ci/R211-CI-INTEGRATION-2026-12-07.md'
+      - 'ci/R226-provider-redirect-safety.patch'
       - 'ci/r120-saas-readiness/payload/r211/**'
       - 'ci/neon_r120_online_migration.py'
       - 'ci/tests/**'
@@ -1393,6 +1394,19 @@ jobs:
           cd "$TRADER_PRO_SOURCE"
           PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q tests/test_r120_b2_f_customer_runtime.py -k preflight_covers_continuous_portfolio_rls
           echo "R225: runtime preflight now verifies FORCE RLS, the owner/account policy and SELECT/INSERT/UPDATE without DELETE for the continuous portfolio checkpoint table." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: R226 block HTTP redirects for credential-bearing providers
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch_file="$GITHUB_WORKSPACE/ci/R226-provider-redirect-safety.patch"
+          test -s "$patch_file"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          python -m py_compile "$TRADER_PRO_SOURCE/services/providers/alpaca_liquidity.py" "$TRADER_PRO_SOURCE/services/providers/alpaca_corporate_actions.py" "$TRADER_PRO_SOURCE/services/providers/twelvedata.py" "$TRADER_PRO_SOURCE/notify.py" "$TRADER_PRO_SOURCE/tests/test_notify_redirect_safety.py"
+          cd "$TRADER_PRO_SOURCE"
+          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q tests/test_alpaca_liquidity_adapter.py tests/test_alpaca_corporate_actions_r84.py tests/test_twelvedata_adapter.py tests/test_notify_redirect_safety.py
+          echo "R226 disables HTTP redirects and rejects 3xx responses for credential-bearing Alpaca, Twelve Data and Telegram requests; no provider credentials are sent to redirect targets." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Validate full Alembic chain on isolated PostgreSQL ${{ matrix.postgres_version }}
         shell: bash
