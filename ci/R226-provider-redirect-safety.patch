@@ -1,0 +1,130 @@
+--- a/services/providers/alpaca_liquidity.py
++++ b/services/providers/alpaca_liquidity.py
+@@ -66,8 +66,11 @@
+             try:
+                 response = self.session.get(self.BASE_URL + path, headers=self.headers,
+-                                            params=params, timeout=self.timeout)
++                                            params=params, timeout=self.timeout,
++                                            allow_redirects=False)
+                 status = getattr(response, "status_code", None)
++                if isinstance(status, int) and 300 <= status < 400:
++                    raise AlpacaLiquidityError("Redirection du flux de liquidité bloquée")
+                 response.raise_for_status()
+                 payload = response.json()
+--- a/services/providers/alpaca_corporate_actions.py
++++ b/services/providers/alpaca_corporate_actions.py
+@@ -104,7 +104,11 @@
+             try:
+-                response = self.session.get(self.BASE_URL, params=page_params, headers=headers, timeout=self.timeout)
++                response = self.session.get(self.BASE_URL, params=page_params, headers=headers,
++                                            timeout=self.timeout, allow_redirects=False)
++                status = getattr(response, "status_code", None)
++                if isinstance(status, int) and 300 <= status < 400:
++                    raise AlpacaCorporateActionsError("Redirection Alpaca bloquée")
+                 response.raise_for_status(); payload = response.json()
+--- a/services/providers/twelvedata.py
++++ b/services/providers/twelvedata.py
+@@ -54,7 +54,11 @@
+         try:
+-            response = self.session.get(self.BASE_URL, params=params, timeout=self.timeout)
++            response = self.session.get(self.BASE_URL, params=params, timeout=self.timeout,
++                                        allow_redirects=False)
++            status = getattr(response, "status_code", None)
++            if isinstance(status, int) and 300 <= status < 400:
++                raise TwelveDataError("Redirection fournisseur bloquée")
+             response.raise_for_status()
+             payload = response.json()
+--- a/notify.py
++++ b/notify.py
+@@ -13,8 +13,15 @@
+     if not t or not c:
+         return False
+     try:
+-        requests.post(f"https://api.telegram.org/bot{t}/sendMessage", json={"chat_id": c, "text": text[:3500]}, timeout=10).raise_for_status()
++        response = requests.post(
++            f"https://api.telegram.org/bot{t}/sendMessage",
++            json={"chat_id": c, "text": text[:3500]}, timeout=10,
++            allow_redirects=False,
++        )
++        if 300 <= int(response.status_code) < 400:
++            return False
++        response.raise_for_status()
+         return True
+--- a/tests/test_alpaca_liquidity_adapter.py
++++ b/tests/test_alpaca_liquidity_adapter.py
+@@ -98,6 +98,16 @@
+         self.assertEqual(len(result), 2)
+         self.assertEqual(result[0]["symbol"], "AAPL")
+ 
++    def test_blocks_http_redirects_without_following_them(self):
++        session = Mock()
++        redirect = Mock(status_code=302)
++        session.get.return_value = redirect
++        adapter = AlpacaLiquiditySnapshot("key", "secret", session=session)
++        with self.assertRaisesRegex(AlpacaLiquidityError, "Redirection"):
++            adapter("AAPL")
++        self.assertFalse(session.get.call_args.kwargs["allow_redirects"])
++        redirect.json.assert_not_called()
++
+     def test_rejects_retry_configuration_outside_safe_bounds(self):
+         adapter = AlpacaLiquiditySnapshot("key", "secret", session=Mock(), max_attempts=99)
+         with self.assertRaises(AlpacaLiquidityError):
+--- a/tests/test_alpaca_corporate_actions_r84.py
++++ b/tests/test_alpaca_corporate_actions_r84.py
+@@ -58,6 +58,16 @@
+   self.assertEqual(len(actions), 3)
+   self.assertEqual(actions[0]["symbol"], "AAPL")
+ 
++ def test_blocks_http_redirects_without_following_them(self):
++  reader, session = self.reader([{"corporate_actions": {"forward_splits": [], "reverse_splits": [], "cash_dividends": []}}])
++  response = Mock(status_code=302)
++  session.get.side_effect = None
++  session.get.return_value = response
++  with self.assertRaisesRegex(AlpacaCorporateActionsError, "Redirection"):
++   reader.fetch(["AAPL"], date(2025,1,1), date(2025,1,31))
++  self.assertFalse(session.get.call_args.kwargs["allow_redirects"])
++  response.json.assert_not_called()
++
+ if __name__=="__main__": unittest.main()
+--- a/tests/test_twelvedata_adapter.py
++++ b/tests/test_twelvedata_adapter.py
+@@ -51,6 +51,16 @@
+         self.assertEqual(len(rows), 2)
+         self.assertEqual(rows[0].close, 101.5)
+ 
++    def test_blocks_http_redirects_without_following_them(self):
++        session = Mock()
++        response = Mock(status_code=302)
++        session.get.return_value = response
++        adapter = TwelveDataDailyBars("unit-test-secret", session=session)
++        with self.assertRaisesRegex(TwelveDataError, "Redirection"):
++            adapter("AAPL", 2)
++        self.assertFalse(session.get.call_args.kwargs["allow_redirects"])
++        response.json.assert_not_called()
++
+     def test_invalid_json_payload_is_rejected(self):
+         adapter = TwelveDataDailyBars("key", session=Mock())
+         with self.assertRaises(TwelveDataError):
+--- /dev/null
++++ b/tests/test_notify_redirect_safety.py
+@@ -0,0 +1,22 @@
++import os
++from unittest.mock import Mock, patch
++
++import notify
++
++
++def test_telegram_notification_blocks_redirects_and_does_not_follow_token():
++    response = Mock(status_code=302)
++    with patch.dict(os.environ, {"TELEGRAM_TOKEN": "test-bot-token", "TELEGRAM_CHAT_ID": "123"}), +         patch("notify.requests.post", return_value=response) as post:
++        assert notify.send("hello") is False
++    assert post.call_args.kwargs["allow_redirects"] is False
++    response.raise_for_status.assert_not_called()
++
++
++def test_telegram_notification_succeeds_on_non_redirect_success():
++    response = Mock(status_code=200)
++    with patch.dict(os.environ, {"TELEGRAM_TOKEN": "test-bot-token", "TELEGRAM_CHAT_ID": "123"}), +         patch("notify.requests.post", return_value=response) as post:
++        assert notify.send("hello") is True
++    assert post.call_args.kwargs["allow_redirects"] is False
++    response.raise_for_status.assert_called_once()
