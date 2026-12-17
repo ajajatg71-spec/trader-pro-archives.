@@ -50,3 +50,17 @@ Les tests ciblés sur les frontières de secrets, le client Alpaca Paper, la ré
 ## Décision
 
 Revue ciblée positive des contrôles de secret et des principaux sinks, sans certification complète. Aucun secret réel, appel API broker réel, KMS, fournisseur email, événement PostHog, déploiement ou migration Neon n'a été utilisé.
+
+
+## Finding addition — redirections HTTP à désactiver sur les fournisseurs avec credentials
+
+La lecture plus large des sinks a identifié quatre appels qui n'imposent pas encore `allow_redirects=False` :
+
+- `services/providers/alpaca_liquidity.py` : en-têtes `APCA-API-KEY-ID` et `APCA-API-SECRET-KEY` ;
+- `services/providers/alpaca_corporate_actions.py` : mêmes en-têtes Alpaca ;
+- `services/providers/twelvedata.py` : clé API dans le paramètre de requête `apikey` ;
+- `notify.py` : jeton bot Telegram présent dans le chemin URL.
+
+Le client principal `broker.py`, le vérificateur de credentials Paper, l'adapter Paper read-only et le client Massive ont déjà des contrôles de redirection plus stricts. Les quatre appels ci-dessus doivent être alignés : désactiver les redirections et refuser explicitement tout statut 3xx, car `raise_for_status()` seul ne rejette pas les réponses 3xx.
+
+**Sévérité proposée : élevée pour les adaptateurs Alpaca/Twelve Data**, car ils transportent des credentials. Aucun appel réel ni secret de production n'a été utilisé pendant l'audit. Le correctif et les tests de redirection sont planifiés dans l'incrément R226 ; jusqu'à sa validation, ne pas injecter de secrets réels dans ces adaptateurs en production.
