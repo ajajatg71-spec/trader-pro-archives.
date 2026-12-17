@@ -1045,7 +1045,7 @@ jobs:
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$queue_lease_patch"
           python -m py_compile "$TRADER_PRO_SOURCE/app.py" "$TRADER_PRO_SOURCE/customer_email_outbox.py" "$TRADER_PRO_SOURCE/customer_email_worker.py" "$TRADER_PRO_SOURCE/scripts/run_customer_email_worker.py" "$TRADER_PRO_SOURCE/scripts/probe_customer_email_worker_health.py" "$TRADER_PRO_SOURCE/tests/test_r120_customer_email_worker_entrypoint.py" "$TRADER_PRO_SOURCE/tests/test_r120_d3_d5_lifecycle.py"
           cd "$TRADER_PRO_SOURCE"
-          python -m pytest -q tests/test_r120_customer_email_worker_entrypoint.py tests/test_r120_e5_worker_runtime.py tests/test_r120_e3_worker_heartbeat.py tests/test_r120_e4_d6_export_jobs.py tests/test_r225_customer_worker_heartbeat_rls_postgres.py tests/test_r120_d3_d5_lifecycle.py
+          python -m pytest -q tests/test_r120_customer_email_worker_entrypoint.py tests/test_r120_e5_worker_runtime.py tests/test_r120_e3_worker_heartbeat.py tests/test_r120_e4_d6_export_jobs.py tests/test_r120_d3_d5_lifecycle.py
 
       - name: Set up Node.js 22 for R215 customer app
         uses: actions/setup-node@v4
@@ -1684,7 +1684,7 @@ jobs:
           python scripts/r120_customer_runtime_smoke.py
           python scripts/r120_legacy_operator_rls_probe.py
           python scripts/r120_customer_tenant_isolation.py
-          python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py tests/test_r120_b2_account_ownership_schema.py tests/test_r120_b2_scoped_repositories.py tests/test_r120_b2_c_research_isolation.py tests/test_r120_b2_d_customer_api.py tests/test_hypothesis_registry.py tests/test_hypothesis_registry_persistence.py tests/test_research_registry_router.py tests/test_r120_b2_e_rls.py tests/test_r120_b2_f_customer_runtime.py tests/test_r120_b2_g_deployment_preflight.py tests/test_r120_d_account_lifecycle.py tests/test_r120_d3_d5_lifecycle.py tests/test_r120_d6_export.py tests/test_r120_e2_outbox_health.py tests/test_r120_d6_encrypted_export.py tests/test_r120_e3_worker_heartbeat.py tests/test_r120_e4_d6_export_jobs.py
+          python -m pytest -q tests/test_r120_identity_schema.py tests/test_r120_shared_sessions.py tests/test_r120_customer_auth.py tests/test_r120_b2_account_ownership_schema.py tests/test_r120_b2_scoped_repositories.py tests/test_r120_b2_c_research_isolation.py tests/test_r120_b2_d_customer_api.py tests/test_hypothesis_registry.py tests/test_hypothesis_registry_persistence.py tests/test_research_registry_router.py tests/test_r120_b2_e_rls.py tests/test_r120_b2_f_customer_runtime.py tests/test_r120_b2_g_deployment_preflight.py tests/test_r120_d_account_lifecycle.py tests/test_r120_d3_d5_lifecycle.py tests/test_r120_d6_export.py tests/test_r120_e2_outbox_health.py tests/test_r120_d6_encrypted_export.py tests/test_r120_e3_worker_heartbeat.py tests/test_r120_e4_d6_export_jobs.py tests/test_r225_customer_worker_heartbeat_rls_postgres.py
 
 
       - name: R219 PostgreSQL worker RLS, fencing and 50-writer concurrency proof
