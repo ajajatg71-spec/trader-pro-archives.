@@ -877,3 +877,10 @@ R226 : la première tentative #501594 a échoué au dry-run du patch, car les hu
 
 
 R226 : l'étape dédiée patch + tests est maintenant **success sur PG16, PG18 et PG19** dans le run #50160098062. Les jobs PG16 et PG18 sont complets avec succès ; PG19 a passé R225/R226 et termine encore Alembic/backup-restore. Le run global reste en cours.
+
+
+## R226 — validation finale complète (17 décembre 2026)
+
+Le run [#50160098062 — SUCCESS](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/50160098062) est terminé : **5/5 jobs success** (PostgreSQL 16, 18, 19, holdout et namespace Linux). L'étape R226 de patch + tests a réussi sur les trois versions. Les tests locaux ciblés avaient donné 41 passed ; les tests CI rejouent les adaptateurs Alpaca Liquidity, Alpaca Corporate Actions, Twelve Data et Telegram avec refus des redirections 3xx. Aucun credential réel ni appel fournisseur réel n'a été utilisé.
+
+R225 (FORCE RLS heartbeat email, tête Alembic `d225e3a12026`) reste également vert, avec backup/restore, R210 et R211 sur les trois versions. Neon online reste skipped par la confirmation manuelle ; aucune migration Neon, aucun changement de `main`, aucun déploiement et aucun ordre Paper/Live.
