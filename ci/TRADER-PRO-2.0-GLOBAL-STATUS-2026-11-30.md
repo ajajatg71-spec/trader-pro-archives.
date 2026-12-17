@@ -817,3 +817,20 @@ Rejeu local des tests R120 ciblés : **197 passed**. Quatre tests de `test_r120_
 Un finding de moindre privilège a été documenté : le rôle `trader_customer_email_worker` possède SELECT/INSERT/UPDATE sur `customer_worker_heartbeats` sans politique RLS propre à l'instance. Cela ne donne pas accès aux données de trading, mais permet théoriquement à un worker compromis de falsifier les heartbeats d'une autre instance. Correction proposée R225 : migration additive avec FORCE RLS, contexte transaction-local `app.worker_id`, politiques self-only et tests PostgreSQL positifs/négatifs. Les migrations historiques ne seront pas réécrites.
 
 Rapport : [R120 data-model and worker scope review](R120-DATA-MODEL-AND-WORKER-SCOPE-REVIEW-2026-12-17.md). Aucun changement d'exécution ou de schéma n'a été appliqué dans cette passe.
+
+
+## R225 — heartbeat email à portée worker (17 décembre 2026)
+
+Le finding de moindre privilège sur `customer_worker_heartbeats` a été traité par un correctif additif commité sur la branche :
+
+- nouvelle migration `d225e3a12026`, enfant de la tête R221 `c221d7e4c801` ;
+- FORCE RLS et politique self-row pour le rôle `trader_customer_email_worker` ;
+- `record_customer_worker_heartbeat()` pose le contexte transaction-local `app.worker_id` avant son upsert ;
+- le rôle `trader_legacy_operator_runtime` conserve l'accès de supervision ;
+- quatre tests PostgreSQL A/B et refus sans contexte ajoutés au workflow après provision du rôle worker.
+
+Le runner Neon est maintenant aligné sur `d225e3a12026` et 20 tables FORCE RLS ; le runbook précise la nouvelle tête. L'état initial Neon reste inchangé et aucune migration en ligne n'a été exécutée.
+
+Contre-validation locale après le patch : **205 passed, 4 skipped** ; les 4 tests PostgreSQL R225 nécessitent les DSN admin et worker, donc ils attendent les lanes CI. Le premier run a exposé un défaut de chemin dans le test de garde du runner ; ce test a été corrigé pour inspecter le patch source reconstruit. Le run actuel est [50155838437](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/50155838437) et doit encore terminer PG16/18/19.
+
+Limite : `app.worker_id` reste un GUC que le même login SQL partagé peut définir. Ce R225 protège le chemin applicatif normal et les erreurs accidentelles, mais pas un processus compromis disposant du login worker partagé. Avant d'exécuter plusieurs workers non fiables, prévoir des identifiants PostgreSQL distincts par instance ou une authentification de worker équivalente, vérifiée côté base. Aucun worker réel n'est déployé.
