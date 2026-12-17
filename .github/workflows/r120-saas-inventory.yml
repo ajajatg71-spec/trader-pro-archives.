@@ -1449,6 +1449,8 @@ jobs:
             scripts/provision_customer_paper_control_worker_role.py \
             scripts/run_customer_email_worker.py \
             scripts/run_customer_paper_sync_worker.py \
+            customer_email_worker.py \
+            customer_worker_heartbeat.py \
             scripts/probe_customer_email_worker_health.py \
             scripts/probe_customer_email_worker_role.py \
             scripts/probe_customer_email_worker_rls.py \
