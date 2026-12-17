@@ -1,0 +1,23 @@
+name: Trader Pro runner allocation probe
+
+on:
+  push:
+    branches:
+      - ci/r227-worker-instance-principals
+    paths:
+      - ".github/workflows/runner-allocation-probe.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ubuntu-24:
+    name: Minimal GitHub-hosted runner probe (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Confirm runner allocation
+        run: |
+          echo "RUNNER_ALLOCATION_OK"
+          echo "runner=$RUNNER_NAME"
+          echo "os=$RUNNER_OS"
