@@ -82,3 +82,8 @@ La première tentative CI #501594 a détecté un défaut de hunk dans le patch (
 ### Résultat de l'étape R226
 
 Dans le run #50160098062, l'étape R226 (application du patch + tests de redirection) est **success sur PG16, PG18 et PG19**. Les jobs PG16 et PG18 sont entièrement success. Le job PG19 a validé R225/R226 et termine encore la chaîne Alembic puis backup/restore ; le run global n'est pas encore déclaré vert.
+
+
+### R226 — validation finale
+
+Le run [#50160098062 — SUCCESS](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/50160098062) a terminé **5/5 jobs success**, dont les trois lanes PG16/18/19, holdout et namespace Linux. L'étape R226 de refus des redirections et les tests associés sont verts sur les trois versions. Aucun secret ni appel fournisseur réel n'a été utilisé.
