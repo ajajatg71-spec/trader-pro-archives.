@@ -1,113 +1,31 @@
---- a/thirteen_f.py
-+++ b/thirteen_f.py
-@@ -1,6 +1,7 @@
- """Portefeuilles institutionnels 13F : lecture, comparaison, récupération sur la SEC (EDGAR)."""
- import json, os, re
- import xml.etree.ElementTree as ET
-+from urllib.parse import urlsplit
- 
- def _t(e): return e.tag.split("}")[-1]
- 
-@@ -45,7 +46,16 @@
-     import requests
-     ua = os.getenv("SEC_USER_AGENT", "")
-     if not ua: raise RuntimeError("Définis SEC_USER_AGENT (ex. « Prénom Nom email@exemple.com »), exigé par la SEC")
--    r = requests.get(url, headers={"User-Agent": ua}, timeout=20); r.raise_for_status(); return r
-+    parsed = urlsplit(url)
-+    if (parsed.scheme != "https" or parsed.hostname not in {"www.sec.gov", "data.sec.gov"}
-+            or parsed.username is not None or parsed.password is not None
-+            or parsed.port is not None or parsed.query or parsed.fragment):
-+        raise ValueError("SEC URL is outside the approved HTTPS hosts")
-+    r = requests.get(url, headers={"User-Agent": ua}, timeout=20, allow_redirects=False)
-+    if 300 <= r.status_code < 400:
-+        raise RuntimeError("SEC redirect refused")
-+    r.raise_for_status()
-+    return r
- 
- def latest_two(cik):
-     """[dernier, précédent] dépôts 13F-HR d'un gestionnaire (CIK numérique)."""
---- a/services/posthog_telemetry.py
-+++ b/services/posthog_telemetry.py
-@@ -20,6 +20,27 @@
- })
- _ALLOWED_PROPERTIES = frozenset({"service", "version", "environment"})
- _EVENT_RE = re.compile(r"^trader_pro_[a-z0-9_]{1,64}$")
-+_ALLOWED_POSTHOG_HOSTS = frozenset({"eu.i.posthog.com", "us.i.posthog.com"})
-+
-+
-+def _validated_posthog_origin(host: str) -> str | None:
-+    try:
-+        parsed = urlsplit(host)
-+        if (
-+            parsed.scheme != "https"
-+            or parsed.hostname not in _ALLOWED_POSTHOG_HOSTS
-+            or parsed.username is not None
-+            or parsed.password is not None
-+            or parsed.port is not None
-+            or parsed.path not in {"", "/"}
-+            or parsed.query
-+            or parsed.fragment
-+        ):
-+            return None
-+        return f"https://{parsed.hostname}"
-+    except ValueError:
-+        return None
-+
+diff --git a/tests/test_posthog_telemetry.py b/tests/test_posthog_telemetry.py
+index 59fc384..f6bba82 100644
+--- a/tests/test_posthog_telemetry.py
++++ b/tests/test_posthog_telemetry.py
+@@ -97,14 +97,16 @@ def test_posthog_csp_origin_is_exact_https_origin_only():
+     assert posthog_csp_origin({
+         "POSTHOG_DISABLED": "false",
+         "POSTHOG_PROJECT_TOKEN": "configured",
+-        "POSTHOG_HOST": "https://analytics.example.test/ingest",
+-    }) == "https://analytics.example.test"
++        "POSTHOG_HOST": "https://eu.i.posthog.com/",
++    }) == "https://eu.i.posthog.com"
  
  
- def posthog_csp_origin(environ: Mapping[str, str] | None = None) -> str | None:
-@@ -32,22 +53,7 @@
-     host = env.get("POSTHOG_HOST", "").strip()
-     if disabled or not token or not host:
-         return None
--    try:
--        parsed = urlsplit(host)
--        if (
--            parsed.scheme != "https"
--            or not parsed.hostname
--            or parsed.username is not None
--            or parsed.password is not None
--            or (parsed.port is not None and 1 <= parsed.port <= 65535)
--            or parsed.query
--            or parsed.fragment
--        ):
--            return None
--        # Keep the origin only; any ingestion path remains a client setting, not a CSP source.
--        return f"https://{parsed.netloc}"
--    except ValueError:
--        return None
-+    return _validated_posthog_origin(host)
- 
- 
- def _enabled_config(environ: Mapping[str, str]) -> tuple[str, str] | None:
-@@ -67,23 +73,11 @@
-                 missing,
-             )
-         return None
--    try:
--        parsed = urlsplit(host)
--        valid_host = (
--            parsed.scheme == "https"
--            and bool(parsed.hostname)
--            and parsed.username is None
--            and parsed.password is None
--            and (parsed.port is None or 1 <= parsed.port <= 65535)
--            and not parsed.query
--            and not parsed.fragment
--        )
--    except ValueError:
--        valid_host = False
--    if not valid_host:
--        logger.warning("POSTHOG_HOST must be a valid HTTPS ingestion URL; analytics remains disabled")
-+    origin = _validated_posthog_origin(host)
-+    if origin is None:
-+        logger.warning("POSTHOG_HOST must use an approved PostHog HTTPS ingestion host; analytics remains disabled")
-         return None
--    return token, host
-+    return token, origin
- 
- 
- @asynccontextmanager
+ @pytest.mark.parametrize("host", [
+     "http://analytics.example.test",
+-    "https://user:pass@analytics.example.test",
+-    "https://analytics.example.test?token=secret",
++    "https://user:pass@eu.i.posthog.com",
++    "https://eu.i.posthog.com?token=secret",
++    "https://analytics.example.test",
++    "https://eu.i.posthog.com/ingest",
+     "not-a-url",
+ ])
+ def test_posthog_csp_origin_rejects_untrusted_or_invalid_hosts(host):
+diff --git a/tests/test_thirteen_f_http_safety.py b/tests/test_thirteen_f_http_safety.py
+new file mode 100644
+index 0000000..ef526f0
 --- /dev/null
 +++ b/tests/test_thirteen_f_http_safety.py
 @@ -0,0 +1,47 @@
@@ -158,26 +76,30 @@
 +        with pytest.raises(RuntimeError, match="redirect refused"):
 +            thirteen_f._get("https://www.sec.gov/Archives/test/index.json")
 +    assert get.call_args.kwargs["allow_redirects"] is False
---- a/tests/test_posthog_telemetry.py
-+++ b/tests/test_posthog_telemetry.py
-@@ -97,14 +97,16 @@
-     assert posthog_csp_origin({
-         "POSTHOG_DISABLED": "false",
-         "POSTHOG_PROJECT_TOKEN": "configured",
--        "POSTHOG_HOST": "https://analytics.example.test/ingest",
--    }) == "https://analytics.example.test"
-+        "POSTHOG_HOST": "https://eu.i.posthog.com/",
-+    }) == "https://eu.i.posthog.com"
+diff --git a/thirteen_f.py b/thirteen_f.py
+index bfb100e..c8aba5e 100644
+--- a/thirteen_f.py
++++ b/thirteen_f.py
+@@ -1,6 +1,7 @@
+ """Portefeuilles institutionnels 13F : lecture, comparaison, récupération sur la SEC (EDGAR)."""
+ import json, os, re
+ import xml.etree.ElementTree as ET
++from urllib.parse import urlsplit
  
+ def _t(e): return e.tag.split("}")[-1]
  
- @pytest.mark.parametrize("host", [
-     "http://analytics.example.test",
--    "https://user:pass@analytics.example.test",
--    "https://analytics.example.test?token=secret",
-+    "https://user:pass@eu.i.posthog.com",
-+    "https://eu.i.posthog.com?token=secret",
-+    "https://analytics.example.test",
-+    "https://eu.i.posthog.com/ingest",
-     "not-a-url",
- ])
- def test_posthog_csp_origin_rejects_untrusted_or_invalid_hosts(host):
+@@ -45,7 +46,16 @@ def _get(url):
+     import requests
+     ua = os.getenv("SEC_USER_AGENT", "")
+     if not ua: raise RuntimeError("Définis SEC_USER_AGENT (ex. « Prénom Nom email@exemple.com »), exigé par la SEC")
+-    r = requests.get(url, headers={"User-Agent": ua}, timeout=20); r.raise_for_status(); return r
++    parsed = urlsplit(url)
++    if (parsed.scheme != "https" or parsed.hostname not in {"www.sec.gov", "data.sec.gov"}
++            or parsed.username is not None or parsed.password is not None
++            or parsed.port is not None or parsed.query or parsed.fragment):
++        raise ValueError("SEC URL is outside the approved HTTPS hosts")
++    r = requests.get(url, headers={"User-Agent": ua}, timeout=20, allow_redirects=False)
++    if 300 <= r.status_code < 400:
++        raise RuntimeError("SEC redirect refused")
++    r.raise_for_status()
++    return r
