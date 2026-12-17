@@ -1210,6 +1210,38 @@ jobs:
             tests/test_r120_b2_g_deployment_preflight.py
           echo "R220 Paper control-service injection is opt-in, requires the isolated customer API and an external EnvelopeKeyManager; no real KMS or broker operation is performed in CI." >> "$GITHUB_STEP_SUMMARY"
 
+      - name: R221 install and validate the isolated Paper control-plane role
+        shell: bash
+        run: |
+          set -euo pipefail
+          encoded="$GITHUB_WORKSPACE/ci/patches/r221-customer-paper-control-worker.patch.gz.b64"
+          test -s "$encoded"
+          gzip_file="$RUNNER_TEMP/r221-customer-paper-control-worker.patch.gz"
+          patch_file="$RUNNER_TEMP/r221-customer-paper-control-worker.patch"
+          base64 --decode "$encoded" > "$gzip_file"
+          gzip --test "$gzip_file"
+          gzip -dc "$gzip_file" > "$patch_file"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          cd "$TRADER_PRO_SOURCE"
+          python -m py_compile \
+            customer_paper_worker_scope.py customer_broker_credentials.py \
+            customer_paper_sync.py customer_paper_sync_queue.py customer_paper_runtime.py \
+            scripts/run_customer_paper_sync_worker.py \
+            scripts/provision_customer_paper_control_worker_role.py \
+            alembic/versions/c221d7e4c801_customer_paper_control_worker_role.py \
+            tests/test_customer_paper_worker_entrypoint.py \
+            tests/test_r221_customer_paper_control_role_postgres.py
+          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q \
+            tests/test_customer_paper_worker_entrypoint.py \
+            tests/test_customer_paper_sync_queue.py \
+            tests/test_customer_paper_sync_worker.py \
+            tests/test_customer_paper_sync.py \
+            tests/test_r217_customer_broker_credentials.py \
+            tests/test_customer_paper_worker_runtime.py \
+            tests/test_r220_customer_paper_runtime.py
+          echo "R221 dedicated Paper control-plane identity and read-only account scope installed; PostgreSQL permissions/RLS proof runs after migration. No KMS or broker call is made." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Validate full Alembic chain on isolated PostgreSQL ${{ matrix.postgres_version }}
         shell: bash
         run: |
@@ -1267,7 +1299,7 @@ jobs:
           from sqlalchemy import create_engine, inspect, text
           cfg = Config("alembic.ini")
           script = ScriptDirectory.from_config(cfg)
-          assert script.get_current_head() == "b219d7e4c801", script.get_heads()
+          assert script.get_current_head() == "c221d7e4c801", script.get_heads()
           engine = create_engine(os.environ["DATABASE_URL"])
           with engine.connect() as conn:
               server_version_num = int(conn.exec_driver_sql("SHOW server_version_num").scalar_one())
@@ -1514,6 +1546,17 @@ jobs:
           python -m pytest -q tests/test_customer_paper_sync_queue_postgres.py
           echo "R219 PostgreSQL role/RLS, immutable account/fill guards, 50 concurrent unique claims, lease renewal, token-fenced completion, bounded retry and exhausted-attempt recovery passed on PostgreSQL $POSTGRES_EXPECTED_MAJOR." >> "$GITHUB_STEP_SUMMARY"
 
+      - name: R221 prove dedicated Paper control worker account isolation on PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$TRADER_PRO_SOURCE"
+          export TRADER_CUSTOMER_PAPER_CONTROL_DATABASE_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(36))')"
+          echo "::add-mask::$TRADER_CUSTOMER_PAPER_CONTROL_DATABASE_PASSWORD"
+          python scripts/provision_customer_paper_control_worker_role.py
+          python -m pytest -q tests/test_r221_customer_paper_control_role_postgres.py
+          echo "R221 PostgreSQL $POSTGRES_EXPECTED_MAJOR: dedicated non-inheriting login, SET-only control role, account-scoped RLS, encrypted credential column minimization, read-only broker state, scoped snapshots/audit inserts, lease-token visibility and cross-account denial passed." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Backup, restore and verify the complete R120 schema on PostgreSQL ${{ matrix.postgres_version }}
         shell: bash
         run: |
@@ -1538,7 +1581,7 @@ jobs:
           try:
               with engine.connect() as conn:
                   version = conn.scalar(text("SELECT version_num FROM alembic_version"))
-                  assert version == "b219d7e4c801", version
+                  assert version == "c221d7e4c801", version
                   restored_major = int(conn.scalar(text("SHOW server_version_num"))) // 10000
                   assert restored_major == int(os.environ["POSTGRES_EXPECTED_MAJOR"])
                   tables = conn.execute(text("""
@@ -1717,7 +1760,7 @@ jobs:
                         AND c.relrowsecurity AND c.relforcerowsecurity
                   """))
                   assert forced_rls == 15, forced_rls
-              print(f"PostgreSQL {restored_major}: R120/R165/R219 backup/restore passed; Alembic head b219d7e4c801, legacy rows, continuous portfolio checkpoints, Paper queue/heartbeat FORCE RLS, fencing trigger, policies and indexes verified.")
+              print(f"PostgreSQL {restored_major}: R120/R165/R219/R221 backup/restore passed; Alembic head c221d7e4c801, legacy rows, continuous portfolio checkpoints, Paper queue/heartbeat FORCE RLS, fencing trigger, policies and indexes verified.")
           finally:
               engine.dispose()
           PY
