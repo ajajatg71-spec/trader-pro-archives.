@@ -795,3 +795,14 @@ Deux groupes de tests ont été rejoués sur cette source : **74 tests** (fronti
 La revue confirme les contrôles de code attendus : garde historique HTTPS/session/anti-CSRF, allowlist de l'hôte isolé qui bloque les routes legacy et opérateur, activation client opt-in avec rôle PostgreSQL runtime distinct, contexte RLS dérivé du principal, et authentification opérateur Basic+TOTP avec anti-rejeu. Cette revue est **partielle et non-certifiante** : la lecture exhaustive des 76 routes, 29 modèles et 555 sorties candidates n'est pas achevée ; reverse proxy/TLS/DNS, IP proxy, cookies et rollback réels exigent une recette sur un hébergement isolé.
 
 Rapport détaillé : [R120-C route security review addendum — 17 décembre 2026](R120-C-ROUTE-SECURITY-REVIEW-ADDENDUM-2026-12-17.md). Aucun changement de code d'exécution n'a été apporté par cette revue ; aucune migration Neon, aucun déploiement, aucun secret réel et aucun ordre broker.
+
+
+## R120 — workers et exports D6 : contre-vérification de la source (17 décembre 2026)
+
+Sur l'artefact #575, les tests ciblés de l'entrypoint email, export D6, chiffrement, compteurs outbox, heartbeat E3, ledger D6 et runtime E5 donnent **62 passed**. Avec les 121 tests de frontière/route précédemment rejoués, cela fait 183 tests ciblés réussis sur la source extraite, répartis en trois groupes indépendants.
+
+La configuration Compose contient bien des services worker dédiés sous profils opt-in, avec rôles/DSN dédiés, identifiant d'instance obligatoire, arrêt gracieux, healthcheck, filesystem read-only, capabilities supprimées et restart policy. Cela valide le packaging et les contrats de test, **pas l'existence d'un worker hébergé en exécution** : aucun déploiement, secret manager, fournisseur email réel, dashboard/alerte persistants ni exercice de redémarrage/rollback hébergé n'a été exécuté.
+
+D6 reste volontairement interne : le constructeur d'export allowlisté et l'enveloppe AES-256-GCM sont présents et testés, mais le code indique explicitement qu'il n'existe pas encore de route HTTP, stockage d'archive, URL de téléchargement, politique de rétention ou opération de suppression. Une clé par export doit provenir d'un KMS/secret manager approuvé avant tout usage hors tests. Ne pas exposer de téléchargement ni créer de clé locale improvisée.
+
+Prochain incrément sûr : terminer la revue des modèles/sorties, puis définir l'intégration KMS et le cycle de vie D6 avant tout endpoint public ; parallèlement, effectuer la recette de l'orchestrateur et du proxy sur un environnement isolé. Aucun secret réel, fournisseur email réel, déploiement, ordre broker ou migration Neon n'a été utilisé.
