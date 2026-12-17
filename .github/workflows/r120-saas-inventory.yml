@@ -1655,7 +1655,7 @@ jobs:
                       OR has_table_privilege('trader_customer_email_worker', 'public.customer_export_jobs', 'DELETE')
               """)).scalar_one()
               assert worker_export_privileges is False, worker_export_privileges
-          print(f"PostgreSQL {actual_major} R120/R165 migrations through 9f120e3a2026, token/outbox/worker/export-job boundaries, FORCE RLS and legacy-row preservation checks passed.")
+          print(f"PostgreSQL {actual_major} R120/R165/R225 migrations through d225e3a12026, token/outbox/worker/export-job boundaries and worker-heartbeat RLS, FORCE RLS and legacy-row preservation checks passed.")
           engine.dispose()
           PY
           export TRADER_CUSTOMER_DATABASE_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(36))')"
