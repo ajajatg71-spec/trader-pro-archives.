@@ -184,11 +184,11 @@ def test_migration_runner_refuses_unexpected_role_before_alembic_upgrade(monkeyp
 
 def test_migration_runner_tracks_current_alembic_head_and_force_rls_tables():
     repo_root = Path(__file__).resolve().parents[2]
-    latest_migration = repo_root / "alembic" / "versions" / "d225e3a12026_email_worker_heartbeat_rls.py"
-    source = latest_migration.read_text(encoding="utf-8")
+    r225_patch = (repo_root / "ci" / "patches" / "r225-worker-heartbeat-rls.patch").read_text(encoding="utf-8")
     assert migration.EXPECTED_HEAD_REVISION == "d225e3a12026"
-    assert 'revision = "d225e3a12026"' in source
-    assert 'down_revision = "c221d7e4c801"' in source
+    assert 'revision = "d225e3a12026"' in r225_patch
+    assert 'down_revision = "c221d7e4c801"' in r225_patch
+    assert "r225_email_worker_heartbeat_self" in r225_patch
     assert {
         "customer_email_outbox",
         "customer_export_jobs",
