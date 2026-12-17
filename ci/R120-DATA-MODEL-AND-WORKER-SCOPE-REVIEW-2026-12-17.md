@@ -33,12 +33,12 @@ Le service `record_customer_worker_heartbeat()` recherche et met à jour une lig
 
 ### Correction proposée — incrément R225
 
-1. Ajouter une nouvelle migration additive après la tête actuelle `a120c0ffee01` ; ne pas réécrire les anciennes migrations.
+1. Ajouter une nouvelle migration additive après la tête actuelle `c221d7e4c801` ; ne pas réécrire les anciennes migrations.
 2. Activer et forcer RLS sur `customer_worker_heartbeats`.
 3. Ajouter une politique de compatibilité en lecture/écriture au seul rôle de contrôle historique et des politiques worker `SELECT`, `INSERT`, `UPDATE` limitées à `worker_id = current_setting('app.worker_id', true)`.
 4. Définir `app.worker_id` transaction-localement avant toute lecture/upsert du heartbeat par le worker ; conserver la lecture agrégée du contrôle opérateur sous le rôle historique.
 5. Ajouter des tests PostgreSQL positifs/négatifs : worker A ne peut ni lire ni modifier B ; worker A peut upsert sa propre ligne ; contexte absent ou périmé refuse l'accès ; le rôle opérateur conserve la lecture de santé.
-6. Mettre à jour la tête attendue et les tables RLS du runner Neon isolé, sans toucher à Neon pendant la validation CI.
+6. Mettre à jour la tête attendue et les tables RLS du runner Neon isolé (tête R221 `c221d7e4c801`, puis tête R225 `d225e3a12026`), sans toucher à Neon pendant la validation CI.
 
 ## Autres observations de schéma
 
