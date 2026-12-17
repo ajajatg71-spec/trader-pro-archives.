@@ -259,7 +259,7 @@ jobs:
           cat "$payload_dir"/part-*.b64 > "$payload_b64"
           test "$(wc -c < "$payload_b64")" -eq 6640
           base64 --decode "$payload_b64" > "$payload_xz"
-          printf "b16a04a24f5a3ae5aae6442808d7dd66c8724110773997b483eb65a8e8bedc75  %s\\n" "$payload_xz" | sha256sum --check -
+          printf "b16a04a24f5a3ae5aae6442808d7dd66c8724110773997b483eb65a8e8bedc75  %s\n" "$payload_xz" | sha256sum --check -
           xz --test "$payload_xz"
           tar -xJf "$payload_xz" -C "$bundle_dir"
           install -D "$bundle_dir/tenant_repositories.py" "$TRADER_PRO_SOURCE/tenant_repositories.py"
@@ -295,7 +295,7 @@ jobs:
           cat "$payload_dir"/part-*.b64 > "$payload_b64"
           test "$(wc -c < "$payload_b64")" -eq 10172
           base64 --decode "$payload_b64" > "$payload_xz"
-          printf "940be4965f36708f6b65f63541d4659c8d69f637360a9ffd64a7f26471773981  %s\\n" "$payload_xz" | sha256sum --check -
+          printf "940be4965f36708f6b65f63541d4659c8d69f637360a9ffd64a7f26471773981  %s\n" "$payload_xz" | sha256sum --check -
           xz --test "$payload_xz"
           tar -xJf "$payload_xz" -C "$extracted"
           install -D "$extracted/customer_sessions.py" "$TRADER_PRO_SOURCE/customer_sessions.py"
@@ -313,7 +313,7 @@ jobs:
           test -s "$payload_b64"
           test "$(wc -c < "$payload_b64")" -eq 11148
           base64 --decode "$payload_b64" > "$payload_xz"
-          printf "6ab9f1e404264f74f339928a17d03af294ce6381447164c635a88296cf5c67f3  %s\\n" "$payload_xz" | sha256sum --check -
+          printf "6ab9f1e404264f74f339928a17d03af294ce6381447164c635a88296cf5c67f3  %s\n" "$payload_xz" | sha256sum --check -
           xz --test "$payload_xz"
           mkdir -p "$payload_dir"
           tar -xJf "$payload_xz" -C "$payload_dir"
@@ -381,7 +381,7 @@ jobs:
           test -s "$payload_b64"
           test "$(wc -c < "$payload_b64")" -eq 7280
           base64 --decode "$payload_b64" > "$payload_xz"
-          printf "79a42c44c7c8d0823d4fc8991b880f4551a5b818adfe13fbdc081dea21929ac5  %s\\n" "$payload_xz" | sha256sum --check -
+          printf "79a42c44c7c8d0823d4fc8991b880f4551a5b818adfe13fbdc081dea21929ac5  %s\n" "$payload_xz" | sha256sum --check -
           xz --test "$payload_xz"
           mkdir -p "$payload_dir"
           tar -xJf "$payload_xz" -C "$payload_dir"
@@ -467,7 +467,7 @@ jobs:
           source_dir="$RUNNER_TEMP/r120-d1-d2-source"
           cat "$payload/r120-d1-d2-source"/part-*.b64 > "$RUNNER_TEMP/r120-d1-d2-source.tar.gz.b64"
           base64 --decode "$RUNNER_TEMP/r120-d1-d2-source.tar.gz.b64" > "$bundle"
-          printf "67f577184c581b93b2362b6f4f36b9dbc990de7a1a049e440c15c834686a1f35  %s\\n" "$bundle" | sha256sum --check -
+          printf "67f577184c581b93b2362b6f4f36b9dbc990de7a1a049e440c15c834686a1f35  %s\n" "$bundle" | sha256sum --check -
           tar -tzf "$bundle" >/dev/null
           mkdir -p "$source_dir"
           tar -xzf "$bundle" -C "$source_dir"
@@ -778,7 +778,7 @@ jobs:
           source_dir="$RUNNER_TEMP/r120-d3-d5-source"
           cat "$payload/r120-d3-d5-source"/part-*.b64 > "$RUNNER_TEMP/r120-d3-d5-source.tar.gz.b64"
           base64 --decode "$RUNNER_TEMP/r120-d3-d5-source.tar.gz.b64" > "$bundle"
-          printf "19b1926be097c8be12be2f3f828df8a0c741278e286f7e735fa85b3f26754285  %s\\n" "$bundle" | sha256sum --check -
+          printf "19b1926be097c8be12be2f3f828df8a0c741278e286f7e735fa85b3f26754285  %s\n" "$bundle" | sha256sum --check -
           tar -tzf "$bundle" >/dev/null
           mkdir -p "$source_dir" "$TRADER_PRO_SOURCE/tests"
           tar -xzf "$bundle" -C "$source_dir"
@@ -811,7 +811,7 @@ jobs:
           source_dir="$RUNNER_TEMP/r120-e1-source"
           cat "$payload/r120-e1-source"/part-*.b64 > "$RUNNER_TEMP/r120-e1-source.tar.gz.b64"
           base64 --decode "$RUNNER_TEMP/r120-e1-source.tar.gz.b64" > "$bundle"
-          printf "bc5ee11f466ea0fba4a077935ca9d6fc808decb84a6d760f70536ef64bfd3e38  %s\\n" "$bundle" | sha256sum --check -
+          printf "bc5ee11f466ea0fba4a077935ca9d6fc808decb84a6d760f70536ef64bfd3e38  %s\n" "$bundle" | sha256sum --check -
           tar -tzf "$bundle" >/dev/null
           mkdir -p "$source_dir" "$TRADER_PRO_SOURCE/tests"
           tar -xzf "$bundle" -C "$source_dir"
@@ -871,7 +871,7 @@ jobs:
           source_dir="$RUNNER_TEMP/r120-d6-source"
           cat "$payload/r120-d6-source"/part-*.b64 > "$RUNNER_TEMP/r120-d6-source.tar.gz.b64"
           base64 --decode "$RUNNER_TEMP/r120-d6-source.tar.gz.b64" > "$bundle"
-          printf "d9a88412302397ef027b6863a1beb95e1d66de10d4c3326c23a4885da72289e1  %s\\n" "$bundle" | sha256sum --check -
+          printf "d9a88412302397ef027b6863a1beb95e1d66de10d4c3326c23a4885da72289e1  %s\n" "$bundle" | sha256sum --check -
           tar -tzf "$bundle" >/dev/null
           mkdir -p "$source_dir" "$TRADER_PRO_SOURCE/tests"
           tar -xzf "$bundle" -C "$source_dir"
@@ -904,7 +904,7 @@ jobs:
           cat "$payload_dir/r120-d6-e3-source"/part-*.b64 > "$bundle_b64"
           test "$(wc -c < "$bundle_b64")" -eq 10884
           base64 --decode "$bundle_b64" > "$bundle"
-          printf "a72f9e49d83b173e1a6af1abc669fea655b3e037d4dcb8fb8e6462b571e77955  %s\\n" "$bundle" | sha256sum --check -
+          printf "a72f9e49d83b173e1a6af1abc669fea655b3e037d4dcb8fb8e6462b571e77955  %s\n" "$bundle" | sha256sum --check -
           tar -tzf "$bundle" >/dev/null
           mkdir -p "$extracted"
           tar -xzf "$bundle" -C "$extracted"
@@ -1345,10 +1345,10 @@ jobs:
           manifest_gzip="$RUNNER_TEMP/r224-posthog-frontend-manifests.patch.gz"
           manifest_patch="$RUNNER_TEMP/r224-posthog-frontend-manifests.patch"
           base64 --decode "$manifest_encoded" > "$manifest_gzip"
-          printf "fa767471461f2e210677d7d7bca10a3c88eabd4106f9882702be5bf6f2206f0d  %s\\n" "$manifest_gzip" | sha256sum --check -
+          printf "fa767471461f2e210677d7d7bca10a3c88eabd4106f9882702be5bf6f2206f0d  %s\n" "$manifest_gzip" | sha256sum --check -
           gzip --test "$manifest_gzip"
           gzip -dc "$manifest_gzip" > "$manifest_patch"
-          printf "1f4185eb8319ed3cb74fd971b8f5a5ac07ba573315703c4478bc1c8dcdca79a9  %s\\n" "$manifest_patch" | sha256sum --check -
+          printf "1f4185eb8319ed3cb74fd971b8f5a5ac07ba573315703c4478bc1c8dcdca79a9  %s\n" "$manifest_patch" | sha256sum --check -
           patch --dry-run --strip=1 --input="$manifest_patch"
           patch --strip=1 --input="$manifest_patch"
           npm ci
