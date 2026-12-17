@@ -5,6 +5,7 @@ Projet de refonte institutionnelle du moteur Trader Pro V1 vers une architecture
 ## État de référence
 
 - **R222 — réconciliation comptable Paper (17 décembre 2026) :** [rapport de la première passe](ci/R222-PAPER-ACCOUNTING-RECONCILIATION-2026-12-17.md). Les contrôles restent inconclusifs tant que le solde d’ouverture, le watermark des événements tardifs et le cycle de vie des positions ne sont pas démontrés.
+- **R223 / quatre chantiers simultanés (17 décembre 2026) :** [checkpoint Alpaca Paper, Neon, PostHog et CI](ci/R223-FOUR-TRACK-CHECKPOINT-2026-12-17.md). Le nouveau patch R223 renforce la comptabilité des activités Paper ; migration Neon et SDK PostHog restent bloqués par quota/accès registres et sélection de projet.
 - **État de référence vérifié le 9 décembre 2026 :** [rapport maître d'audit, preuves, déduplication et blocages](ci/TRADER-PRO-2.0-CURRENT-STATE-2026-12-09.md).
 - **Audit frontend SaaS client du 14 décembre 2026 :** [R215 — incompatibilité du terminal historique avec l'API client, inventaire et travaux de raccordement](ci/R215-CUSTOMER-FRONTEND-BOUNDARY-AUDIT-2026-12-14.md).
 - **Flux de données client Paper du 14 décembre 2026 :** [R216 — snapshots non rattachés aux comptes, absence de résolveur credentials multi-tenant et plan R217](ci/R216-CUSTOMER-PAPER-DATA-PROVISIONING-GAP-2026-12-14.md).
