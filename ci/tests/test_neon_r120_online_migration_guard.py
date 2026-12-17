@@ -71,6 +71,8 @@ def _prepare_head_source_root(tmp_path, monkeypatch):
     (tmp_path / "alembic" / "versions" / "4c120c2c2026_owner_scoped_research_families.py").write_text("# test fixture\n")
     (tmp_path / "alembic" / "versions" / "9f120e3a2026_worker_runtime_and_export_jobs.py").write_text("# test fixture\n")
     (tmp_path / "alembic" / "versions" / "a120c0ffee01_continuous_portfolio_state.py").write_text("# test fixture\n")
+    (tmp_path / "alembic" / "versions" / "c221d7e4c801_customer_paper_control_worker_role.py").write_text("# test fixture\n")
+    (tmp_path / "alembic" / "versions" / "d225e3a12026_email_worker_heartbeat_rls.py").write_text("# test fixture\n")
     monkeypatch.setenv("TRADER_PRO_SOURCE", str(tmp_path))
     monkeypatch.setenv(
         "TRADER_PRO_R120_VALIDATION_DATABASE_URL",
@@ -182,14 +184,17 @@ def test_migration_runner_refuses_unexpected_role_before_alembic_upgrade(monkeyp
 
 def test_migration_runner_tracks_current_alembic_head_and_force_rls_tables():
     repo_root = Path(__file__).resolve().parents[2]
-    latest_migration = repo_root / "alembic" / "versions" / "a120c0ffee01_continuous_portfolio_state.py"
+    latest_migration = repo_root / "alembic" / "versions" / "d225e3a12026_email_worker_heartbeat_rls.py"
     source = latest_migration.read_text(encoding="utf-8")
-    assert migration.EXPECTED_HEAD_REVISION == "a120c0ffee01"
-    assert 'revision = "a120c0ffee01"' in source
-    assert 'down_revision = "9f120e3a2026"' in source
+    assert migration.EXPECTED_HEAD_REVISION == "d225e3a12026"
+    assert 'revision = "d225e3a12026"' in source
+    assert 'down_revision = "c221d7e4c801"' in source
     assert {
         "customer_email_outbox",
         "customer_export_jobs",
         "research_continuous_portfolio_states",
+        "customer_paper_sync_jobs",
+        "customer_paper_worker_heartbeats",
+        "customer_worker_heartbeats",
     } <= set(migration.RLS_TABLES)
-    assert len(migration.RLS_TABLES) == 17
+    assert len(migration.RLS_TABLES) == 20
