@@ -51,3 +51,8 @@ Le service `record_customer_worker_heartbeat()` recherche et met à jour une lig
 ## Décision
 
 La séparation client principale est cohérente dans les migrations et la CI PG16/18/19. Le correctif R225 est maintenant inclus dans la branche, mais sa validation CI PostgreSQL 16/18/19 est encore en cours ; aucun succès n'est revendiqué à ce stade. La dette d'unicité globale héritée reste à documenter avant l'ouverture d'écritures multi-tenant. Aucun secret, fournisseur email réel, ordre broker, déploiement ou changement de base Neon n'a été utilisé.
+
+
+## Résultat CI R225 — 17 décembre 2026
+
+Le run #501573 a appliqué la migration R225 et passé les contrôles RLS sur les trois lanes PG16/PG18/PG19. Le groupe de régression du rôle email worker, incluant les tests A/B, a terminé avec **179 passed et 1 warning par lane**. Le job global a ensuite échoué sur un assertion backup/restore qui attendait encore l'ancienne tête `c221d7e4c801` et un compte de 15 tables au lieu de la nouvelle tête `d225e3a12026` et 16 tables dans le sous-ensemble testé. Le workflow a été corrigé ; la nouvelle validation #501582 est en cours.
