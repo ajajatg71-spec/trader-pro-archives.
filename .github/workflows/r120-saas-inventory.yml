@@ -1302,7 +1302,7 @@ jobs:
           gzip_file="$RUNNER_TEMP/r224-posthog-optional-telemetry.patch.gz"
           patch_file="$RUNNER_TEMP/r224-posthog-optional-telemetry.patch"
           base64 --decode "$encoded" > "$gzip_file"
-          printf "00f1b22b518942e5303b7251c222f08875849750f9f314dd2083c1d20b3c4c16  %s\\n" "$gzip_file" | sha256sum --check -
+          printf "00f1b22b518942e5303b7251c222f08875849750f9f314dd2083c1d20b3c4c16  %s\n" "$gzip_file" | sha256sum --check -
           gzip --test "$gzip_file"
           gzip -dc "$gzip_file" > "$patch_file"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
@@ -1335,7 +1335,7 @@ jobs:
           for key, value in defaults.items():
               if key not in seen:
                   output.append(f"{key}={value}")
-          path.write_text("\\n".join(output).rstrip() + "\\n")
+          path.write_text("\n".join(output).rstrip() + "\n")
           PY
           python -m pip install "posthog[async]>=8,<9"
           python -c "from posthog import AsyncPosthog; print('PostHog Async SDK import: OK')"
