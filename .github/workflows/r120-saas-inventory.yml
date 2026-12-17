@@ -1241,6 +1241,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # R222.1 also verifies the complete FILL activity payload, not IDs alone.
           encoded="$GITHUB_WORKSPACE/ci/patches/r222-paper-accounting-reconciliation.patch.gz.b64"
           test -s "$encoded"
           gzip_file="$RUNNER_TEMP/r222-paper-accounting-reconciliation.patch.gz"
