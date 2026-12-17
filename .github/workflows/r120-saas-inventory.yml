@@ -1256,6 +1256,22 @@ jobs:
           PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q tests/test_customer_paper_reconciliation.py tests/test_customer_paper_sync.py
           echo "R222 read-only account activity pagination, equity/cash/position bridge, order/fill matching, fee and non-trade activity checks passed; accounting completion remains fail-closed pending opening-balance and late-event proof." >> "$GITHUB_STEP_SUMMARY"
 
+      - name: R223 classify Paper cash and position lifecycle activity types
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch_file="$GITHUB_WORKSPACE/ci/patches/r223-paper-activity-taxonomy.patch"
+          test -s "$patch_file"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          cd "$TRADER_PRO_SOURCE"
+          python -m py_compile customer_paper_reconciliation.py tests/test_customer_paper_reconciliation.py
+          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q \
+            tests/test_customer_paper_reconciliation.py \
+            tests/test_customer_paper_sync.py \
+            tests/test_r217_customer_broker_credentials.py
+          echo "R223: only explicitly cash-denominated activity types enter the cash bridge; corporate actions, security transfers and unknown types remain unresolved; fill fees are included exactly once. Reconciliation remains fail-closed pending opening balance, late-event watermark and position lifecycle evidence." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Validate full Alembic chain on isolated PostgreSQL ${{ matrix.postgres_version }}
         shell: bash
         run: |
