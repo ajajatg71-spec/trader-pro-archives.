@@ -69,3 +69,8 @@ Le client principal `broker.py`, le vérificateur de credentials Paper, l'adapte
 ### État du correctif R226
 
 Le correctif local est préparé pour les quatre appels identifiés : `allow_redirects=False`, refus explicite des statuts 300–399, messages d'erreur assainis et tests de non-suivi de redirection. Les tests ciblés correspondants donnent **41 passed**. Le patch n'est pas encore commité ni validé par GitHub Actions ; il sera ajouté après la fin de la validation R225 afin de ne pas interrompre la matrice en cours.
+
+
+## R226 — patch commité, CI en cours
+
+Le patch est maintenant commité sur la branche et appliqué par une étape dédiée du workflow. Il désactive les redirections sur les quatre appels identifiés, refuse explicitement les statuts 3xx, et teste qu'aucune réponse de redirection n'est suivie. Les tests ciblés locaux : **41 passed**. La validation CI PostgreSQL 16/18/19 est en cours dans le run #50159403747 ; aucune validation distante n'est revendiquée avant son résultat.
