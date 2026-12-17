@@ -1784,6 +1784,7 @@ jobs:
           set -euo pipefail
           cd "$TRADER_PRO_SOURCE"
           export TRADER_CUSTOMER_PAPER_WORKER_INSTANCE_ID="r221-ci-paper-control-worker"
+          export TRADER_CUSTOMER_PAPER_WORKER_INSTANCE_ID="r120-ci-paper-control"
           export TRADER_CUSTOMER_PAPER_CONTROL_DATABASE_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(36))')"
           echo "::add-mask::$TRADER_CUSTOMER_PAPER_CONTROL_DATABASE_PASSWORD"
           python scripts/provision_customer_paper_control_worker_role.py
