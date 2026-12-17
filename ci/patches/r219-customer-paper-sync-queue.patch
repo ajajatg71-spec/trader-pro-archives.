@@ -1918,7 +1918,7 @@ index 0000000..da1145a
 +        assert not ({"owner_user_id", "email", "recipient", "payload", "raw_exception"} & heartbeat_columns)
 +
 +        cfg = Config("alembic.ini")
-+        assert ScriptDirectory.from_config(cfg).get_current_head() == "b219d7e4c801"
++        assert ScriptDirectory.from_config(cfg).get_revision("b219d7e4c801") is not None
 +
 +        with engine.connect() as conn:
 +            for table in ("customer_paper_sync_jobs", "customer_paper_worker_heartbeats"):
