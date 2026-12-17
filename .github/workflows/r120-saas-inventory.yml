@@ -1424,6 +1424,15 @@ jobs:
           gzip -dc "$gzip_file" > "$patch_file"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          email_worker_patch="$GITHUB_WORKSPACE/ci/patches/r227-email-worker-principal-completion.patch.gz.b64"
+          test -s "$email_worker_patch"
+          email_worker_gz="$RUNNER_TEMP/r227-email-worker-principal-completion.patch.gz"
+          email_worker_src="$RUNNER_TEMP/r227-email-worker-principal-completion.patch"
+          base64 --decode "$email_worker_patch" > "$email_worker_gz"
+          gzip --test "$email_worker_gz"
+          gzip -dc "$email_worker_gz" > "$email_worker_src"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$email_worker_src"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$email_worker_src"
           r228_patch="$GITHUB_WORKSPACE/ci/patches/r228-external-sink-hardening.patch"
           test -s "$r228_patch"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$r228_patch"
@@ -1441,7 +1450,10 @@ jobs:
             scripts/run_customer_email_worker.py \
             scripts/run_customer_paper_sync_worker.py \
             scripts/probe_customer_email_worker_health.py \
+            scripts/probe_customer_email_worker_role.py \
+            scripts/probe_customer_email_worker_rls.py \
             scripts/probe_customer_paper_worker_health.py \
+            tests/test_r227_email_worker_principal.py \
             alembic/versions/e227_worker_instance_principal.py
           PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q \
             tests/test_customer_worker_principal.py \
@@ -1449,6 +1461,7 @@ jobs:
             tests/test_customer_paper_worker_health_probe.py \
             tests/test_customer_paper_worker_runtime.py \
             tests/test_r120_customer_email_worker_entrypoint.py \
+            tests/test_r227_email_worker_principal.py \
             tests/test_thirteen_f_http_safety.py \
             tests/test_posthog_telemetry.py
           echo "R227 uses per-instance NOINHERIT/NOBYPASSRLS logins and session_user-bound RLS; R228 constrains SEC and PostHog outbound destinations." >> "$GITHUB_STEP_SUMMARY"
@@ -1722,10 +1735,13 @@ jobs:
           python "$RUNNER_TEMP/provision_customer_runtime_role.py"
           export TRADER_CUSTOMER_DATABASE_URL="$(python -c 'import os; from sqlalchemy.engine import make_url; print(make_url(os.environ["DATABASE_URL"]).set(username="trader_customer_runtime", password=os.environ["TRADER_CUSTOMER_DATABASE_PASSWORD"]).render_as_string(hide_password=False))')"
           echo "::add-mask::$TRADER_CUSTOMER_DATABASE_URL"
+          export TRADER_WORKER_INSTANCE_ID="r120-ci-email-worker"
           export TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(36))')"
           echo "::add-mask::$TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_PASSWORD"
           python scripts/provision_customer_email_worker_role.py
-          export TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_URL="$(python -c 'import os; from sqlalchemy.engine import make_url; print(make_url(os.environ["DATABASE_URL"]).set(username="trader_customer_email_worker", password=os.environ["TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_PASSWORD"]).render_as_string(hide_password=False))')"
+          export TRADER_CUSTOMER_EMAIL_WORKER_DB_ROLE="$(python -c 'import os; from customer_worker_principal import worker_database_role_name; print(worker_database_role_name("email", os.environ["TRADER_WORKER_INSTANCE_ID"]))')"
+          export TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_URL="$(python -c 'import os; from sqlalchemy.engine import make_url; print(make_url(os.environ["DATABASE_URL"]).set(username=os.environ["TRADER_CUSTOMER_EMAIL_WORKER_DB_ROLE"], password=os.environ["TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_PASSWORD"]).render_as_string(hide_password=False))')"
+          
           echo "::add-mask::$TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_URL"
           TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_URL="$TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_URL" python scripts/probe_customer_email_worker_role.py
           TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_URL="$TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_URL" python scripts/probe_customer_email_worker_rls.py
