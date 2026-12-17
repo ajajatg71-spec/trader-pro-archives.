@@ -19,21 +19,21 @@ R222 ajoute une première couche de contrôles comptables au flux Paper client. 
 - Lecture du compte encadrée par deux lectures de contrôle ; si les champs monétaires ou l'identité changent pendant la collecte, la preuve reste inconclusive.
 - Rapprochement de la valeur de marché des positions avec `position_market_value` du courtier, puis du pont cash + valeur de marché vers equity, avec tolérance d'un centime.
 - Comparaison des quantités exécutées et du prix moyen de chaque ordre avec la somme des fills.
-- Comparaison de l'ensemble des IDs FILL du flux d'activités avec ceux de l'endpoint FILL dédié.
+- Comparaison des IDs FILL entre le flux global et l'endpoint FILL dédié, puis contrôle de concordance des champs ordre, symbole, sens, quantité, prix et horodatage.
 - Agrégation des montants non liés aux transactions, du notionnel brut des fills et des frais observés.
 - Écriture d'un événement `customer_paper_reconciliation_inconclusive` avec des agrégats et des codes de raisons uniquement ; aucun payload brut, secret, identifiant de credential ou détail d'authentification n'est ajouté.
 - Extension du test PostgreSQL R221 pour prouver que le rôle de contrôle peut enregistrer ce type d'événement dans son compte scoppé, sans élargir les grants.
+- Conversion des erreurs de payload de réconciliation en erreurs métier sûres du service Paper.
 
-## Tests locaux
+## Tests et CI
 
-Sur la source exacte reconstruite du run #554, après application du patch R222 :
+- Suite locale worker/runtime/synchronisation/réconciliation : **71 passed**.
+- Replay du patch sur une copie propre de la source : **36 passed** pour les tests de réconciliation, de synchronisation et de credentials.
+- `py_compile` et `patch --dry-run` : réussis.
+- GitHub Actions R120 **#555 : 5/5 jobs SUCCESS** ; les tests R222 initiaux ont réussi sur PostgreSQL 16, 18 et 19 (**19 passed par lane**). Les tests PostgreSQL R221 du rôle de contrôle et l'insertion d'audit R222 ont également réussi dans les trois lanes. Les contrôles Holdout et namespace Linux sont verts.
+- Une vérification locale supplémentaire a durci le rapprochement du payload FILL (pas seulement des IDs) et la gestion des erreurs ; cette version durcie est incluse dans le commit courant et doit être confirmée par le run CI suivant.
 
-- suite worker/runtime/synchronisation/réconciliation : **70 passed** ;
-- replay du patch sur une copie propre de la source : **35 passed** pour les tests de réconciliation, de synchronisation et de credentials ;
-- `py_compile` : réussi ;
-- `patch --dry-run` : tous les fichiers reconnus et applicables.
-
-Ces résultats sont locaux. La validation GitHub Actions R120 PostgreSQL 16/18/19 doit encore être obtenue après le push de R222.
+Le résultat #555 valide la version R222 initiale sur les environnements CI jetables. Il ne valide pas un déploiement hébergé, un compte Paper réel ou une migration Neon distante.
 
 ## Pourquoi le statut reste inconclusif
 
