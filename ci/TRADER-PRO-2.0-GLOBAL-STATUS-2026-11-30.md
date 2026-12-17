@@ -834,3 +834,14 @@ Le runner Neon est maintenant aligné sur `d225e3a12026` et 20 tables FORCE RLS 
 Contre-validation locale après le patch : **205 passed, 4 skipped** ; les 4 tests PostgreSQL R225 nécessitent les DSN admin et worker, donc ils attendent les lanes CI. Le premier run a exposé un défaut de chemin dans le test de garde du runner ; ce test a été corrigé pour inspecter le patch source reconstruit. Le run actuel est [50155838437](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/50155838437) et doit encore terminer PG16/18/19.
 
 Limite : `app.worker_id` reste un GUC que le même login SQL partagé peut définir. Ce R225 protège le chemin applicatif normal et les erreurs accidentelles, mais pas un processus compromis disposant du login worker partagé. Avant d'exécuter plusieurs workers non fiables, prévoir des identifiants PostgreSQL distincts par instance ou une authentification de worker équivalente, vérifiée côté base. Aucun worker réel n'est déployé.
+
+
+## R120 — revue ciblée des sorties externes et des secrets (17 décembre 2026)
+
+Rejeu local des tests de secrets, Alpaca Paper read-only, provisioning credentials, réconciliation, export chiffré, outbox et PostHog : **127 passed**.
+
+La revue confirme les contrôles de code : API Alpaca Paper fixée en HTTPS, allowlist GET-only, redirections désactivées, pagination bornée et fail-closed ; provisioning exige un KMS et vérifie l'identité Paper ; enveloppes AES-256-GCM liées au compte par AAD ; outbox chiffrée et fenced ; export D6 allowlisté et chiffré ; PostHog personless, allowlisté et désactivé sans token.
+
+Aucun KMS, secret Alpaca, fournisseur email, événement PostHog ou appel broker réel n'a été utilisé. D6 n'a pas encore de route, stockage ni téléchargement. La revue des 555 candidats de sorties externes n'est pas terminée.
+
+Rapport : [R120 external sinks and secrets review](R120-EXTERNAL-SINKS-REVIEW-2026-12-17.md).
