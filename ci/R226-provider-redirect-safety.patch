@@ -1,6 +1,7 @@
 --- a/services/providers/alpaca_liquidity.py
 +++ b/services/providers/alpaca_liquidity.py
-@@ -66,8 +66,11 @@
+@@ -71,8 +71,11 @@
+             response = None
              try:
                  response = self.session.get(self.BASE_URL + path, headers=self.headers,
 -                                            params=params, timeout=self.timeout)
@@ -9,11 +10,14 @@
                  status = getattr(response, "status_code", None)
 +                if isinstance(status, int) and 300 <= status < 400:
 +                    raise AlpacaLiquidityError("Redirection du flux de liquidité bloquée")
-                 response.raise_for_status()
-                 payload = response.json()
+                 if status in {429, 500, 502, 503, 504}:
+                     if attempt < self.max_retries:
+                         self.sleep_fn(self._retry_delay(response, attempt))
 --- a/services/providers/alpaca_corporate_actions.py
 +++ b/services/providers/alpaca_corporate_actions.py
-@@ -104,7 +104,11 @@
+@@ -102,7 +102,11 @@
+             page_params = dict(params)
+             if token: page_params["page_token"] = token
              try:
 -                response = self.session.get(self.BASE_URL, params=page_params, headers=headers, timeout=self.timeout)
 +                response = self.session.get(self.BASE_URL, params=page_params, headers=headers,
@@ -22,9 +26,13 @@
 +                if isinstance(status, int) and 300 <= status < 400:
 +                    raise AlpacaCorporateActionsError("Redirection Alpaca bloquée")
                  response.raise_for_status(); payload = response.json()
+             except requests.RequestException as exc:
+                 raise AlpacaCorporateActionsError(f"Échec réseau ({type(exc).__name__})") from None
 --- a/services/providers/twelvedata.py
 +++ b/services/providers/twelvedata.py
-@@ -54,7 +54,11 @@
+@@ -50,7 +50,11 @@
+             "apikey": self.api_key,
+         }
          try:
 -            response = self.session.get(self.BASE_URL, params=params, timeout=self.timeout)
 +            response = self.session.get(self.BASE_URL, params=params, timeout=self.timeout,
@@ -34,11 +42,12 @@
 +                raise TwelveDataError("Redirection fournisseur bloquée")
              response.raise_for_status()
              payload = response.json()
+         except requests.RequestException as exc:
 --- a/notify.py
 +++ b/notify.py
-@@ -13,8 +13,15 @@
-     if not t or not c:
-         return False
+@@ -5,7 +5,14 @@
+     t, c = os.getenv("TELEGRAM_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
+     if not (t and c): return False
      try:
 -        requests.post(f"https://api.telegram.org/bot{t}/sendMessage", json={"chat_id": c, "text": text[:3500]}, timeout=10).raise_for_status()
 +        response = requests.post(
@@ -50,11 +59,13 @@
 +            return False
 +        response.raise_for_status()
          return True
+     except requests.RequestException:
+         return False
 --- a/tests/test_alpaca_liquidity_adapter.py
 +++ b/tests/test_alpaca_liquidity_adapter.py
-@@ -98,6 +98,16 @@
-         self.assertEqual(len(result), 2)
-         self.assertEqual(result[0]["symbol"], "AAPL")
+@@ -186,6 +186,16 @@
+         self.assertEqual(session.get.call_count, 3)
+         self.assertEqual(sleeps, [0.25])
  
 +    def test_blocks_http_redirects_without_following_them(self):
 +        session = Mock()
@@ -67,13 +78,13 @@
 +        redirect.json.assert_not_called()
 +
      def test_rejects_retry_configuration_outside_safe_bounds(self):
-         adapter = AlpacaLiquiditySnapshot("key", "secret", session=Mock(), max_attempts=99)
-         with self.assertRaises(AlpacaLiquidityError):
+         with self.assertRaises(ValueError):
+             AlpacaLiquiditySnapshot("key", "secret", max_retries=4)
 --- a/tests/test_alpaca_corporate_actions_r84.py
 +++ b/tests/test_alpaca_corporate_actions_r84.py
-@@ -58,6 +58,16 @@
-   self.assertEqual(len(actions), 3)
-   self.assertEqual(actions[0]["symbol"], "AAPL")
+@@ -42,4 +42,14 @@
+   with self.assertRaisesRegex(AlpacaCorporateActionsError,"dupliqué"):
+    reader.fetch(["AAPL"],date(2025,1,1),date(2025,1,31))
  
 + def test_blocks_http_redirects_without_following_them(self):
 +  reader, session = self.reader([{"corporate_actions": {"forward_splits": [], "reverse_splits": [], "cash_dividends": []}}])
@@ -88,9 +99,9 @@
  if __name__=="__main__": unittest.main()
 --- a/tests/test_twelvedata_adapter.py
 +++ b/tests/test_twelvedata_adapter.py
-@@ -51,6 +51,16 @@
-         self.assertEqual(len(rows), 2)
-         self.assertEqual(rows[0].close, 101.5)
+@@ -129,6 +129,16 @@
+         with self.assertRaisesRegex(TwelveDataError, "Géométrie"):
+             adapter("AAPL", 2)
  
 +    def test_blocks_http_redirects_without_following_them(self):
 +        session = Mock()
@@ -103,8 +114,8 @@
 +        response.json.assert_not_called()
 +
      def test_invalid_json_payload_is_rejected(self):
-         adapter = TwelveDataDailyBars("key", session=Mock())
-         with self.assertRaises(TwelveDataError):
+         session = Mock()
+         response = Mock()
 --- /dev/null
 +++ b/tests/test_notify_redirect_safety.py
 @@ -0,0 +1,22 @@
