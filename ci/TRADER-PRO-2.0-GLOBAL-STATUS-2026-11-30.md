@@ -856,6 +856,6 @@ R226 doit ajouter `allow_redirects=False` et un refus explicite des réponses 3x
 
 ### R225 — résultat détaillé et correction du contrôle backup/restore
 
-Dans le run [50157332438](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/50157332438), les étapes R225 de migration/policies et de contrôle RLS ont réussi sur PG16, PG18 et PG19. Les tests de régression du rôle email worker ont également passé sur PG18 (**179 passed, 1 warning**). Les deux jobs d'isolation holdout/Linux étaient verts.
+Dans le run [50157332438](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/50157332438), les étapes R225 de migration/policies et de contrôle RLS ont réussi sur PG16, PG18 et PG19. Les tests de régression du rôle email worker ont également passé sur PG16, PG18 et PG19 (**179 passed, 1 warning par lane**). Les deux jobs d'isolation holdout/Linux étaient verts.
 
 Les trois jobs PostgreSQL ont ensuite échoué sur un contrôle backup/restore devenu obsolète : il attendait encore Alembic `c221d7e4c801` et comptait 15 tables FORCE RLS, alors que R225 ajoute une table et fait passer la tête à `d225e3a12026` (16 tables dans ce sous-ensemble de vérification). Le workflow a été corrigé pour vérifier la tête et le compteur R225, sans modifier la migration ni les données. Le nouveau run #50158262968 est en cours ; ne pas déclarer la CI complète verte avant sa fin.
