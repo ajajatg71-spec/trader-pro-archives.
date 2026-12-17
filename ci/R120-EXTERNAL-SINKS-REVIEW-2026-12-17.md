@@ -74,3 +74,6 @@ Le correctif local est préparé pour les quatre appels identifiés : `allow_red
 ## R226 — patch commité, CI en cours
 
 Le patch est maintenant commité sur la branche et appliqué par une étape dédiée du workflow. Il désactive les redirections sur les quatre appels identifiés, refuse explicitement les statuts 3xx, et teste qu'aucune réponse de redirection n'est suivie. Les tests ciblés locaux : **41 passed**. La validation CI PostgreSQL 16/18/19 est en cours dans le run #50159403747 ; aucune validation distante n'est revendiquée avant son résultat.
+
+
+La première tentative CI #501594 a détecté un défaut de hunk dans le patch (offsets/contexte non alignés avec la source reconstruite) avant application ; aucun code R226 n'a été appliqué dans ces lanes. Le patch a été remplacé par le diff exact rejoué localement. Le nouveau run #50160098062 est en attente ; le statut R226 reste non validé tant que ce run n'a pas terminé.
