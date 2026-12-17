@@ -8,7 +8,7 @@ Source : artefact `trader-pro-r120-complete-source-pg16` du run GitHub Actions #
 L'inventaire AST contient 29 candidats de classes ORM (dont la classe déclarative `Base`), 0 erreur d'analyse. La revue a rapproché les modèles de `db/models.py`, des migrations RLS et des grants des rôles runtime.
 
 Tests locaux sur la source extraite :
-- Groupe de tests R120 identité, ownership, repositories, auth, host isolation, deployment preflight, D6, email worker, E5, E2, Paper sync/reconciliation et opérateur : **197 passed**.
+- Groupe de tests R120 identité, ownership, repositories, auth, host isolation, deployment preflight, D6, email worker, E5, E2, E3, Paper sync/reconciliation et opérateur : **205 passed, 4 skipped**. Les 4 tests PostgreSQL R225 sont ignorés localement faute des DSN admin et worker ; ils doivent passer dans les lanes CI.
 - Les 4 tests PostgreSQL de `test_r120_b2_e_rls.py` n'ont pas pu être lancés localement : aucun `DATABASE_URL` n'est configuré dans cet environnement. Ils ne sont pas déclarés passés localement. Les preuves PostgreSQL réelles restent celles du run #575 : PG16, PG18 et PG19 réussis.
 
 ## Couverture de cloisonnement identifiée
@@ -31,14 +31,16 @@ Le service `record_customer_worker_heartbeat()` recherche et met à jour une lig
 
 **Sévérité proposée : moyenne, intégrité de la supervision / moindre privilège.** Pas de preuve d'exploitation ; finding statique à corriger avant d'utiliser plusieurs workers réels.
 
-### Correction proposée — incrément R225
+### R225 — correctif additif commité, validation CI en cours
 
-1. Ajouter une nouvelle migration additive après la tête actuelle `c221d7e4c801` ; ne pas réécrire les anciennes migrations.
-2. Activer et forcer RLS sur `customer_worker_heartbeats`.
-3. Ajouter une politique de compatibilité en lecture/écriture au seul rôle de contrôle historique et des politiques worker `SELECT`, `INSERT`, `UPDATE` limitées à `worker_id = current_setting('app.worker_id', true)`.
-4. Définir `app.worker_id` transaction-localement avant toute lecture/upsert du heartbeat par le worker ; conserver la lecture agrégée du contrôle opérateur sous le rôle historique.
-5. Ajouter des tests PostgreSQL positifs/négatifs : worker A ne peut ni lire ni modifier B ; worker A peut upsert sa propre ligne ; contexte absent ou périmé refuse l'accès ; le rôle opérateur conserve la lecture de santé.
-6. Mettre à jour la tête attendue et les tables RLS du runner Neon isolé (tête R221 `c221d7e4c801`, puis tête R225 `d225e3a12026`), sans toucher à Neon pendant la validation CI.
+1. Nouvelle migration `d225e3a12026`, enfant de la tête R221 `c221d7e4c801` ; aucune migration historique n'a été réécrite.
+2. FORCE RLS activé sur `customer_worker_heartbeats`.
+3. Le rôle opérateur historique conserve la lecture/écriture de contrôle ; le rôle email worker reçoit une politique self-row fondée sur `app.worker_id`.
+4. `record_customer_worker_heartbeat()` définit désormais `app.worker_id` en contexte transactionnel local avant le read/upsert.
+5. Quatre tests PostgreSQL couvrent visibilité A/B, refus des écritures sans contexte, intégration du service et visibilité opérateur.
+6. Le runner Neon est aligné sur la tête `d225e3a12026` et 20 tables FORCE RLS ; le runbook est actualisé. Aucune migration Neon n'a été lancée.
+
+**Limite de sécurité importante :** `app.worker_id` est un GUC PostgreSQL personnalisé que le même rôle SQL peut lui-même définir. R225 protège le chemin applicatif normal et les erreurs de programmation, mais ne constitue pas une identité inviolable face à un worker compromis qui détient le login SQL partagé. Avant plusieurs workers non fiables en production, il faudra des identifiants PostgreSQL distincts par instance (ou un mécanisme équivalent de credential par instance validé par une fonction DB) et une politique fondée sur cette identité non forgeable.
 
 ## Autres observations de schéma
 
@@ -48,4 +50,4 @@ Le service `record_customer_worker_heartbeat()` recherche et met à jour une lig
 
 ## Décision
 
-La séparation client principale est cohérente dans les migrations et la CI PG16/18/19. La revue a identifié un durcissement concret à effectuer sur les heartbeats du worker email, ainsi qu'une dette d'unicité globale héritée à documenter avant l'ouverture d'écritures multi-tenant. Aucune modification du code d'exécution ou des migrations n'est incluse dans ce rapport. Aucun secret, fournisseur email réel, ordre broker, déploiement ou changement de base Neon n'a été utilisé.
+La séparation client principale est cohérente dans les migrations et la CI PG16/18/19. Le correctif R225 est maintenant inclus dans la branche, mais sa validation CI PostgreSQL 16/18/19 est encore en cours ; aucun succès n'est revendiqué à ce stade. La dette d'unicité globale héritée reste à documenter avant l'ouverture d'écritures multi-tenant. Aucun secret, fournisseur email réel, ordre broker, déploiement ou changement de base Neon n'a été utilisé.
