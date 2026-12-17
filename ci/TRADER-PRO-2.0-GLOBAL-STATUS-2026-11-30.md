@@ -874,3 +874,6 @@ Le patch R226 est maintenant commité et intégré au workflow : Alpaca Liquidit
 
 
 R226 : la première tentative #501594 a échoué au dry-run du patch, car les hunk offsets/counts du patch initial ne correspondaient pas à la source reconstruite. Aucun code n'a été appliqué par cette étape et aucun test fournisseur n'a été lancé. Le patch a été remplacé par le diff exact qui avait passé localement les tests (41 passed) et son dry-run local ; nouveau run #50160098062 en attente.
+
+
+R226 : l'étape dédiée patch + tests est maintenant **success sur PG16, PG18 et PG19** dans le run #50160098062. Les jobs PG16 et PG18 sont complets avec succès ; PG19 a passé R225/R226 et termine encore Alembic/backup-restore. Le run global reste en cours.
