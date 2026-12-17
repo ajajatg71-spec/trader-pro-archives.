@@ -1424,7 +1424,7 @@ jobs:
           gzip -dc "$gzip_file" > "$patch_file"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
-          for patch_name in email-runtime-scope email-role-probe email-rls-probe worker-script-paths; do
+          for patch_name in email-runtime-scope email-role-probe email-rls-probe worker-script-paths postgres-format-bind-casts; do
             encoded="$GITHUB_WORKSPACE/ci/patches/r227-$patch_name.patch.gz.b64"
             test -s "$encoded"
             compressed="$RUNNER_TEMP/r227-$patch_name.patch.gz"
