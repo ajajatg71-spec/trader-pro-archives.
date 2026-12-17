@@ -884,3 +884,10 @@ R226 : l'étape dédiée patch + tests est maintenant **success sur PG16, PG18 e
 Le run [#50160098062 — SUCCESS](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/50160098062) est terminé : **5/5 jobs success** (PostgreSQL 16, 18, 19, holdout et namespace Linux). L'étape R226 de patch + tests a réussi sur les trois versions. Les tests locaux ciblés avaient donné 41 passed ; les tests CI rejouent les adaptateurs Alpaca Liquidity, Alpaca Corporate Actions, Twelve Data et Telegram avec refus des redirections 3xx. Aucun credential réel ni appel fournisseur réel n'a été utilisé.
 
 R225 (FORCE RLS heartbeat email, tête Alembic `d225e3a12026`) reste également vert, avec backup/restore, R210 et R211 sur les trois versions. Neon online reste skipped par la confirmation manuelle ; aucune migration Neon, aucun changement de `main`, aucun déploiement et aucun ordre Paper/Live.
+
+
+## R227 — prochaine porte : identité non forgeable des workers
+
+R225 et R226 sont validés en CI. L'audit a documenté une limite du rôle worker partagé : `app.worker_id` est un GUC que ce même rôle peut définir. Un design R227 propose des logins PostgreSQL distincts par instance, un mapping control-plane protégé et une fonction `SECURITY DEFINER` basée sur `session_user`, avec tests A/B et révocation. Il n'est pas implémenté tant que le secret manager/KMS et le modèle d'orchestration par instance ne sont pas définis.
+
+Rapport : [R227 worker instance principal design](R227-WORKER-INSTANCE-PRINCIPAL-DESIGN-2026-12-17.md). La prochaine priorité d'audit reste la revue exhaustive des sorties externes restantes et des modèles, sans déploiement réel.
