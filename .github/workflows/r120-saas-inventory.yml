@@ -1045,7 +1045,7 @@ jobs:
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$queue_lease_patch"
           python -m py_compile "$TRADER_PRO_SOURCE/app.py" "$TRADER_PRO_SOURCE/customer_email_outbox.py" "$TRADER_PRO_SOURCE/customer_email_worker.py" "$TRADER_PRO_SOURCE/scripts/run_customer_email_worker.py" "$TRADER_PRO_SOURCE/scripts/probe_customer_email_worker_health.py" "$TRADER_PRO_SOURCE/tests/test_r120_customer_email_worker_entrypoint.py" "$TRADER_PRO_SOURCE/tests/test_r120_d3_d5_lifecycle.py"
           cd "$TRADER_PRO_SOURCE"
-          python -m pytest -q tests/test_r120_customer_email_worker_entrypoint.py tests/test_r120_e5_worker_runtime.py tests/test_r120_e3_worker_heartbeat.py tests/test_r120_e4_d6_export_jobs.py tests/test_r120_d3_d5_lifecycle.py
+          python -m pytest -q tests/test_r120_customer_email_worker_entrypoint.py tests/test_r120_e5_worker_runtime.py tests/test_r120_e3_worker_heartbeat.py tests/test_r120_e4_d6_export_jobs.py tests/test_r225_customer_worker_heartbeat_rls_postgres.py tests/test_r120_d3_d5_lifecycle.py
 
       - name: Set up Node.js 22 for R215 customer app
         uses: actions/setup-node@v4
@@ -1370,6 +1370,17 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+      - name: R225 scope email worker heartbeats to their own instance
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch_file="$GITHUB_WORKSPACE/ci/patches/r225-worker-heartbeat-rls.patch"
+          test -s "$patch_file"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          python -m py_compile "$TRADER_PRO_SOURCE/customer_worker_heartbeat.py" "$TRADER_PRO_SOURCE/alembic/versions/d225e3a12026_email_worker_heartbeat_rls.py" "$TRADER_PRO_SOURCE/tests/test_r225_customer_worker_heartbeat_rls_postgres.py"
+          echo "R225 adds FORCE RLS to email-worker heartbeats; each worker is scoped to its transaction-local app.worker_id while the legacy operator retains health visibility." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Validate full Alembic chain on isolated PostgreSQL ${{ matrix.postgres_version }}
         shell: bash
         run: |
@@ -1427,7 +1438,7 @@ jobs:
           from sqlalchemy import create_engine, inspect, text
           cfg = Config("alembic.ini")
           script = ScriptDirectory.from_config(cfg)
-          assert script.get_current_head() == "c221d7e4c801", script.get_heads()
+          assert script.get_current_head() == "d225e3a12026", script.get_heads()
           engine = create_engine(os.environ["DATABASE_URL"])
           with engine.connect() as conn:
               server_version_num = int(conn.exec_driver_sql("SHOW server_version_num").scalar_one())
