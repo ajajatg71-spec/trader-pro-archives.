@@ -27,7 +27,7 @@
      if row is None:
 --- /dev/null
 +++ b/alembic/versions/d225e3a12026_email_worker_heartbeat_rls.py
-@@ -0,0 +1,38 @@
+@@ -0,0 +1,40 @@
 +"""Scope email worker heartbeat rows to the current worker instance.
 +
 +Revision ID: d225e3a12026
@@ -57,6 +57,8 @@
 +        USING (worker_id = NULLIF(current_setting('app.worker_id', true), ''))
 +        WITH CHECK (worker_id = NULLIF(current_setting('app.worker_id', true), ''))
 +    """)
++    # The operator role needs read-only visibility for its health dashboard.
++    op.execute("GRANT SELECT ON public.customer_worker_heartbeats TO trader_legacy_operator_runtime")
 +
 +
 +def downgrade() -> None:
