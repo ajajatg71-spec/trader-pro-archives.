@@ -831,7 +831,7 @@ Le finding de moindre privilège sur `customer_worker_heartbeats` a été trait�
 
 Le runner Neon est maintenant aligné sur `d225e3a12026` et 20 tables FORCE RLS ; le runbook précise la nouvelle tête. L'état initial Neon reste inchangé et aucune migration en ligne n'a été exécutée.
 
-Contre-validation locale après le patch : **205 passed, 4 skipped** ; les 4 tests PostgreSQL R225 nécessitent les DSN admin et worker, donc ils attendent les lanes CI. Le premier run a exposé un défaut de chemin dans le test de garde du runner ; ce test a été corrigé pour inspecter le patch source reconstruit. Le run actuel est [50157332438](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/50157332438) et doit encore terminer PG16/18/19.
+Contre-validation locale après le patch : **205 passed, 4 skipped** ; les 4 tests PostgreSQL R225 nécessitent les DSN admin et worker, donc ils attendent les lanes CI. Le premier run a exposé un défaut de chemin dans le test de garde du runner ; ce test a été corrigé pour inspecter le patch source reconstruit. Le run actuel est [50158262968](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/50158262968) et doit encore terminer PG16/18/19.
 
 Limite : `app.worker_id` reste un GUC que le même login SQL partagé peut définir. Ce R225 protège le chemin applicatif normal et les erreurs accidentelles, mais pas un processus compromis disposant du login worker partagé. Avant d'exécuter plusieurs workers non fiables, prévoir des identifiants PostgreSQL distincts par instance ou une authentification de worker équivalente, vérifiée côté base. Aucun worker réel n'est déployé.
 
@@ -852,3 +852,10 @@ Rapport : [R120 external sinks and secrets review](R120-EXTERNAL-SINKS-REVIEW-20
 La revue élargie des sorties HTTP a identifié quatre appels sans désactivation explicite des redirections : Alpaca Liquidity, Alpaca Corporate Actions, Twelve Data et Telegram notify. Ils transportent des clés API dans les en-têtes ou l'URL. Le client broker principal, le client Paper read-only et Massive bloquent déjà les redirections.
 
 R226 doit ajouter `allow_redirects=False` et un refus explicite des réponses 3xx, puis des tests vérifiant qu'aucune redirection ne peut transférer les credentials. Aucun secret réel ni appel fournisseur n'a été utilisé. Finding documenté dans [la revue des sorties externes](R120-EXTERNAL-SINKS-REVIEW-2026-12-17.md). Ce correctif vient après la validation du R225 en cours.
+
+
+### R225 — résultat détaillé et correction du contrôle backup/restore
+
+Dans le run [50157332438](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/50157332438), les étapes R225 de migration/policies et de contrôle RLS ont réussi sur PG16, PG18 et PG19. Les tests de régression du rôle email worker ont également passé sur PG18 (**179 passed, 1 warning**). Les deux jobs d'isolation holdout/Linux étaient verts.
+
+Les trois jobs PostgreSQL ont ensuite échoué sur un contrôle backup/restore devenu obsolète : il attendait encore Alembic `c221d7e4c801` et comptait 15 tables FORCE RLS, alors que R225 ajoute une table et fait passer la tête à `d225e3a12026` (16 tables dans ce sous-ensemble de vérification). Le workflow a été corrigé pour vérifier la tête et le compteur R225, sans modifier la migration ni les données. Le nouveau run #50158262968 est en cours ; ne pas déclarer la CI complète verte avant sa fin.
