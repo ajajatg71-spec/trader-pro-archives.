@@ -35,7 +35,7 @@ Le service `record_customer_worker_heartbeat()` recherche et met à jour une lig
 
 1. Nouvelle migration `d225e3a12026`, enfant de la tête R221 `c221d7e4c801` ; aucune migration historique n'a été réécrite.
 2. FORCE RLS activé sur `customer_worker_heartbeats`.
-3. Le rôle opérateur historique reçoit un grant SELECT dédié pour le tableau de santé ; le rôle email worker reçoit une politique self-row fondée sur `app.worker_id`.
+3. Le rôle opérateur historique reçoit un grant SELECT dédié pour le tableau de santé, révoqué lors du downgrade ; le rôle email worker reçoit une politique self-row fondée sur `app.worker_id`.
 4. `record_customer_worker_heartbeat()` définit désormais `app.worker_id` en contexte transactionnel local avant le read/upsert.
 5. Quatre tests PostgreSQL couvrent visibilité A/B, refus des écritures sans contexte, intégration du service et visibilité opérateur.
 6. Le runner Neon est aligné sur la tête `d225e3a12026` et 20 tables FORCE RLS ; le runbook est actualisé. Aucune migration Neon n'a été lancée.
