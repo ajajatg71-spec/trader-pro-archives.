@@ -2397,3 +2397,15 @@ jobs:
           path: r211-linux-proof/
           if-no-files-found: warn
           retention-days: 14
+
+  runner-allocation-probe:
+    name: Minimal GitHub-hosted runner allocation probe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Confirm runner allocation without checkout or secrets
+        run: |
+          echo "RUNNER_ALLOCATION_OK"
+          echo "runner=$RUNNER_NAME"
+          echo "os=$RUNNER_OS"
