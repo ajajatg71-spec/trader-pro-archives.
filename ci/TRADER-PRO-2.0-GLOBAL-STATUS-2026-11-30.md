@@ -831,7 +831,7 @@ Le finding de moindre privilège sur `customer_worker_heartbeats` a été trait�
 
 Le runner Neon est maintenant aligné sur `d225e3a12026` et 20 tables FORCE RLS ; le runbook précise la nouvelle tête. L'état initial Neon reste inchangé et aucune migration en ligne n'a été exécutée.
 
-Contre-validation locale après le patch : **205 passed, 4 skipped** ; les 4 tests PostgreSQL R225 nécessitent les DSN admin et worker, donc ils attendent les lanes CI. Le premier run a exposé un défaut de chemin dans le test de garde du runner ; ce test a été corrigé pour inspecter le patch source reconstruit. Le run actuel est [50159403747](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/50159403747) et doit encore terminer PG16/18/19.
+Contre-validation locale après le patch : **205 passed, 4 skipped** ; les 4 tests PostgreSQL R225 nécessitent les DSN admin et worker, donc ils attendent les lanes CI. Le premier run a exposé un défaut de chemin dans le test de garde du runner ; ce test a été corrigé pour inspecter le patch source reconstruit. Le run actuel est [50160098062](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/50160098062) et doit encore terminer PG16/18/19.
 
 Limite : `app.worker_id` reste un GUC que le même login SQL partagé peut définir. Ce R225 protège le chemin applicatif normal et les erreurs accidentelles, mais pas un processus compromis disposant du login worker partagé. Avant d'exécuter plusieurs workers non fiables, prévoir des identifiants PostgreSQL distincts par instance ou une authentification de worker équivalente, vérifiée côté base. Aucun worker réel n'est déployé.
 
@@ -871,3 +871,6 @@ Le run [#50158262968 — SUCCESS](https://github.com/ajajatg71-spec/trader-pro-a
 ### R226 — blocage des redirections porteuses de credentials
 
 Le patch R226 est maintenant commité et intégré au workflow : Alpaca Liquidity, Alpaca Corporate Actions, Twelve Data et Telegram refusent les redirections et réponses 3xx. Les tests ciblés avaient donné 41 passed en local. La validation GitHub Actions complète est en cours dans [#50159403747](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/50159403747).
+
+
+R226 : la première tentative #501594 a échoué au dry-run du patch, car les hunk offsets/counts du patch initial ne correspondaient pas à la source reconstruite. Aucun code n'a été appliqué par cette étape et aucun test fournisseur n'a été lancé. Le patch a été remplacé par le diff exact qui avait passé localement les tests (41 passed) et son dry-run local ; nouveau run #50160098062 en attente.
