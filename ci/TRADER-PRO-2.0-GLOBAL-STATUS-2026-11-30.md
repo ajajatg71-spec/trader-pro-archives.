@@ -806,3 +806,14 @@ La configuration Compose contient bien des services worker dédiés sous profils
 D6 reste volontairement interne : le constructeur d'export allowlisté et l'enveloppe AES-256-GCM sont présents et testés, mais le code indique explicitement qu'il n'existe pas encore de route HTTP, stockage d'archive, URL de téléchargement, politique de rétention ou opération de suppression. Une clé par export doit provenir d'un KMS/secret manager approuvé avant tout usage hors tests. Ne pas exposer de téléchargement ni créer de clé locale improvisée.
 
 Prochain incrément sûr : terminer la revue des modèles/sorties, puis définir l'intégration KMS et le cycle de vie D6 avant tout endpoint public ; parallèlement, effectuer la recette de l'orchestrateur et du proxy sur un environnement isolé. Aucun secret réel, fournisseur email réel, déploiement, ordre broker ou migration Neon n'a été utilisé.
+
+
+## R120 — revue des modèles et du moindre privilège worker (17 décembre 2026)
+
+La revue de la source PG16 du run #575 a rapproché les 29 candidats ORM de `db/models.py`, des migrations RLS et des grants. Les 14 tables initiales de la frontière tenant, les tables outbox/export/Paper worker ajoutées ensuite et le ledger continu ont des politiques FORCE RLS explicites. Les tables d'authentification et de contrôle global ne sont pas accordées au rôle `trader_customer_runtime`.
+
+Rejeu local des tests R120 ciblés : **197 passed**. Quatre tests de `test_r120_b2_e_rls.py` nécessitent une vraie `DATABASE_URL` et n'ont pas été exécutés localement ; la validation réelle de la RLS reste couverte par les lanes PostgreSQL 16/18/19 vertes de #575.
+
+Un finding de moindre privilège a été documenté : le rôle `trader_customer_email_worker` possède SELECT/INSERT/UPDATE sur `customer_worker_heartbeats` sans politique RLS propre à l'instance. Cela ne donne pas accès aux données de trading, mais permet théoriquement à un worker compromis de falsifier les heartbeats d'une autre instance. Correction proposée R225 : migration additive avec FORCE RLS, contexte transaction-local `app.worker_id`, politiques self-only et tests PostgreSQL positifs/négatifs. Les migrations historiques ne seront pas réécrites.
+
+Rapport : [R120 data-model and worker scope review](R120-DATA-MODEL-AND-WORKER-SCOPE-REVIEW-2026-12-17.md). Aucun changement d'exécution ou de schéma n'a été appliqué dans cette passe.
