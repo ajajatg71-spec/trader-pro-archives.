@@ -845,3 +845,10 @@ La revue confirme les contrôles de code : API Alpaca Paper fixée en HTTPS, all
 Aucun KMS, secret Alpaca, fournisseur email, événement PostHog ou appel broker réel n'a été utilisé. D6 n'a pas encore de route, stockage ni téléchargement. La revue des 555 candidats de sorties externes n'est pas terminée.
 
 Rapport : [R120 external sinks and secrets review](R120-EXTERNAL-SINKS-REVIEW-2026-12-17.md).
+
+
+### R226 — durcissement des redirections des fournisseurs (finding, 17 décembre 2026)
+
+La revue élargie des sorties HTTP a identifié quatre appels sans désactivation explicite des redirections : Alpaca Liquidity, Alpaca Corporate Actions, Twelve Data et Telegram notify. Ils transportent des clés API dans les en-têtes ou l'URL. Le client broker principal, le client Paper read-only et Massive bloquent déjà les redirections.
+
+R226 doit ajouter `allow_redirects=False` et un refus explicite des réponses 3xx, puis des tests vérifiant qu'aucune redirection ne peut transférer les credentials. Aucun secret réel ni appel fournisseur n'a été utilisé. Finding documenté dans [la revue des sorties externes](R120-EXTERNAL-SINKS-REVIEW-2026-12-17.md). Ce correctif vient après la validation du R225 en cours.
