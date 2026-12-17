@@ -1,0 +1,53 @@
+--- a/customer_runtime.py
++++ b/customer_runtime.py
+@@ -13,7 +13,8 @@
+ CUSTOMER_RUNTIME_ROLE = "trader_customer_runtime"
+ RLS_TABLES = (
+     "users", "trading_accounts", "broker_credentials",
+-    "research_hypothesis_families", "strategy_configs", "orders", "fills",
++    "research_hypothesis_families", "research_continuous_portfolio_states",
++    "strategy_configs", "orders", "fills",
+     "account_snapshots", "position_snapshots", "strategy_proposals",
+     "risk_events", "broker_event_inbox", "reconciliation_runs", "audit_events",
+ )
+@@ -24,6 +25,7 @@
+     "r120_customer_audit_self_read",
+     "r120_customer_private_research_read",
+     "r120_customer_private_research_insert",
++    "r120_continuous_portfolio_customer_scope",
+ )
+ DENIED_TABLE_READS = (
+     "user_sessions", "broker_credentials", "strategy_configs", "fills",
+@@ -136,8 +138,15 @@
+         """))
+         allowed_positions = conn.scalar(text("SELECT has_table_privilege(current_user, 'public.position_snapshots', 'SELECT')"))
+         allowed_snapshots = conn.scalar(text("SELECT has_table_privilege(current_user, 'public.account_snapshots', 'SELECT')"))
++        allowed_continuous_portfolio = conn.scalar(text("""
++            SELECT
++              has_table_privilege(current_user, 'public.research_continuous_portfolio_states', 'SELECT')
++              AND has_table_privilege(current_user, 'public.research_continuous_portfolio_states', 'INSERT')
++              AND has_table_privilege(current_user, 'public.research_continuous_portfolio_states', 'UPDATE')
++              AND NOT has_table_privilege(current_user, 'public.research_continuous_portfolio_states', 'DELETE')
++        """))
+         schema_create = conn.scalar(text("SELECT has_schema_privilege(current_user, 'public', 'CREATE')"))
+-        if not (allowed_research and allowed_positions and allowed_snapshots) or schema_create:
++        if not (allowed_research and allowed_positions and allowed_snapshots and allowed_continuous_portfolio) or schema_create:
+             raise RuntimeError("Customer runtime grants do not match the reviewed API contract")
+ 
+         allowed_account_columns = ("id", "owner_user_id", "broker", "environment", "display_name", "status", "is_default", "created_at")
+--- a/tests/test_r120_b2_f_customer_runtime.py
++++ b/tests/test_r120_b2_f_customer_runtime.py
+@@ -31,6 +31,13 @@
+ CUSTOMER_ORIGIN = "https://customer.example.invalid"
+ 
+ 
++def test_customer_runtime_preflight_covers_continuous_portfolio_rls():
++    from customer_runtime import RLS_TABLES, REQUIRED_POLICIES
++
++    assert "research_continuous_portfolio_states" in RLS_TABLES
++    assert "r120_continuous_portfolio_customer_scope" in REQUIRED_POLICIES
++
++
+ def _new_user(db, tag: str) -> UserRecord:
+     row = UserRecord(
+         email_normalized=f"{tag}-{uuid.uuid4().hex}@example.invalid",
