@@ -765,3 +765,22 @@ Le dépôt testé est la branche `ci/r120-saas-readiness`. Le commit `main` rest
 - Le contrôle Neon facultatif reste refusé au préflight sur la DSN (`sslmode`, `host`, `database`, présence username/password) avant connexion/migration. Son échec est toléré par le workflow ; **ce run ne valide toujours pas Neon**.
 - Aucun appel API Massive réel n'a été exécuté par cette CI : les tests du client utilisent des réponses déterministes. Aucun historique OHLCV/FX supplémentaire, événement d'indice ou règlement de radiation n'est validé par ce patch.
 - Aucun changement de `main`, aucun merge, aucune clé broker, aucun ordre Paper/Live et aucune écriture Neon.
+
+
+## R120 #575 — validation consolidée PG16/18/19 (17 décembre 2026)
+
+Le run [50148579703 — SUCCESS](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/50148579703), commit testé `c5b2ab000f39e7418a7ca0a956ac66d3606af8f1`, est terminé. **Les cinq jobs sont réussis** :
+
+- `linux-mount-namespace-isolation` : success.
+- `holdout-isolation` : success.
+- PostgreSQL 16 : success.
+- PostgreSQL 18 : success.
+- PostgreSQL 19 : success.
+
+Sur chacune des trois versions PostgreSQL, le run valide la chaîne Alembic complète, les contrôles R219 (RLS worker, fencing et preuve de 50 writers concurrents), R221 (isolation du rôle dédié de contrôle Paper), backup/restore du schéma R120, contrat API du portefeuille continu R210, CAS/création concurrente R211, ainsi que les étapes R222, R223, R223.1 et R224. La reconstruction frontend standard, le typecheck/build, et la voie canari moderne sur PostgreSQL 18 sont également réussis. Les étapes Node 26 canari sont volontairement ignorées sur les lanes qui ne la portent pas.
+
+**Neon n'a pas été validé en ligne dans ce run.** L'étape 78 « Validate isolated Neon R120 branch online (manual confirmation required, PostgreSQL 18 only) » est explicitement `skipped`; l'étape de synthèse associée est également ignorée sur les lanes où elle ne s'applique pas. Ce succès CI ne doit donc pas être présenté comme une migration ni comme une preuve de connexion Neon. Aucune migration Neon de production n'a été exécutée.
+
+Le run produit notamment les artefacts de source reconstruite PostgreSQL 16 et les preuves de validation isolée. L'artefact PG16 a l'identifiant `17161535163` et le digest SHA-256 `bd6e5ccbf27af6b80fdc6c39a1363439840543c552906110050aed1119491ffd`. Les artefacts sont temporaires et doivent être vérifiés avant distribution.
+
+Gouvernance inchangée : PR #1 reste ouverte, en brouillon et non fusionnée ; branche `ci/r120-saas-readiness`. Aucun changement de `main`, aucun déploiement hébergé, aucune clé broker réelle et aucun ordre Paper/Live ne sont autorisés par cette validation CI. Le rapprochement comptable Alpaca reste **inconclusif par conception** tant que l'ancre de solde d'ouverture, la fermeture du watermark d'activités tardives et la certification du cycle de vie des positions ne sont pas établies. PostHog reste opt-in et désactivé sans jeton configuré.
