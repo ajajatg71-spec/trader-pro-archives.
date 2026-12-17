@@ -27,7 +27,7 @@
      if row is None:
 --- /dev/null
 +++ b/alembic/versions/d225e3a12026_email_worker_heartbeat_rls.py
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,41 @@
 +"""Scope email worker heartbeat rows to the current worker instance.
 +
 +Revision ID: d225e3a12026
@@ -62,6 +62,7 @@
 +
 +
 +def downgrade() -> None:
++    op.execute("REVOKE SELECT ON public.customer_worker_heartbeats FROM trader_legacy_operator_runtime")
 +    op.execute("DROP POLICY IF EXISTS r225_email_worker_heartbeat_self ON public.customer_worker_heartbeats")
 +    op.execute("DROP POLICY IF EXISTS r225_legacy_operator_compat ON public.customer_worker_heartbeats")
 +    # No FORCE/ENABLE change is needed on downgrade: this revision is the first
