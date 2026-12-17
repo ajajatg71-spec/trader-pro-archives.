@@ -1,0 +1,14 @@
+diff --git a/tests/test_r221_customer_paper_control_role_postgres.py b/tests/test_r221_customer_paper_control_role_postgres.py
+--- a/tests/test_r221_customer_paper_control_role_postgres.py
++++ b/tests/test_r221_customer_paper_control_role_postgres.py
+@@ -174,6 +174,9 @@
+         finally:
+             login_engine.dispose()
+         with admin.begin() as conn:
+             conn.execute(text("DELETE FROM customer_paper_sync_jobs WHERE id IN (:a, :b)"), {"a": job_a, "b": job_b})
++            conn.execute(text("DELETE FROM audit_events WHERE trading_account_id IN (:a, :b)"), {"a": account_a, "b": account_b})
++            conn.execute(text("DELETE FROM position_snapshots WHERE trading_account_id IN (:a, :b)"), {"a": account_a, "b": account_b})
++            conn.execute(text("DELETE FROM account_snapshots WHERE trading_account_id IN (:a, :b)"), {"a": account_a, "b": account_b})
+             conn.execute(text("DELETE FROM fills WHERE trading_account_id IN (:a, :b)"), {"a": account_a, "b": account_b})
+             conn.execute(text("DELETE FROM orders WHERE id IN (:a, :b)"), {"a": order_a, "b": order_b})
+             conn.execute(text("DELETE FROM broker_credentials WHERE trading_account_id IN (:a, :b)"), {"a": account_a, "b": account_b})
