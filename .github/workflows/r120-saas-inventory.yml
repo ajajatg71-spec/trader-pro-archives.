@@ -1340,7 +1340,18 @@ jobs:
           python -m pip install "posthog[async]>=8,<9"
           python -c "from posthog import AsyncPosthog; print('PostHog Async SDK import: OK')"
           cd "$TRADER_PRO_SOURCE/frontend"
-          npm install --save-exact posthog-js
+          manifest_encoded="$GITHUB_WORKSPACE/ci/patches/r224-posthog-frontend-manifests.patch.gz.b64"
+          test -s "$manifest_encoded"
+          manifest_gzip="$RUNNER_TEMP/r224-posthog-frontend-manifests.patch.gz"
+          manifest_patch="$RUNNER_TEMP/r224-posthog-frontend-manifests.patch"
+          base64 --decode "$manifest_encoded" > "$manifest_gzip"
+          printf "fa767471461f2e210677d7d7bca10a3c88eabd4106f9882702be5bf6f2206f0d  %s\\n" "$manifest_gzip" | sha256sum --check -
+          gzip --test "$manifest_gzip"
+          gzip -dc "$manifest_gzip" > "$manifest_patch"
+          printf "1f4185eb8319ed3cb74fd971b8f5a5ac07ba573315703c4478bc1c8dcdca79a9  %s\\n" "$manifest_patch" | sha256sum --check -
+          patch --dry-run --strip=1 --input="$manifest_patch"
+          patch --strip=1 --input="$manifest_patch"
+          npm ci
           npm run typecheck
           npm run build
           cd "$TRADER_PRO_SOURCE"
