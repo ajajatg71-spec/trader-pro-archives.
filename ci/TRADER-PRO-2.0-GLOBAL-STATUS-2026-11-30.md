@@ -784,3 +784,14 @@ Sur chacune des trois versions PostgreSQL, le run valide la chaîne Alembic comp
 Le run produit notamment les artefacts de source reconstruite PostgreSQL 16 et les preuves de validation isolée. L'artefact PG16 a l'identifiant `17161535163` et le digest SHA-256 `bd6e5ccbf27af6b80fdc6c39a1363439840543c552906110050aed1119491ffd`. Les artefacts sont temporaires et doivent être vérifiés avant distribution.
 
 Gouvernance inchangée : PR #1 reste ouverte, en brouillon et non fusionnée ; branche `ci/r120-saas-readiness`. Aucun changement de `main`, aucun déploiement hébergé, aucune clé broker réelle et aucun ordre Paper/Live ne sont autorisés par cette validation CI. Le rapprochement comptable Alpaca reste **inconclusif par conception** tant que l'ancre de solde d'ouverture, la fermeture du watermark d'activités tardives et la certification du cycle de vie des positions ne sont pas établies. PostHog reste opt-in et désactivé sans jeton configuré.
+
+
+## R120 — revue ciblée de la frontière des routes (17 décembre 2026)
+
+À partir de l'artefact source PG16 du run #575, l'inventaire actuel compte 373 fichiers, 76 routes de production candidates, 17 montages de routeur, 29 candidats de modèles SQLAlchemy et 555 candidats de sorties externes, sans erreur AST. La source a été inspectée sur les barrières de l'hôte client, le guard historique, le runtime client/RLS et l'identité opérateur.
+
+Deux groupes de tests ont été rejoués sur cette source : **74 tests** (frontière et montage client, préflight, API/auth client, opérateur) et **47 tests** (routeurs historiques auth, ordres, dashboard, analytics, historique, portefeuille, stratégie, risque et registre), soit **121 tests réussis**.
+
+La revue confirme les contrôles de code attendus : garde historique HTTPS/session/anti-CSRF, allowlist de l'hôte isolé qui bloque les routes legacy et opérateur, activation client opt-in avec rôle PostgreSQL runtime distinct, contexte RLS dérivé du principal, et authentification opérateur Basic+TOTP avec anti-rejeu. Cette revue est **partielle et non-certifiante** : la lecture exhaustive des 76 routes, 29 modèles et 555 sorties candidates n'est pas achevée ; reverse proxy/TLS/DNS, IP proxy, cookies et rollback réels exigent une recette sur un hébergement isolé.
+
+Rapport détaillé : [R120-C route security review addendum — 17 décembre 2026](R120-C-ROUTE-SECURITY-REVIEW-ADDENDUM-2026-12-17.md). Aucun changement de code d'exécution n'a été apporté par cette revue ; aucune migration Neon, aucun déploiement, aucun secret réel et aucun ordre broker.
