@@ -116,7 +116,8 @@
 +
 +def test_telegram_notification_blocks_redirects_and_does_not_follow_token():
 +    response = Mock(status_code=302)
-+    with patch.dict(os.environ, {"TELEGRAM_TOKEN": "test-bot-token", "TELEGRAM_CHAT_ID": "123"}), +         patch("notify.requests.post", return_value=response) as post:
++    with patch.dict(os.environ, {"TELEGRAM_TOKEN": "test-bot-token", "TELEGRAM_CHAT_ID": "123"}), \
++         patch("notify.requests.post", return_value=response) as post:
 +        assert notify.send("hello") is False
 +    assert post.call_args.kwargs["allow_redirects"] is False
 +    response.raise_for_status.assert_not_called()
@@ -124,7 +125,8 @@
 +
 +def test_telegram_notification_succeeds_on_non_redirect_success():
 +    response = Mock(status_code=200)
-+    with patch.dict(os.environ, {"TELEGRAM_TOKEN": "test-bot-token", "TELEGRAM_CHAT_ID": "123"}), +         patch("notify.requests.post", return_value=response) as post:
++    with patch.dict(os.environ, {"TELEGRAM_TOKEN": "test-bot-token", "TELEGRAM_CHAT_ID": "123"}), \
++         patch("notify.requests.post", return_value=response) as post:
 +        assert notify.send("hello") is True
 +    assert post.call_args.kwargs["allow_redirects"] is False
 +    response.raise_for_status.assert_called_once()
