@@ -77,3 +77,8 @@ Le patch est maintenant commité sur la branche et appliqué par une étape déd
 
 
 La première tentative CI #501594 a détecté un défaut de hunk dans le patch (offsets/contexte non alignés avec la source reconstruite) avant application ; aucun code R226 n'a été appliqué dans ces lanes. Le patch a été remplacé par le diff exact rejoué localement. Le nouveau run #50160098062 est en attente ; le statut R226 reste non validé tant que ce run n'a pas terminé.
+
+
+### Résultat de l'étape R226
+
+Dans le run #50160098062, l'étape R226 (application du patch + tests de redirection) est **success sur PG16, PG18 et PG19**. Les jobs PG16 et PG18 sont entièrement success. Le job PG19 a validé R225/R226 et termine encore la chaîne Alembic puis backup/restore ; le run global n'est pas encore déclaré vert.
