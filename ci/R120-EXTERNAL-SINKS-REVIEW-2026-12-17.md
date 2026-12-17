@@ -64,3 +64,8 @@ La lecture plus large des sinks a identifié quatre appels qui n'imposent pas en
 Le client principal `broker.py`, le vérificateur de credentials Paper, l'adapter Paper read-only et le client Massive ont déjà des contrôles de redirection plus stricts. Les quatre appels ci-dessus doivent être alignés : désactiver les redirections et refuser explicitement tout statut 3xx, car `raise_for_status()` seul ne rejette pas les réponses 3xx.
 
 **Sévérité proposée : élevée pour les adaptateurs Alpaca/Twelve Data**, car ils transportent des credentials. Aucun appel réel ni secret de production n'a été utilisé pendant l'audit. Le correctif et les tests de redirection sont planifiés dans l'incrément R226 ; jusqu'à sa validation, ne pas injecter de secrets réels dans ces adaptateurs en production.
+
+
+### État du correctif R226
+
+Le correctif local est préparé pour les quatre appels identifiés : `allow_redirects=False`, refus explicite des statuts 300–399, messages d'erreur assainis et tests de non-suivi de redirection. Les tests ciblés correspondants donnent **41 passed**. Le patch n'est pas encore commité ni validé par GitHub Actions ; il sera ajouté après la fin de la validation R225 afin de ne pas interrompre la matrice en cours.
