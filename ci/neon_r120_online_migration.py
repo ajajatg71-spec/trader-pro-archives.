@@ -24,15 +24,17 @@ EXPECTED_DATABASE = "trader_pro_test"
 EXPECTED_ROLE = "trader_pro_ci"
 EXPECTED_PG_MAJOR = 18
 EXPECTED_START_REVISION = "f19a6c3d8b42"
-EXPECTED_HEAD_REVISION = "a120c0ffee01"
+EXPECTED_HEAD_REVISION = "d225e3a12026"
 RLS_TABLES = (
     # R120-B2-E tenant-owned tables.
     "users", "trading_accounts", "broker_credentials", "research_hypothesis_families",
     "strategy_configs", "orders", "fills", "account_snapshots", "position_snapshots",
     "strategy_proposals", "risk_events", "broker_event_inbox", "reconciliation_runs", "audit_events",
-    # Additional FORCE-RLS tables introduced by later R120/R205 migrations.
+    # Additional FORCE-RLS tables introduced by later R120/R205/R219/R221/R225 migrations.
     "customer_email_outbox", "customer_export_jobs",
     "research_continuous_portfolio_states",
+    "customer_paper_sync_jobs", "customer_paper_worker_heartbeats",
+    "customer_worker_heartbeats",
 )
 
 
@@ -73,6 +75,8 @@ def main() -> int:
         source_root / "alembic" / "versions" / "4c120c2c2026_owner_scoped_research_families.py",
         source_root / "alembic" / "versions" / "9f120e3a2026_worker_runtime_and_export_jobs.py",
         source_root / "alembic" / "versions" / "a120c0ffee01_continuous_portfolio_state.py",
+        source_root / "alembic" / "versions" / "c221d7e4c801_customer_paper_control_worker_role.py",
+        source_root / "alembic" / "versions" / "d225e3a12026_email_worker_heartbeat_rls.py",
     )
     if not all(path.is_file() for path in required_source):
         _fail("TRADER_PRO_SOURCE must point to the reconstructed R120 source root")
