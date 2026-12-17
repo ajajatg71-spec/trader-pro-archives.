@@ -132,4 +132,19 @@ def test_customer_compose_paper_services_default_disabled():
     customer_app = compose.split("  customer_app:\n", 1)[1].split("  customer_email_worker:\n", 1)[0]
     assert "TRADER_CUSTOMER_PAPER_SERVICES_ENABLED: ${TRADER_CUSTOMER_PAPER_SERVICES_ENABLED:-false}" in customer_app
     assert "TRADER_CUSTOMER_PAPER_KEY_MANAGER_FACTORY: ${TRADER_CUSTOMER_PAPER_KEY_MANAGER_FACTORY:-}" in customer_app
-    assert "customer_paper_worker:" not in compose
+    # R221 adds a worker, but it must remain explicitly profile-gated and
+    # isolated from the app/admin DSN and global Alpaca credentials.
+    assert "  customer_paper_worker:\\n" in compose
+    paper_worker = compose.split("  customer_paper_worker:\\n", 1)[1].split("\\n  customer_email_worker:\\n", 1)[0]
+    assert "      - paper-sync-worker" in paper_worker
+    assert 'command: ["python", "scripts/run_customer_paper_sync_worker.py"]' in paper_worker
+    assert "TRADER_CUSTOMER_PAPER_WORKER_DATABASE_URL:" in paper_worker
+    assert "TRADER_CUSTOMER_PAPER_CONTROL_DATABASE_URL:" in paper_worker
+    assert "DATABASE_URL:" not in paper_worker
+    assert "APCA_API_KEY_ID" not in paper_worker
+    assert "APCA_API_SECRET_KEY" not in paper_worker
+    assert "TRADER_CUSTOMER_PAPER_KEY_MANAGER_FACTORY:" in paper_worker
+    assert "TRADER_CUSTOMER_PAPER_KMS_CONFIG_JSON:" in paper_worker
+    assert "    read_only: true" in paper_worker
+    assert "      - ALL" in paper_worker
+    assert "no-new-privileges:true" in paper_worker
