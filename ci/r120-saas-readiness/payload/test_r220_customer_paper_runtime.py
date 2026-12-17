@@ -140,7 +140,7 @@ def test_customer_compose_paper_services_default_disabled():
     assert 'command: ["python", "scripts/run_customer_paper_sync_worker.py"]' in paper_worker
     assert "TRADER_CUSTOMER_PAPER_WORKER_DATABASE_URL:" in paper_worker
     assert "TRADER_CUSTOMER_PAPER_CONTROL_DATABASE_URL:" in paper_worker
-    assert "DATABASE_URL:" not in paper_worker
+    assert "\\n      DATABASE_URL:" not in paper_worker
     assert "APCA_API_KEY_ID" not in paper_worker
     assert "APCA_API_SECRET_KEY" not in paper_worker
     assert "TRADER_CUSTOMER_PAPER_KEY_MANAGER_FACTORY:" in paper_worker
