@@ -1783,7 +1783,6 @@ jobs:
         run: |
           set -euo pipefail
           cd "$TRADER_PRO_SOURCE"
-          export TRADER_CUSTOMER_PAPER_WORKER_INSTANCE_ID="r221-ci-paper-control-worker"
           export TRADER_CUSTOMER_PAPER_WORKER_INSTANCE_ID="r120-ci-paper-control"
           export TRADER_CUSTOMER_PAPER_CONTROL_DATABASE_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(36))')"
           echo "::add-mask::$TRADER_CUSTOMER_PAPER_CONTROL_DATABASE_PASSWORD"
@@ -1841,6 +1840,7 @@ jobs:
                       "customer_action_tokens",
                       "customer_email_outbox",
                       "customer_worker_heartbeats",
+                      "customer_worker_principals",
                       "customer_export_jobs",
                       "customer_paper_sync_jobs",
                       "customer_paper_worker_heartbeats",
@@ -1865,6 +1865,31 @@ jobs:
                   }
                   missing_tables = sorted(expected_tables - set(tables))
                   assert not missing_tables, missing_tables
+                  # R227 must survive restore as a DB-authenticated worker identity boundary.
+                  email_worker_group_flags = conn.execute(text("""
+                      SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolbypassrls
+                      FROM pg_roles WHERE rolname='trader_customer_email_worker'
+                  """)).one()
+                  assert tuple(email_worker_group_flags) == (False, False, False, False, False, False), email_worker_group_flags
+                  principal_table_access = conn.scalar(text("""
+                      SELECT
+                          has_table_privilege('trader_customer_email_worker', 'public.customer_worker_principals', 'SELECT')
+                          OR has_table_privilege('trader_customer_email_worker', 'public.customer_worker_principals', 'INSERT')
+                          OR has_table_privilege('trader_customer_email_worker', 'public.customer_worker_principals', 'UPDATE')
+                          OR has_table_privilege('trader_customer_email_worker', 'public.customer_worker_principals', 'DELETE')
+                  """))
+                  assert principal_table_access is False, principal_table_access
+                  principal_identity_function = conn.execute(text("""
+                      SELECT p.prosecdef, p.pronargs, p.proconfig
+                      FROM pg_proc p
+                      JOIN pg_namespace n ON n.oid = p.pronamespace
+                      WHERE n.nspname = 'public' AND p.proname = 'current_customer_worker_id'
+                  """)).one()
+                  assert principal_identity_function[0] is True, principal_identity_function
+                  assert principal_identity_function[1] == 0, principal_identity_function
+                  assert principal_identity_function[2] and any(
+                      setting.startswith("search_path=") for setting in principal_identity_function[2]
+                  ), principal_identity_function
                   assert conn.scalar(text("SELECT count(*) FROM orders WHERE client_order_id='r120-b2-legacy-order'")) == 1
                   assert conn.scalar(text("SELECT count(*) FROM fills WHERE broker_fill_id='r120-b2-legacy-fill'")) == 1
                   assert conn.scalar(text("SELECT count(*) FROM strategy_configs WHERE name='r120-b2-legacy-strategy'")) == 1
