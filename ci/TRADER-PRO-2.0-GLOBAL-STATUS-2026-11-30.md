@@ -831,7 +831,7 @@ Le finding de moindre privilège sur `customer_worker_heartbeats` a été trait�
 
 Le runner Neon est maintenant aligné sur `d225e3a12026` et 20 tables FORCE RLS ; le runbook précise la nouvelle tête. L'état initial Neon reste inchangé et aucune migration en ligne n'a été exécutée.
 
-Contre-validation locale après le patch : **205 passed, 4 skipped** ; les 4 tests PostgreSQL R225 nécessitent les DSN admin et worker, donc ils attendent les lanes CI. Le premier run a exposé un défaut de chemin dans le test de garde du runner ; ce test a été corrigé pour inspecter le patch source reconstruit. Le run actuel est [50158262968](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/50158262968) et doit encore terminer PG16/18/19.
+Contre-validation locale après le patch : **205 passed, 4 skipped** ; les 4 tests PostgreSQL R225 nécessitent les DSN admin et worker, donc ils attendent les lanes CI. Le premier run a exposé un défaut de chemin dans le test de garde du runner ; ce test a été corrigé pour inspecter le patch source reconstruit. Le run actuel est [50159403747](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/50159403747) et doit encore terminer PG16/18/19.
 
 Limite : `app.worker_id` reste un GUC que le même login SQL partagé peut définir. Ce R225 protège le chemin applicatif normal et les erreurs accidentelles, mais pas un processus compromis disposant du login worker partagé. Avant d'exécuter plusieurs workers non fiables, prévoir des identifiants PostgreSQL distincts par instance ou une authentification de worker équivalente, vérifiée côté base. Aucun worker réel n'est déployé.
 
@@ -862,3 +862,12 @@ Les trois jobs PostgreSQL ont ensuite échoué sur un contrôle backup/restore d
 
 
 R226 est préparé localement (non encore commité pour ne pas interrompre la validation R225) : les adaptateurs Alpaca Liquidity, Alpaca Corporate Actions, Twelve Data et Telegram refusent désormais les redirections HTTP et leurs tests couvrent les réponses 3xx. **41 tests ciblés passent localement** ; un groupe combiné R120/R225/R226 passe **246 tests, 4 ignorés** (les tests PostgreSQL R225 sans DSN locale). Ce patch attend la fin du run #501582 avant son ajout à la branche et sa validation CI.
+
+
+### R225 — validation finale complète
+
+Le run [#50158262968 — SUCCESS](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/50158262968) est terminé : **5/5 jobs success**, dont PG16, PG18, PG19, holdout et namespace Linux. La nouvelle tête Alembic `d225e3a12026`, backup/restore, R210 et R211 sont verts. Les tests worker R225 comptent 179 passed + 1 warning par lane. Neon online demeure skipped par le garde de confirmation manuelle ; aucune migration Neon n'a été exécutée.
+
+### R226 — blocage des redirections porteuses de credentials
+
+Le patch R226 est maintenant commité et intégré au workflow : Alpaca Liquidity, Alpaca Corporate Actions, Twelve Data et Telegram refusent les redirections et réponses 3xx. Les tests ciblés avaient donné 41 passed en local. La validation GitHub Actions complète est en cours dans [#50159403747](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/50159403747).
