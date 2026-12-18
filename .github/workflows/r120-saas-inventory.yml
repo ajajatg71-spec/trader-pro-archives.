@@ -1514,6 +1514,73 @@ jobs:
             tests/test_posthog_telemetry.py
           echo "R227 uses per-instance NOINHERIT/NOBYPASSRLS logins and session_user-bound RLS; R228 constrains SEC and PostHog outbound destinations." >> "$GITHUB_STEP_SUMMARY"
 
+      - name: R229 enforce market-data license scope before provider activation
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$TRADER_PRO_SOURCE"
+          python - <<'PY'
+          from pathlib import Path
+          path = Path("app.py")
+          source = path.read_text()
+          old = '''# Massive is a strictly opt-in read-only secondary source. It remains disabled
+          # by default; its daily bars must pass the same XNYS freshness gate as Alpaca.
+          _massive_flag = os.getenv("TRADER_MARKET_DATA_MASSIVE_ENABLED", "false").strip().lower()
+          if _massive_flag not in {"true", "false", "1", "0"}:
+              raise SystemExit("TRADER_MARKET_DATA_MASSIVE_ENABLED doit être true ou false")
+          if not SIM and _massive_flag in {"true", "1"}:
+              from services.providers.massive_historical import configured_massive_stock_reader
+              _massive_reader = configured_massive_stock_reader()
+              if _massive_reader is None:
+                  raise SystemExit("La source Massive a été activée mais son lecteur n'a pas été créé")
+              _market_data_readers.append(("massive", _massive_reader))
+
+          # Twelve Data remains an optional, independent secondary source. It is
+          # activated only when the operator explicitly supplies its key.
+          _ohlcv_reader = None
+          if not SIM and os.getenv("TWELVEDATA_API_KEY", "").strip():
+              from services.providers.twelvedata import TwelveDataDailyBars
+              _market_data_readers.append(("twelvedata", TwelveDataDailyBars()))
+              # OHLCV is a separate opt-in reader: the legacy ProviderChain contract
+              # remains close/volume-only and cannot silently discard candle geometry.
+              _ohlcv_reader = TwelveDataDailyBars(include_ohlc=True)
+          '''
+          new = '''# Secondary market-data providers require an explicit, current license
+          # attestation in addition to the API key. A key alone never grants SaaS display
+          # or redistribution rights. Provider defaults remain disabled.
+          from services.market_data_entitlements import provider_entitled
+          _ohlcv_reader = None
+          if not SIM:
+              _customer_display = os.getenv("TRADER_CUSTOMER_API_ENABLED", "false").strip().lower() in {"true", "1"}
+              try:
+                  _massive_enabled = provider_entitled("massive", environ=os.environ, customer_display=_customer_display)
+                  _twelvedata_enabled = provider_entitled("twelvedata", environ=os.environ, customer_display=_customer_display)
+              except ValueError as exc:
+                  raise SystemExit(f"Configuration de droits Market Data refusée: {exc}") from None
+              if _massive_enabled:
+                  from services.providers.massive_historical import configured_massive_stock_reader
+                  _massive_reader = configured_massive_stock_reader()
+                  if _massive_reader is None:
+                      raise SystemExit("La source Massive a été activée mais son lecteur n'a pas été créé")
+                  _market_data_readers.append(("massive", _massive_reader))
+              if _twelvedata_enabled:
+                  from services.providers.twelvedata import TwelveDataDailyBars
+                  _market_data_readers.append(("twelvedata", TwelveDataDailyBars()))
+                  # OHLCV is a separate reader; the legacy ProviderChain contract
+                  # remains close/volume-only and cannot silently discard candle geometry.
+                  _ohlcv_reader = TwelveDataDailyBars(include_ohlc=True)
+          '''
+          if source.count(old) != 1:
+              raise SystemExit(f"Expected exactly one R213 provider block; found {source.count(old)}")
+          path.write_text(source.replace(old, new, 1))
+          PY
+          python -m py_compile app.py services/market_data_entitlements.py
+          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q \
+            tests/test_market_data_entitlements.py \
+            tests/test_massive_historical_adapter.py \
+            tests/test_twelvedata_adapter.py
+          echo "R229: secondary providers require explicit current license scope; API keys alone do not enable providers; customer API requires customer_display rights." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Validate full Alembic chain on isolated PostgreSQL ${{ matrix.postgres_version }}
         shell: bash
         run: |
