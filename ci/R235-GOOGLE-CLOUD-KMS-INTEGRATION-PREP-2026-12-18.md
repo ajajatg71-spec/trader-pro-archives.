@@ -22,7 +22,7 @@ The adapter implements the required methods:
 
 The context is serialized deterministically (sorted keys, compact JSON), and limited to 8 KiB to remain within the HSM AAD bound. The customer account UUID, broker, environment and purpose are authenticated as AAD. Changing the account context must make decryption fail.
 
-The adapter uses Application Default Credentials through the Google client library. It contains no service-account JSON, private-key, environment-key or local-file fallback. Provider errors propagate to the existing fail-closed runtime boundary.
+The adapter uses Application Default Credentials through the Google client library and explicitly rejects Google service-account private-key JSON credentials. Attached workload identities and external-account federation remain supported. The actual runtime principal must still be verified from the deployed worker before activation. Provider errors propagate to the existing fail-closed runtime boundary.
 
 ## Workload identity and IAM design — not provisioned
 
