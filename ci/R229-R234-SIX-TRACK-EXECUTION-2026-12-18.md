@@ -1,0 +1,83 @@
+# Trader Pro 2.0 — six workstreams opened (18 December 2026)
+
+## Safety boundary
+
+Work continues on `ci/r227-worker-instance-principals`. Do not merge PR #1, modify `main`, migrate Neon, provision customer credentials, submit Paper orders, or enable Live trading as part of this pass.
+
+## 1. KMS / secret manager
+
+**Status: implementation contract exists; real provider not selected or connected.**
+
+- `customer_paper_runtime.py` already requires an explicit `module:factory` KMS adapter.
+- Only `TRADER_CUSTOMER_PAPER_KMS_*` settings cross the adapter boundary; legacy Alpaca and database secrets are excluded.
+- Missing/incompatible adapter fails closed; no environment-key fallback exists.
+- Next implementation gate: select the approved KMS/secret manager, deploy workload identity, constrain GenerateDataKey/Decrypt to the exact key and encryption context, then test rotation/revocation and outage behavior. No cloud provider or static credentials are assumed in code.
+
+## 2. Real deployment host / worker / volume attestation
+
+**Status: read-only attestation utility added; actual host not yet attested.**
+
+- Added `scripts/attest_trader_runtime.py` and unit tests.
+- It inspects only Trader Pro containers, effective UID/GID, mount namespace, read-only rootfs and mount destinations.
+- It deliberately omits environment variables, command lines, logs, DSNs, credentials and raw host mount paths; source paths are represented only by short SHA-256 fingerprints.
+- Run only on the real deployment host with Docker and /proc access. CI's namespace test is not a substitute for this evidence.
+
+## 3. Alpaca Paper accounting reconciliation
+
+**Status: strict fail-closed checks exist; complete customer ledger proof remains open.**
+
+- R222/R223 check cash/equity/position bridge, orders/fills, fee treatment, activity taxonomy and pagination.
+- The connected Paper account was queried read-only: active, USD, $100,000 cash/equity, no positions, no orders. Activity history returned one initial `JNLC +100000 USD` entry; the next page was empty.
+- This is evidence for the connected development Paper account only, not a customer's tenant or an immutable opening-balance certificate.
+- The normal reconciliation remains `inconclusive` until a tenant-bound opening baseline, late-event closure/watermark and complete position/corporate-action lifecycle evidence are persisted and independently checked. Do not set `reconciliation_complete=true` from the present snapshot.
+
+## 4. Physical holdout isolation
+
+**Status: CI synthetic proof green; real sealed dataset and separate host volume absent.**
+
+- The existing one-shot vault fingerprints exact bytes, retires staging plaintext, enforces one evaluation claim and stores scalar metrics only.
+- R211 synthetic Docker-volume and Linux mount-namespace checks passed in CI #50192646882.
+- The actual deployment Compose does not yet declare a dedicated evaluator-only holdout volume; the real dataset, evaluator identity, host mount ACLs and worker non-visibility remain unproven.
+- Next gate: create the separate evaluator/sealer storage layout and prove on the host that only the evaluator receives a read-only dataset mount. Do not inspect or generate a real final holdout until the sealed protocol is approved.
+
+## 5. Market-data licensing / provider entitlement
+
+**Status: code gate added; CI validation pending.**
+
+- Added `services/market_data_entitlements.py` and `tests/test_market_data_entitlements.py`.
+- Massive and Twelve Data now require explicit enablement, API key, license ID, scope (`internal_research` or `customer_display`) and non-expired ISO expiry date. A key alone cannot activate a provider.
+- If the customer API is enabled, `customer_display` scope is required.
+- Local clean-source replay: 55 passed (entitlement, host-attestation unit tests, Massive adapter and Twelve Data adapter; 4 subtests).
+- R120 CI run [#50195209742](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/50195209742) is validating this increment on PG16/18/19. A code attestation does not replace the signed vendor contract or exchange-specific redistribution rights.
+
+## 6. Neon online validation
+
+**Status: safely blocked; no migration attempted.**
+
+Read-only Neon inspection confirmed:
+- project `trader-pro-ci-validation-2026-11-26`, ID `long-butterfly-24636550`, PostgreSQL 18;
+- project active-time use is 4,172 seconds against a 3,600-second Free quota for the current period;
+- the `ci-validation` and `trader-pro-r120-saas-validation` branches are archived;
+- the validation branch has zero written bytes in the last reported state.
+
+The quota resets on 1 January 2027 according to Neon metadata. The online migration requires an available validation branch, a valid direct PostgreSQL 18 DSN stored only in GitHub Actions secret `TRADER_PRO_R120_VALIDATION_DATABASE_URL`, and the explicit workflow-dispatch confirmation. Do not reactivate, upgrade, create a replacement project, or migrate without the owner's explicit decision. Production remains untouched.
+
+## Current proof ledger
+
+| Workstream | Current proof | Still missing |
+|---|---|---|
+| KMS | fail-closed factory contract and unit tests | chosen real provider, workload identity, key policy and rotation evidence |
+| Host | attestation utility + synthetic CI checks | actual host output, process UID/GID, volume ownership/ACL and mount namespace |
+| Reconciliation | R222/R223 tests + read-only development account snapshot | tenant opening proof, closed late-event watermark, position lifecycle ledger |
+| Holdout | one-shot vault + synthetic CI isolation | actual dataset, separate evaluator volume and host proof |
+| Licensing | entitlement gate + 55 local tests; CI pending | signed vendor rights and verified market coverage |
+| Neon | read-only project/branch/quota inspection | restored quota/branch, valid DSN secret and manual confirmation |
+
+## No-go conditions
+
+- No KMS credentials, API keys, DSNs or secrets in Git.
+- No raw holdout data in CI artifacts, worker mounts or logs.
+- No claims of complete reconciliation without all three accounting proofs.
+- No customer display or redistribution without signed license scope.
+- No Neon migration while branches are archived or quota is exceeded.
+- No Paper order, Live order, PR merge or production deployment.
