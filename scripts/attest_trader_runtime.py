@@ -44,6 +44,7 @@ def mount_points(mountinfo: str) -> list[str]:
 
 def audit_holdout_mounts(
     records: list[dict[str, Any]], *, expected_volume_name: str,
+    expected_volume_source: str | None = None,
 ) -> tuple[list[str], dict[str, bool], list[str]]:
     """Prove the named Docker volume is mounted read-only by the evaluator only.
 
@@ -65,7 +66,13 @@ def audit_holdout_mounts(
             destination = str(mount.get("Destination") or "")
             is_expected_volume = mount.get("Type") == "volume" and mount_name == expected_volume_name
             is_holdout_destination = destination == HOLDOUT
-            if is_expected_volume or is_holdout_destination:
+            mount_source = str(mount.get("Source") or "")
+            source_is_holdout = False
+            if expected_volume_source and mount_source:
+                expected_root = Path(os.path.realpath(expected_volume_source))
+                observed_source = Path(os.path.realpath(mount_source))
+                source_is_holdout = observed_source == expected_root or expected_root in observed_source.parents
+            if is_expected_volume or is_holdout_destination or source_is_holdout:
                 matches.append(mount)
         visible[name] = bool(matches)
 
@@ -73,10 +80,18 @@ def audit_holdout_mounts(
             mount_name = str(mount.get("Name") or "")
             destination = str(mount.get("Destination") or "")
             is_expected_volume = mount.get("Type") == "volume" and mount_name == expected_volume_name
+            mount_source = str(mount.get("Source") or "")
+            source_is_holdout = False
+            if expected_volume_source and mount_source:
+                expected_root = Path(os.path.realpath(expected_volume_source))
+                observed_source = Path(os.path.realpath(mount_source))
+                source_is_holdout = observed_source == expected_root or expected_root in observed_source.parents
             if name != HOLDOUT_EVALUATOR:
                 failures.append(f"{name}:holdout_volume_visible_outside_evaluator")
-            if is_expected_volume:
+            if is_expected_volume or source_is_holdout:
                 owners.append(name)
+                if not is_expected_volume:
+                    failures.append(f"{name}:holdout_source_exposed_as_non_volume_mount")
                 if name == HOLDOUT_EVALUATOR:
                     evaluator_mounts += 1
                 if not bool(mount.get("RW", True)):
@@ -106,11 +121,16 @@ def attest(
              if x.startswith(PREFIX)]
     if not names:
         raise RuntimeError("no Trader Pro containers found")
+    volume_source = _run(
+        ["docker", "volume", "inspect", "--format", "{{.Mountpoint}}", volume_name], runner,
+    ).strip()
+    if not volume_source or not Path(volume_source).is_absolute():
+        raise RuntimeError("dedicated holdout Docker volume source is unavailable")
     records = json.loads(_run(["docker", "inspect", *names], runner))
     if not isinstance(records, list) or len(records) != len(names):
         raise RuntimeError("incomplete Docker inspection")
     owners, holdout_visible_by_name, failures = audit_holdout_mounts(
-        records, expected_volume_name=volume_name,
+        records, expected_volume_name=volume_name, expected_volume_source=volume_source,
     )
     containers = []
     for item in records:
