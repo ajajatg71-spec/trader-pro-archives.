@@ -14,13 +14,13 @@ The v2 attestor now requires the non-secret configuration value `TRADER_PRO_HOLD
 - the expected named Docker volume must be mounted exactly once;
 - only `trader-pro-holdout-evaluator` may mount it;
 - the evaluator must mount it read-only at `/var/lib/trader-pro-holdout`;
-- the same volume mounted by a worker under any alternate destination is detected;
+- the same volume mounted by a worker under any alternate destination is detected; bind aliases into the named volume's host source tree are also detected;
 - a bind mount at the expected destination is not accepted as proof of the dedicated named volume;
 - missing, duplicate, writable, misplaced or worker-visible mounts fail closed.
 
 The report includes the expected volume name and mount metadata, but never raw host source paths, environment values, command lines, secrets, DSNs or logs. Source paths remain represented only by short SHA-256 fingerprints.
 
-Local tests: **7 passed**, including alternate-path visibility, writable evaluator mount, wrong mount type, missing evaluator and invalid volume configuration.
+Local tests: **8 passed**, including alternate-path visibility, writable evaluator mount, wrong mount type, missing evaluator and invalid volume configuration.
 
 This is still a host-attestation utility, not evidence that a real evaluator volume exists. The real host, Docker volume, ACLs and worker namespaces have not been inspected.
 
@@ -30,7 +30,7 @@ The R229 workflow now installs `services/google_cloud_kms.py` and `tests/test_go
 
 The adapter tests now model two successive CryptoKey versions and prove that an envelope created under the old version remains decryptable after a new version becomes active, while the new envelope also round-trips. Existing tests continue to cover AAD binding, foreign-key rejection, strict key resource validation, factory input isolation and the 8 KiB payload bound.
 
-Local adapter/attestation validation: **17 passed** across the two targeted test files.
+Local adapter/attestation validation: **18 passed** across the two targeted test files.
 
 Existing R217-A credential-service tests already cover replacement of a credential envelope, audit recording and credential revocation. This is not a claim that every historical envelope has been rewrapped, nor that Google Cloud master-key rotation/revocation has been exercised against a real provider.
 
