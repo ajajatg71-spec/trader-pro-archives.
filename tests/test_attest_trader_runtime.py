@@ -60,3 +60,17 @@ def test_missing_or_invalid_expected_volume_name_fails_closed():
     import pytest
     with pytest.raises(ValueError):
         audit_holdout_mounts(_records(), expected_volume_name="../not-a-volume")
+
+
+def test_holdout_volume_bind_alias_by_host_source_is_detected():
+    volume_source = "/var/lib/docker/volumes/trader-pro-final-holdout/_data"
+    records = _records(worker_mounts=[{
+        "Type": "bind", "Name": "", "Source": volume_source + "/partition",
+        "Destination": "/mnt/private-data", "RW": False,
+    }])
+    _, visible, failures = audit_holdout_mounts(
+        records, expected_volume_name=VOLUME, expected_volume_source=volume_source,
+    )
+    assert visible["trader-pro-customer-paper-worker"] is True
+    assert "trader-pro-customer-paper-worker:holdout_volume_visible_outside_evaluator" in failures
+    assert "trader-pro-customer-paper-worker:holdout_source_exposed_as_non_volume_mount" in failures
