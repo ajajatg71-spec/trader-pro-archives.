@@ -1577,11 +1577,33 @@ jobs:
               raise SystemExit(f"Expected exactly one R213 provider block; found {source.count(old)}")
           path.write_text(source.replace(old, new, 1))
           PY
-          python -m py_compile app.py services/market_data_entitlements.py
+          python -m py_compile app.py services/market_data_entitlements.py scripts/attest_trader_runtime.py
           PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q \
             tests/test_market_data_entitlements.py \
+            tests/test_attest_trader_runtime.py \
             tests/test_massive_historical_adapter.py \
             tests/test_twelvedata_adapter.py
+          python - <<'PY'
+          from pathlib import Path
+          env = Path(".env.example")
+          current = env.read_text()
+          if "TRADER_MARKET_DATA_MASSIVE_LICENSE_ID" not in current:
+              current += """
+          
+          # Secondary market-data providers: disabled unless a written license is approved.
+          TRADER_MARKET_DATA_MASSIVE_ENABLED=false
+          MASSIVE_API_KEY=
+          TRADER_MARKET_DATA_MASSIVE_LICENSE_ID=
+          TRADER_MARKET_DATA_MASSIVE_LICENSE_SCOPE=internal_research
+          TRADER_MARKET_DATA_MASSIVE_LICENSE_EXPIRES_AT=
+          TRADER_MARKET_DATA_TWELVEDATA_ENABLED=false
+          TWELVEDATA_API_KEY=
+          TRADER_MARKET_DATA_TWELVEDATA_LICENSE_ID=
+          TRADER_MARKET_DATA_TWELVEDATA_LICENSE_SCOPE=internal_research
+          TRADER_MARKET_DATA_TWELVEDATA_LICENSE_EXPIRES_AT=
+          """
+              env.write_text(current)
+          PY
           echo "R229: secondary providers require explicit current license scope; API keys alone do not enable providers; customer API requires customer_display rights." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Validate full Alembic chain on isolated PostgreSQL ${{ matrix.postgres_version }}
