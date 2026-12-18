@@ -1443,34 +1443,41 @@ jobs:
           # R228 allowlisted implementation rather than relying on fragile hunks.
           install -D "$GITHUB_WORKSPACE/ci/patches/r228-posthog-telemetry.py" "$TRADER_PRO_SOURCE/services/posthog_telemetry.py"
           cd "$TRADER_PRO_SOURCE"
-          # R227 authenticates the worker from PostgreSQL session_user. The R221
-          # test deliberately forges its paper-worker context GUC; prove that
-          # this fails closed even with a valid job/fencing token, then restore
-          # the authenticated worker's own context for the positive visibility check.
+          # R227 keeps the authenticated worker identity independent from caller-controlled GUCs.
+          # R221's account policy still requires the worker context GUC, so the test proves
+          # forged context fails closed, then restores only the authenticated identity for
+          # the positive, account-scoped visibility assertion.
           python - <<'PY'
           from pathlib import Path
+          import re
+
           test_file = Path("tests/test_r221_customer_paper_control_role_postgres.py")
           source = test_file.read_text()
-          old = """                conn.execute(text("SELECT set_config('app.customer_paper_worker_id', :id, true)"), {"id": "forged-worker-id"})
-                assert conn.scalar(text("SELECT public.current_customer_worker_id()")) == worker_id
-                conn.execute(text("SELECT set_config('app.customer_paper_worker_job_id', :id, true)"), {"id": str(job_a)})
-                conn.execute(text("SELECT set_config('app.customer_paper_worker_lease_token', :id, true)"), {"id": str(token_a)})
-
-                assert conn.execute(text("SELECT id FROM trading_accounts")).scalars().all() == [account_a]"""
-          new = """                conn.execute(text("SELECT set_config('app.customer_paper_worker_id', :id, true)"), {"id": "forged-worker-id"})
-                assert conn.scalar(text("SELECT public.current_customer_worker_id()")) == worker_id
-                conn.execute(text("SELECT set_config('app.customer_paper_worker_job_id', :id, true)"), {"id": str(job_a)})
-                conn.execute(text("SELECT set_config('app.customer_paper_worker_lease_token', :id, true)"), {"id": str(token_a)})
-
-                # A forged worker context must not expose even the caller's own account.
-                assert conn.execute(text("SELECT id FROM trading_accounts")).scalars().all() == []
-                # Restore the context value matching session_user; RLS still independently
-                # verifies the authenticated principal, job ownership and fencing token.
-                conn.execute(text("SELECT set_config('app.customer_paper_worker_id', :id, true)"), {"id": str(worker_id)})
-                assert conn.execute(text("SELECT id FROM trading_accounts")).scalars().all() == [account_a]"""
-          if source.count(old) != 1:
-              raise SystemExit(f"Expected exactly one R221 identity test block; found {source.count(old)}")
-          test_file.write_text(source.replace(old, new))
+          pattern = re.compile(
+              r"(?m)^(?P<indent>[ \\t]*)conn.execute\\(text\\(\\"SELECT set_config\\('app\\.customer_paper_worker_id', :id, true\\)\\"\\), \\{\\"id\\": \\"forged-worker-id\\"\\}\\)\\n"
+              r"(?P=indent)assert conn\\.scalar\\(text\\(\\"SELECT public\\.current_customer_worker_id\\(\\)\\"\\)\\) == worker_id\\n"
+              r"(?P=indent)conn.execute\\(text\\(\\"SELECT set_config\\('app\\.customer_paper_worker_job_id', :id, true\\)\\"\\), \\{\\"id\\": str\\(job_a\\)\\}\\)\\n"
+              r"(?P=indent)conn.execute\\(text\\(\\"SELECT set_config\\('app\\.customer_paper_worker_lease_token', :id, true\\)\\"\\), \\{\\"id\\": str\\(token_a\\)\\}\\)\\n"
+              r"(?P=indent)[ \\t]*\\n"
+              r"(?P=indent)assert conn\\.execute\\(text\\(\\"SELECT id FROM trading_accounts\\"\\)\\)\\.scalars\\(\\)\\.all\\(\\) == \\[account_a\\]"
+          )
+          matches = list(pattern.finditer(source))
+          if len(matches) != 1:
+              raise SystemExit(f"Expected one exact R221 worker identity block; found {len(matches)}")
+          indent = matches[0].group("indent")
+          replacement = "\\n".join([
+              indent + 'conn.execute(text("SELECT set_config(\'app.customer_paper_worker_id\', :id, true)"), {"id": "forged-worker-id"})',
+              indent + 'assert conn.scalar(text("SELECT public.current_customer_worker_id()")) == worker_id',
+              indent + 'conn.execute(text("SELECT set_config(\'app.customer_paper_worker_job_id\', :id, true)"), {"id": str(job_a)})',
+              indent + 'conn.execute(text("SELECT set_config(\'app.customer_paper_worker_lease_token\', :id, true)"), {"id": str(token_a)})',
+              "",
+              indent + "# The forged context must fail closed even with a valid job and lease token.",
+              indent + 'assert conn.execute(text("SELECT id FROM trading_accounts")).scalars().all() == []',
+              indent + "# Restore the session-authenticated worker identity for the positive scope check.",
+              indent + 'conn.execute(text("SELECT set_config(\'app.customer_paper_worker_id\', :id, true)"), {"id": str(worker_id)})',
+              indent + 'assert conn.execute(text("SELECT id FROM trading_accounts")).scalars().all() == [account_a]',
+          ])
+          test_file.write_text(pattern.sub(lambda _m: replacement, source, count=1))
           PY
           python -m py_compile \
             customer_worker_principal.py \
