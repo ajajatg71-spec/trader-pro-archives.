@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 from typing import Any
 
@@ -14,7 +15,9 @@ APP_CONTAINERS = {
     "trader-pro-app", "trader-pro-customer", "trader-pro-customer-paper-worker",
     "trader-pro-customer-email-worker",
 }
+HOLDOUT_EVALUATOR = "trader-pro-holdout-evaluator"
 HOLDOUT = "/var/lib/trader-pro-holdout"
+_VOLUME_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 
 
 def _run(command: list[str], runner=subprocess.run) -> str:
@@ -39,7 +42,66 @@ def mount_points(mountinfo: str) -> list[str]:
     })
 
 
-def attest(*, runner=subprocess.run, proc_root: Path = Path("/proc")) -> dict[str, Any]:
+def audit_holdout_mounts(
+    records: list[dict[str, Any]], *, expected_volume_name: str,
+) -> tuple[list[str], dict[str, bool], list[str]]:
+    """Prove the named Docker volume is mounted read-only by the evaluator only.
+
+    Volume identity is checked independently of its in-container destination, so
+    mounting the same volume under an unexpected path cannot evade the audit.
+    """
+    if not isinstance(expected_volume_name, str) or not _VOLUME_NAME_RE.fullmatch(expected_volume_name):
+        raise ValueError("a valid expected holdout Docker volume name is required")
+    owners: list[str] = []
+    visible: dict[str, bool] = {}
+    failures: list[str] = []
+    evaluator_mounts = 0
+
+    for item in records:
+        name = str(item.get("Name", "")).lstrip("/")
+        matches = []
+        for mount in item.get("Mounts") or []:
+            mount_name = str(mount.get("Name") or "")
+            destination = str(mount.get("Destination") or "")
+            is_expected_volume = mount.get("Type") == "volume" and mount_name == expected_volume_name
+            is_holdout_destination = destination == HOLDOUT
+            if is_expected_volume or is_holdout_destination:
+                matches.append(mount)
+        visible[name] = bool(matches)
+
+        for mount in matches:
+            mount_name = str(mount.get("Name") or "")
+            destination = str(mount.get("Destination") or "")
+            is_expected_volume = mount.get("Type") == "volume" and mount_name == expected_volume_name
+            if name != HOLDOUT_EVALUATOR:
+                failures.append(f"{name}:holdout_volume_visible_outside_evaluator")
+            if is_expected_volume:
+                owners.append(name)
+                if name == HOLDOUT_EVALUATOR:
+                    evaluator_mounts += 1
+                if not bool(mount.get("RW", True)):
+                    pass
+                else:
+                    failures.append(f"{name}:holdout_volume_is_writable")
+                if destination != HOLDOUT:
+                    failures.append(f"{name}:holdout_volume_at_unexpected_destination")
+            elif destination == HOLDOUT:
+                failures.append(f"{name}:holdout_destination_is_not_expected_named_volume")
+
+    if evaluator_mounts != 1:
+        failures.append("holdout_evaluator:expected_exactly_one_named_volume_mount")
+    if HOLDOUT_EVALUATOR not in {str(x.get("Name", "")).lstrip("/") for x in records}:
+        failures.append("holdout_evaluator:container_not_found")
+    return sorted(set(owners)), visible, sorted(set(failures))
+
+
+def attest(
+    *, runner=subprocess.run, proc_root: Path = Path("/proc"),
+    expected_holdout_volume: str | None = None,
+) -> dict[str, Any]:
+    volume_name = expected_holdout_volume or os.environ.get("TRADER_PRO_HOLDOUT_VOLUME_NAME", "")
+    if not isinstance(volume_name, str) or not _VOLUME_NAME_RE.fullmatch(volume_name):
+        raise ValueError("TRADER_PRO_HOLDOUT_VOLUME_NAME must name the dedicated Docker volume")
     names = [x for x in _run(["docker", "ps", "-a", "--format", "{{.Names}}"], runner).splitlines()
              if x.startswith(PREFIX)]
     if not names:
@@ -47,35 +109,38 @@ def attest(*, runner=subprocess.run, proc_root: Path = Path("/proc")) -> dict[st
     records = json.loads(_run(["docker", "inspect", *names], runner))
     if not isinstance(records, list) or len(records) != len(names):
         raise RuntimeError("incomplete Docker inspection")
-    failures, owners, containers = [], [], []
+    owners, holdout_visible_by_name, failures = audit_holdout_mounts(
+        records, expected_volume_name=volume_name,
+    )
+    containers = []
     for item in records:
         name = str(item.get("Name", "")).lstrip("/")
         state, config, host = item.get("State") or {}, item.get("Config") or {}, item.get("HostConfig") or {}
         pid, running = int(state.get("Pid") or 0), bool(state.get("Running"))
         uid = gid = None
         namespace = None
-        visible = False
         if running and pid > 0:
             proc = proc_root / str(pid)
             try:
                 uid, gid = effective_ids((proc / "status").read_text())
                 namespace = os.readlink(proc / "ns/mnt")
-                visible = HOLDOUT in mount_points((proc / "mountinfo").read_text())
+                # Retain this secondary path-based observation, but volume identity
+                # above is authoritative and catches mounts at arbitrary paths.
+                mount_points((proc / "mountinfo").read_text())
             except (OSError, ValueError):
                 failures.append(f"{name}:process_attestation_unavailable")
         else:
             failures.append(f"{name}:not_running")
         mounts = []
         for mount in item.get("Mounts") or []:
-            destination = str(mount.get("Destination", ""))
             source = str(mount.get("Source", ""))
-            readonly = not bool(mount.get("RW", True))
-            mounts.append({"destination": destination, "read_only": readonly,
-                           "source_fingerprint": hashlib.sha256(source.encode()).hexdigest()[:16] if source else None})
-            if destination == HOLDOUT:
-                owners.append(name)
-                if name != "trader-pro-holdout-evaluator" or not readonly:
-                    failures.append(f"{name}:unauthorized_or_writable_holdout_mount")
+            mounts.append({
+                "destination": str(mount.get("Destination", "")),
+                "type": str(mount.get("Type", "")),
+                "volume_name": str(mount.get("Name") or "") or None,
+                "read_only": not bool(mount.get("RW", True)),
+                "source_fingerprint": hashlib.sha256(source.encode()).hexdigest()[:16] if source else None,
+            })
         configured_user = str(config.get("User") or "")
         readonly_root = bool(host.get("ReadonlyRootfs"))
         if name in APP_CONTAINERS:
@@ -85,20 +150,20 @@ def attest(*, runner=subprocess.run, proc_root: Path = Path("/proc")) -> dict[st
                 failures.append(f"{name}:effective_process_is_root")
             if not readonly_root:
                 failures.append(f"{name}:rootfs_not_read_only")
-        if visible and name != "trader-pro-holdout-evaluator":
-            failures.append(f"{name}:holdout_visible_in_mount_namespace")
         containers.append({
             "name": name, "running": running, "configured_user": configured_user or None,
             "effective_uid": uid, "effective_gid": gid, "mount_namespace": namespace,
-            "readonly_rootfs": readonly_root, "mounts": mounts, "holdout_visible": visible,
+            "readonly_rootfs": readonly_root, "mounts": mounts,
+            "holdout_visible": holdout_visible_by_name.get(name, False),
         })
     return {
-        "schema": "trader-pro-host-attestation-v1",
+        "schema": "trader-pro-host-attestation-v2",
+        "expected_holdout_volume": volume_name,
         "containers": sorted(containers, key=lambda x: x["name"]),
-        "holdout_mount_owners": sorted(owners),
-        "holdout_status": "mounted_read_only_for_evaluator" if owners == ["trader-pro-holdout-evaluator"] else "not_attested",
+        "holdout_mount_owners": owners,
+        "holdout_status": "mounted_read_only_for_evaluator" if not failures and owners == [HOLDOUT_EVALUATOR] else "not_attested",
         "failures": sorted(set(failures)), "passed": not failures,
-        "scope": "host observation only; no environment, command lines, secrets, DSNs or logs collected",
+        "scope": "host observation only; no environment values, command lines, secrets, DSNs or logs collected",
     }
 
 
