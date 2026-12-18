@@ -132,4 +132,4 @@ La preuve CI la plus récente remplace #488 comme référence pour la matrice R1
 - Le holdout validé est synthétique ; le dataset réel et son volume isolé ne sont pas encore attestés.
 - Les licences commerciales et les droits des données de marché restent à confirmer avant l'affichage client.
 
-La validation CI multi-PostgreSQL et l'anti-usurpation R227 sont donc terminées dans leur périmètre automatisé. Cela ne doit pas être confondu avec la mise en service SaaS réelle. Le seuil de 85 % du projet global n'est pas certifié par cette CI : aucun dénominateur pondéré commun n'est défini et plusieurs portes de livraison externes restent ouvertes.
+La validation CI multi-PostgreSQL et l'anti-usurpation R227 sont donc terminées dans leur périmètre automatisé. Cela ne doit pas être confondu avec la mise en service SaaS réelle. L'estimation indicative selon les 12 phases pondérées également est de 84,2 % ; la méthode et les raisons de chaque score sont consignées dans [le rapport R227 du 18 décembre](R227-CI-VALIDATION-2026-12-18.md). Le seuil demandé de 85 % n'est donc pas atteint de façon défendable ; plusieurs portes de livraison externes restent ouvertes.
