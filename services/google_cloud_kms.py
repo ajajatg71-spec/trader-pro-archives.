@@ -27,9 +27,9 @@ def _serialize_encryption_context(context: Mapping[str, str]) -> bytes:
     encoded = json.dumps(
         normalized, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
     ).encode("utf-8")
-    # Keep the AAD within the 8 KiB combined HSM limit as well as software KMS.
-    if len(encoded) > 8192:
-        raise ValueError("encryption context exceeds the supported size")
+    # HSM limit is combined plaintext + AAD. A DEK is always 32 bytes.
+    if len(encoded) + 32 > 8192:
+        raise ValueError("encryption context plus data key exceeds the HSM limit")
     return encoded
 
 
