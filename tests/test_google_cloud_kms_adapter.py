@@ -79,14 +79,21 @@ def test_google_kms_adapter_rejects_invalid_key_resource(key_name):
         GoogleCloudKMSKeyManager(key_name=key_name, client=FakeKMSClient())
 
 
-def test_factory_reads_only_explicit_gcp_key_name():
+def test_factory_reads_only_explicit_gcp_key_name(monkeypatch):
+    captured = {}
+    class FactoryResult:
+        pass
+    def fake_manager(*, key_name):
+        captured["key_name"] = key_name
+        return FactoryResult()
+    monkeypatch.setattr("services.google_cloud_kms.GoogleCloudKMSKeyManager", fake_manager)
     manager = create_key_manager(env={
         "TRADER_CUSTOMER_PAPER_KMS_GCP_KEY_NAME": KEY,
         "APCA_API_SECRET_KEY": "must-not-be-read",
         "DATABASE_URL": "must-not-be-read",
     })
-    assert isinstance(manager, GoogleCloudKMSKeyManager)
-    assert manager._key_name == KEY
+    assert isinstance(manager, FactoryResult)
+    assert captured == {"key_name": KEY}
 
 
 def test_factory_fails_closed_when_key_name_missing():
