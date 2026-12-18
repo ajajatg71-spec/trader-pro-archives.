@@ -358,3 +358,92 @@ def test_read_only_adapter_paginates_fills_with_last_activity_id_as_page_token()
     assert calls[0][1] == {"direction": "desc", "page_size": 100}
     assert calls[1][1]["page_token"] == first_page[-1]["id"]
     assert calls[0][2] is False and calls[1][2] is False
+
+
+class RotatingFakeKMS:
+    """Offline KMS contract double retaining old wrapped-key versions."""
+
+    def __init__(self):
+        self.active_version = "kms-test-v1"
+        self.keys = {}
+        self.decrypt_versions = []
+        self.fail_generate = False
+        self.fail_decrypt = False
+
+    def generate_data_key(self, *, encryption_context):
+        if self.fail_generate:
+            raise RuntimeError("provider-internal-secret-detail")
+        key = os.urandom(32)
+        wrapped = os.urandom(32)
+        version = self.active_version
+        self.keys[wrapped] = (key, dict(encryption_context), version)
+        return key, wrapped, version
+
+    def decrypt_data_key(self, *, wrapped_data_key, key_version, encryption_context):
+        self.decrypt_versions.append(key_version)
+        if self.fail_decrypt:
+            raise RuntimeError("provider-internal-secret-detail")
+        key, context, version = self.keys[wrapped_data_key]
+        if context != dict(encryption_context) or version != key_version:
+            raise ValueError("context or key version mismatch")
+        return key
+
+
+def test_kms_key_version_rotation_reads_legacy_envelope_and_writes_new_version(fixture):
+    _, sessions, _, verifier, owner_id, account_id = fixture
+    kms = RotatingFakeKMS()
+    service = CustomerBrokerCredentialService(sessions, key_manager=kms, paper_verifier=verifier)
+
+    first = provision(service, owner_id, account_id)
+    assert first["credential_state"] == "provisioned"
+
+    # Change the active KMS version. Existing envelopes remain readable
+    # because each record carries the exact wrapped-key version.
+    kms.active_version = "kms-test-v2"
+    legacy = service.resolve(trading_account_id=account_id)
+    assert legacy.api_secret_key == "TEST-SECRET-KEY-001"
+    assert kms.decrypt_versions[-1] == "kms-test-v1"
+
+    second = provision(
+        service, owner_id, account_id,
+        api_key="PKTEST-API-KEY-002", api_secret="TEST-SECRET-KEY-002",
+    )
+    current = service.resolve(trading_account_id=account_id)
+    assert second["credential_state"] == "rotated"
+    assert current.api_secret_key == "TEST-SECRET-KEY-002"
+    assert kms.decrypt_versions[-1] == "kms-test-v2"
+
+    with sessions() as db:
+        row = db.scalar(select(BrokerCredentialRecord).where(
+            BrokerCredentialRecord.trading_account_id == account_id))
+        assert row.key_version == "kms-test-v2"
+        assert db.scalar(select(func.count()).select_from(BrokerCredentialRecord)) == 1
+
+
+def test_kms_generate_failure_is_redacted_and_never_persists_envelope(fixture):
+    _, sessions, _, verifier, owner_id, account_id = fixture
+    kms = RotatingFakeKMS()
+    kms.fail_generate = True
+    service = CustomerBrokerCredentialService(sessions, key_manager=kms, paper_verifier=verifier)
+
+    with pytest.raises(CustomerBrokerCredentialError) as exc:
+        provision(service, owner_id, account_id)
+    assert "provider-internal-secret-detail" not in str(exc.value)
+    with sessions() as db:
+        assert db.scalar(select(func.count()).select_from(BrokerCredentialRecord)) == 0
+        assert db.get(TradingAccountRecord, account_id).status == "pending_verification"
+
+
+def test_kms_decrypt_failure_is_redacted_and_fails_closed(fixture):
+    _, sessions, _, verifier, owner_id, account_id = fixture
+    kms = RotatingFakeKMS()
+    service = CustomerBrokerCredentialService(sessions, key_manager=kms, paper_verifier=verifier)
+    provision(service, owner_id, account_id)
+    kms.fail_decrypt = True
+
+    with pytest.raises(CustomerBrokerCredentialError) as exc:
+        service.resolve(trading_account_id=account_id)
+    assert "provider-internal-secret-detail" not in str(exc.value)
+    with sessions() as db:
+        assert db.scalar(select(func.count()).select_from(BrokerCredentialRecord)) == 1
+        assert db.get(TradingAccountRecord, account_id).status == "active"
