@@ -1444,40 +1444,48 @@ jobs:
           install -D "$GITHUB_WORKSPACE/ci/patches/r228-posthog-telemetry.py" "$TRADER_PRO_SOURCE/services/posthog_telemetry.py"
           cd "$TRADER_PRO_SOURCE"
           # R227 keeps the authenticated worker identity independent from caller-controlled GUCs.
-          # R221's account policy still requires the worker context GUC, so the test proves
-          # forged context fails closed, then restores only the authenticated identity for
-          # the positive, account-scoped visibility assertion.
+          # R221 account visibility still requires its worker context GUC. Prove a forged
+          # value fails closed, then restore only the authenticated identity for the positive
+          # account-scoped check.
           python - <<'PY'
           from pathlib import Path
-          import re
 
           test_file = Path("tests/test_r221_customer_paper_control_role_postgres.py")
-          source = test_file.read_text()
-          pattern = re.compile(
-              r"(?m)^(?P<indent>[ \\t]*)conn.execute\\(text\\(\\"SELECT set_config\\('app\\.customer_paper_worker_id', :id, true\\)\\"\\), \\{\\"id\\": \\"forged-worker-id\\"\\}\\)\\n"
-              r"(?P=indent)assert conn\\.scalar\\(text\\(\\"SELECT public\\.current_customer_worker_id\\(\\)\\"\\)\\) == worker_id\\n"
-              r"(?P=indent)conn.execute\\(text\\(\\"SELECT set_config\\('app\\.customer_paper_worker_job_id', :id, true\\)\\"\\), \\{\\"id\\": str\\(job_a\\)\\}\\)\\n"
-              r"(?P=indent)conn.execute\\(text\\(\\"SELECT set_config\\('app\\.customer_paper_worker_lease_token', :id, true\\)\\"\\), \\{\\"id\\": str\\(token_a\\)\\}\\)\\n"
-              r"(?P=indent)[ \\t]*\\n"
-              r"(?P=indent)assert conn\\.execute\\(text\\(\\"SELECT id FROM trading_accounts\\"\\)\\)\\.scalars\\(\\)\\.all\\(\\) == \\[account_a\\]"
-          )
-          matches = list(pattern.finditer(source))
-          if len(matches) != 1:
-              raise SystemExit(f"Expected one exact R221 worker identity block; found {len(matches)}")
-          indent = matches[0].group("indent")
-          replacement = "\\n".join([
-              indent + 'conn.execute(text("SELECT set_config(\'app.customer_paper_worker_id\', :id, true)"), {"id": "forged-worker-id"})',
-              indent + 'assert conn.scalar(text("SELECT public.current_customer_worker_id()")) == worker_id',
-              indent + 'conn.execute(text("SELECT set_config(\'app.customer_paper_worker_job_id\', :id, true)"), {"id": str(job_a)})',
-              indent + 'conn.execute(text("SELECT set_config(\'app.customer_paper_worker_lease_token\', :id, true)"), {"id": str(token_a)})',
+          lines = test_file.read_text().splitlines()
+          candidates = []
+          for i, line in enumerate(lines):
+              if "forged-worker-id" not in line or "app.customer_paper_worker_id" not in line:
+                  continue
+              if i + 4 >= len(lines):
+                  continue
+              if "current_customer_worker_id()" not in lines[i + 1] or "== worker_id" not in lines[i + 1]:
+                  continue
+              if "customer_paper_worker_job_id" not in lines[i + 2]:
+                  continue
+              if "customer_paper_worker_lease_token" not in lines[i + 3]:
+                  continue
+              j = i + 4
+              while j < len(lines) and not lines[j].strip():
+                  j += 1
+              if j < len(lines) and "SELECT id FROM trading_accounts" in lines[j] and "== [account_a]" in lines[j]:
+                  candidates.append((i, j))
+          if len(candidates) != 1:
+              raise SystemExit(f"Expected one exact R221 worker identity block; found {len(candidates)}")
+          start, end = candidates[0]
+          indent = lines[start][:len(lines[start]) - len(lines[start].lstrip())]
+          lines[start:end + 1] = [
+              lines[start],
+              lines[start + 1],
+              lines[start + 2],
+              lines[start + 3],
               "",
-              indent + "# The forged context must fail closed even with a valid job and lease token.",
+              indent + "# A forged context must fail closed even with a valid job and lease token.",
               indent + 'assert conn.execute(text("SELECT id FROM trading_accounts")).scalars().all() == []',
               indent + "# Restore the session-authenticated worker identity for the positive scope check.",
               indent + 'conn.execute(text("SELECT set_config(\'app.customer_paper_worker_id\', :id, true)"), {"id": str(worker_id)})',
               indent + 'assert conn.execute(text("SELECT id FROM trading_accounts")).scalars().all() == [account_a]',
-          ])
-          test_file.write_text(pattern.sub(lambda _m: replacement, source, count=1))
+          ]
+          test_file.write_text("\n".join(lines) + "\n")
           PY
           python -m py_compile \
             customer_worker_principal.py \
