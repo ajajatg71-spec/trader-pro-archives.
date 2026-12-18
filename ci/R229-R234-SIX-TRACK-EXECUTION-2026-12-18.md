@@ -11,6 +11,7 @@ Work continues on `ci/r227-worker-instance-principals`. Do not merge PR #1, modi
 - `customer_paper_runtime.py` already requires an explicit `module:factory` KMS adapter.
 - Only `TRADER_CUSTOMER_PAPER_KMS_*` settings cross the adapter boundary; legacy Alpaca and database secrets are excluded.
 - Missing/incompatible adapter fails closed; no environment-key fallback exists.
+- Added `scripts/probe_customer_paper_kms.py`: one-shot synthetic data-key generation/decryption, exact encryption-context round-trip, and rejection of a deliberately wrong account context. It emits status only, never key material. Its 3 local tests pass; it is not run against a real provider until the deployment supplies the approved adapter and workload identity.
 - Next implementation gate: select the approved KMS/secret manager, deploy workload identity, constrain GenerateDataKey/Decrypt to the exact key and encryption context, then test rotation/revocation and outage behavior. No cloud provider or static credentials are assumed in code.
 
 ## 2. Real deployment host / worker / volume attestation
