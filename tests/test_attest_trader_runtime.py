@@ -74,3 +74,20 @@ def test_holdout_volume_bind_alias_by_host_source_is_detected():
     assert visible["trader-pro-customer-paper-worker"] is True
     assert "trader-pro-customer-paper-worker:holdout_volume_visible_outside_evaluator" in failures
     assert "trader-pro-customer-paper-worker:holdout_source_exposed_as_non_volume_mount" in failures
+
+
+def test_missing_evaluator_container_fails_closed():
+    records = [{"Name": "/trader-pro-customer-paper-worker", "Mounts": []}]
+    _, _, failures = audit_holdout_mounts(records, expected_volume_name=VOLUME)
+    assert "holdout_evaluator:container_not_found" in failures
+    assert "holdout_evaluator:expected_exactly_one_named_volume_mount" in failures
+
+
+def test_duplicate_holdout_mounts_on_evaluator_fail_closed():
+    mount = {
+        "Type": "volume", "Name": VOLUME,
+        "Destination": "/var/lib/trader-pro-holdout", "RW": False,
+    }
+    records = _records(evaluator_mounts=[mount, {**mount, "Destination": "/mnt/second-copy"}])
+    _, _, failures = audit_holdout_mounts(records, expected_volume_name=VOLUME)
+    assert "holdout_evaluator:expected_exactly_one_named_volume_mount" in failures
