@@ -113,3 +113,23 @@ Aucun secret GitHub n'a été modifié, aucun mot de passe n'a été récupéré
 - Ne pas relancer des tests verts sans changement source justifié.
 - Avant tout nouvel incrément, vérifier code, patches, rapports, commits et dernière preuve CI ; ne coder qu'un défaut concret ou un blocage réellement ouvert.
 - Un contrôle synthétique de CI n'est jamais présenté comme une validation de production.
+
+
+## 8. Vérification du 18 décembre 2026 — R120/R227
+
+La preuve CI la plus récente remplace #488 comme référence pour la matrice R120/R227 :
+
+- Run [#50192646882](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/50192646882), commit `3dd7b1301999707defa8276b6916cbbf7da9c8d6` : **SUCCESS global**.
+- Les six jobs ont réussi : PostgreSQL 16, PostgreSQL 18, canari PostgreSQL 19, isolation du holdout synthétique, isolation du namespace Linux et allocation minimale du runner.
+- Dans chaque matrice PG16/18/19 : Alembic jusqu'à `e227wip2026`, R219 (**179 passed, 1 warning**), R221 (**1 passed**), R227 (**3 passed**), backup/restore, R210 (**11 passed, 1 warning**) et R211 (**2 passed**) sont réussis.
+- R215/R217/R218/R219/R220/R222/R223/R223.1/R224/R228 ont également franchi leurs contrôles de source, de tests ou d'intégration synthétique indiqués dans le [rapport R227 du 18 décembre](R227-CI-VALIDATION-2026-12-18.md).
+
+### Statut qui ne change pas malgré le vert CI
+
+- Neon en ligne reste **SKIPPED** (validation manuelle/confirmation explicite et branche/quota disponibles requis). Aucune migration Neon n'a été exécutée.
+- Aucun KMS/secret manager réel, compte Paper client réel, worker supervisé hébergé ou hôte de production n'est attesté.
+- `reconciliation_complete` reste faux tant que solde d'ouverture certifié, watermark tardif et cycle de vie des positions ne sont pas prouvés.
+- Le holdout validé est synthétique ; le dataset réel et son volume isolé ne sont pas encore attestés.
+- Les licences commerciales et les droits des données de marché restent à confirmer avant l'affichage client.
+
+La validation CI multi-PostgreSQL et l'anti-usurpation R227 sont donc terminées dans leur périmètre automatisé. Cela ne doit pas être confondu avec la mise en service SaaS réelle. Le seuil de 85 % du projet global n'est pas certifié par cette CI : aucun dénominateur pondéré commun n'est défini et plusieurs portes de livraison externes restent ouvertes.
