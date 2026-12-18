@@ -34,7 +34,7 @@ If the final worker runs outside Google Cloud, evaluate Workload Identity Federa
 
 ## Cost gate — strict EUR 0
 
-Cloud KMS requires a billing account. The published software-key price is approximately USD 0.06 per active key version per month; cryptographic operations are USD 0.03 per 10,000. The published free allowance (100 active key versions and 10,000 cryptographic operations monthly) is limited to keys created using Cloud KMS Autokey. It is not safe to assume that a generic application-managed envelope-encryption key can use this allowance. Autokey eligibility and resource integration have not been established for this customer credential use case.
+Cloud KMS requires a billing account. The published software-key price is approximately USD 0.06 per active key version per month; cryptographic operations are USD 0.03 per 10,000. The published free allowance (100 active key versions and 10,000 cryptographic operations monthly) is limited to keys created using Cloud KMS Autokey. Autokey provisions CMEKs for a documented list of Google-managed resource types (for example Cloud Run services, Compute Engine disks and Secret Manager secrets); it does not document a generic application-level DEK wrapping integration. Therefore this adapter's direct `cryptoKeys.encrypt/decrypt` use cannot be assumed eligible for the Autokey allowance.
 
 Therefore, the selected GCP provider is architecturally compatible but **not approved for activation under a guaranteed EUR 0/month ceiling**. No billing account or cloud resource is to be enabled until a no-charge configuration is proven or the owner explicitly changes the budget. A trial credit is not treated as a permanent zero-cost guarantee.
 
