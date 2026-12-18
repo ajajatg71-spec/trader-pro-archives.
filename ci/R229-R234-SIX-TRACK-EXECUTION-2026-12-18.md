@@ -34,23 +34,25 @@ Work continues on `ci/r227-worker-instance-principals`. Do not merge PR #1, modi
 
 ## 4. Physical holdout isolation
 
-**Status: CI synthetic proof green; real sealed dataset and separate host volume absent.**
+**Status: synthetic CI proof green; real sealed dataset and separate host volume absent.**
 
 - The existing one-shot vault fingerprints exact bytes, retires staging plaintext, enforces one evaluation claim and stores scalar metrics only.
-- R211 synthetic Docker-volume and Linux mount-namespace checks passed in CI #50192646882.
+- In CI #50195763483, synthetic Docker-volume/identity/mount isolation passed (9/9 checks) and Linux private mount-namespace isolation passed (6/6 checks).
 - The actual deployment Compose does not yet declare a dedicated evaluator-only holdout volume; the real dataset, evaluator identity, host mount ACLs and worker non-visibility remain unproven.
 - Next gate: create the separate evaluator/sealer storage layout and prove on the host that only the evaluator receives a read-only dataset mount. Do not inspect or generate a real final holdout until the sealed protocol is approved.
 
 ## 5. Market-data licensing / provider entitlement
 
-**Status: code gate added; CI validation pending.**
+**Status: implementation and PostgreSQL CI validation green; commercial rights still unverified.**
 
 - Added `services/market_data_entitlements.py` and `tests/test_market_data_entitlements.py`.
 - Massive and Twelve Data now require explicit enablement, API key, license ID, scope (`internal_research` or `customer_display`) and non-expired ISO expiry date. A key alone cannot activate a provider.
 - If the customer API is enabled, `customer_display` scope is required.
 - Local clean-source replay: **150 passed, 4 subtests** across Paper reconciliation, sealed holdout, KMS/runtime contracts, host attestation, entitlement, Massive and Twelve Data adapters.
-- First CI attempt exposed a reconstruction wiring defect (the new files were committed but not copied into the generated source archive). The workflow now installs the explicit files before compiling/testing them.
-- Current CI run [#50195763483](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/50195763483): synthetic holdout isolation, Linux mount-namespace isolation and runner-allocation probe are green; PG16/18/19 are running. R229 must pass on all three before this increment is marked green. A code attestation does not replace the signed vendor contract or exchange-specific redistribution rights.
+- CI run [#50195763483](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/50195763483) completed successfully on PostgreSQL 16, 18 and 19. R229 entitlement enforcement passed on all three. Full Alembic chain, PostgreSQL backup/restore, R210 continuous portfolio API contract, R211 50-writer CAS/concurrent creation, R219 worker RLS/fencing and R227 authenticated worker identity/anti-spoofing checks passed in each applicable matrix.
+- The separate synthetic holdout isolation job, Linux mount-namespace isolation job and runner-allocation probe also passed. Modern Node 26 canary ran on PG18 and was skipped on PG16/PG19 by the workflow matrix.
+- The online Neon validation step was skipped in all matrix jobs because its manual-confirmation/branch prerequisites were not met; it is not a failure and is not an online migration proof.
+- A code entitlement gate does not replace signed vendor contracts or exchange-specific redistribution rights.
 
 ## 6. Neon online validation
 
@@ -71,9 +73,9 @@ The quota resets on 1 January 2027 according to Neon metadata. The online migrat
 | KMS | fail-closed factory contract and unit tests | chosen real provider, workload identity, key policy and rotation evidence |
 | Host | attestation utility + synthetic CI checks | actual host output, process UID/GID, volume ownership/ACL and mount namespace |
 | Reconciliation | R222/R223 tests + read-only development account snapshot | tenant opening proof, closed late-event watermark, position lifecycle ledger |
-| Holdout | one-shot vault + synthetic CI isolation | actual dataset, separate evaluator volume and host proof |
-| Licensing | entitlement gate + 55 local tests; CI pending | signed vendor rights and verified market coverage |
-| Neon | read-only project/branch/quota inspection | restored quota/branch, valid DSN secret and manual confirmation |
+| Holdout | one-shot vault + synthetic CI isolation green | actual dataset, separate evaluator volume and host proof |
+| Licensing | entitlement gate + 150 local tests + PostgreSQL 16/18/19 CI green | signed vendor rights and verified market coverage |
+| Neon | read-only project/branch/quota inspection; online step skipped | restored quota/branch, valid DSN secret and manual confirmation |
 
 ## No-go conditions
 
