@@ -19,27 +19,31 @@ CONTEXT = {
 
 class FakeKMSClient:
     def __init__(self):
-        self.plaintext = None
-        self.aad = None
+        self.key_version = VERSION
+        self.envelopes = {}
         self.encrypt_calls = []
         self.decrypt_calls = []
 
     def encrypt(self, *, request):
         self.encrypt_calls.append(request)
-        self.plaintext = bytes(request["plaintext"])
-        self.aad = bytes(request["additional_authenticated_data"])
+        plaintext = bytes(request["plaintext"])
+        aad = bytes(request["additional_authenticated_data"])
+        ciphertext = b"wrapped:" + self.key_version.encode("ascii") + b":" + plaintext
+        self.envelopes[ciphertext] = (plaintext, aad)
         return type("EncryptResponse", (), {
-            "ciphertext": b"wrapped:" + self.plaintext,
-            "name": VERSION,
+            "ciphertext": ciphertext,
+            "name": self.key_version,
         })()
 
     def decrypt(self, *, request):
         self.decrypt_calls.append(request)
-        if bytes(request["additional_authenticated_data"]) != self.aad:
-            raise ValueError("AAD mismatch")
-        if bytes(request["ciphertext"]) != b"wrapped:" + self.plaintext:
+        envelope = self.envelopes.get(bytes(request["ciphertext"]))
+        if envelope is None:
             raise ValueError("ciphertext mismatch")
-        return type("DecryptResponse", (), {"plaintext": self.plaintext})()
+        plaintext, aad = envelope
+        if bytes(request["additional_authenticated_data"]) != aad:
+            raise ValueError("AAD mismatch")
+        return type("DecryptResponse", (), {"plaintext": plaintext})()
 
 
 def test_google_kms_adapter_round_trips_32_byte_dek_with_context():
@@ -187,3 +191,23 @@ def test_adc_accepts_federated_workload_credentials_and_uses_cloud_kms_client(mo
     manager = GoogleCloudKMSKeyManager(key_name=KEY)
     assert manager._client is client
     assert observed["scopes"] == ["https://www.googleapis.com/auth/cloud-platform"]
+
+
+
+def test_google_kms_adapter_keeps_old_envelopes_decryptable_after_key_version_rotation():
+    client = FakeKMSClient()
+    manager = GoogleCloudKMSKeyManager(key_name=KEY, client=client)
+    old_plaintext, old_wrapped, old_version = manager.generate_data_key(encryption_context=CONTEXT)
+
+    client.key_version = KEY + "/cryptoKeyVersions/8"
+    new_plaintext, new_wrapped, new_version = manager.generate_data_key(encryption_context=CONTEXT)
+
+    assert old_version == VERSION
+    assert new_version == KEY + "/cryptoKeyVersions/8"
+    assert old_version != new_version
+    assert manager.decrypt_data_key(
+        wrapped_data_key=old_wrapped, key_version=old_version, encryption_context=CONTEXT,
+    ) == old_plaintext
+    assert manager.decrypt_data_key(
+        wrapped_data_key=new_wrapped, key_version=new_version, encryption_context=CONTEXT,
+    ) == new_plaintext
