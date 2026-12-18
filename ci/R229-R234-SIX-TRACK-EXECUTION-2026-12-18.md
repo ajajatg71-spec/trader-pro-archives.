@@ -48,8 +48,9 @@ Work continues on `ci/r227-worker-instance-principals`. Do not merge PR #1, modi
 - Added `services/market_data_entitlements.py` and `tests/test_market_data_entitlements.py`.
 - Massive and Twelve Data now require explicit enablement, API key, license ID, scope (`internal_research` or `customer_display`) and non-expired ISO expiry date. A key alone cannot activate a provider.
 - If the customer API is enabled, `customer_display` scope is required.
-- Local clean-source replay: 55 passed (entitlement, host-attestation unit tests, Massive adapter and Twelve Data adapter; 4 subtests).
-- R120 CI run [#50195209742](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/50195209742) is validating this increment on PG16/18/19. A code attestation does not replace the signed vendor contract or exchange-specific redistribution rights.
+- Local clean-source replay: **150 passed, 4 subtests** across Paper reconciliation, sealed holdout, KMS/runtime contracts, host attestation, entitlement, Massive and Twelve Data adapters.
+- First CI attempt exposed a reconstruction wiring defect (the new files were committed but not copied into the generated source archive). The workflow now installs the explicit files before compiling/testing them.
+- Current CI run [#50195763483](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/50195763483): synthetic holdout isolation, Linux mount-namespace isolation and runner-allocation probe are green; PG16/18/19 are running. R229 must pass on all three before this increment is marked green. A code attestation does not replace the signed vendor contract or exchange-specific redistribution rights.
 
 ## 6. Neon online validation
 
