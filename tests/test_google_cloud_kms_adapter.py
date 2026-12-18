@@ -99,3 +99,20 @@ def test_factory_reads_only_explicit_gcp_key_name(monkeypatch):
 def test_factory_fails_closed_when_key_name_missing():
     with pytest.raises(ValueError, match="fully qualified"):
         create_key_manager(env={})
+
+
+def test_google_kms_adapter_enforces_combined_hsm_payload_limit():
+    client = FakeKMSClient()
+    manager = GoogleCloudKMSKeyManager(key_name=KEY, client=client)
+    # 8,160-byte AAD + 32-byte DEK exactly reaches the documented 8 KiB HSM cap.
+    fixed_json_overhead = len(b'{"x":""}')
+    max_aad = 8192 - 32
+    boundary_context = {"x": "a" * (max_aad - fixed_json_overhead)}
+    manager.generate_data_key(encryption_context=boundary_context)
+    assert len(client.encrypt_calls) == 1
+
+    # One extra byte must fail before any provider call.
+    oversized_context = {"x": boundary_context["x"] + "a"}
+    with pytest.raises(ValueError, match="data key exceeds the HSM limit"):
+        manager.generate_data_key(encryption_context=oversized_context)
+    assert len(client.encrypt_calls) == 1
