@@ -63,3 +63,25 @@ Le test R221 conserve la séparation des responsabilités : un contexte worker f
 La porte **CI multi-PostgreSQL et sécurité de l'identité worker** est franchie. Cela valide les incréments R219 à R228 dans le périmètre synthétique automatisé. Cela ne vaut pas validation de production.
 
 Le seuil de **85 % du projet global n'est pas déclaré atteint** : aucun dénominateur de livraison pondéré commun n'est défini dans le dépôt, et les éléments externes ci-dessus restent des conditions de livraison, pas de simples tests à relancer. Le statut de livraison SaaS réelle doit rester distinct du statut de code/CI.
+
+
+## Estimation indicative des 12 phases
+
+Pour répondre au seuil demandé, l'estimation ci-dessous utilise les 12 phases de la feuille de route avec un poids égal par phase. Le score de chaque phase reflète les livrables présents et les preuves disponibles ; ce n'est pas un pourcentage de tests réussis ni une certification de production.
+
+| Phase | État estimé | Justification principale |
+|---|---:|---|
+| 1. Audit, sécurité, sauvegardes et tests | 100 % | Revue de source, CI multi-PG, isolation, migrations et backup/restore testés. |
+| 2. Backend FastAPI modulaire | 100 % | API et services intégrés, tests de contrats, sessions, isolation client. |
+| 3. PostgreSQL / SQLAlchemy / Alembic | 95 % | Chaîne complète sur PG16/18/19 ; validation Neon distante encore manuelle et non exécutée. |
+| 4. Market Data Engine | 75 % | Adaptateurs et contrôles de fraîcheur intégrés ; licence commerciale, profondeur/univers complet et NBBO/BBO restent ouverts. |
+| 5. Quantitative Engine | 100 % | Moteurs quantitatifs, stress et validations logicielles présents et testés. |
+| 6. Strategy Engine multi-stratégies | 95 % | Bridge stratégie/API présent et testé ; recette de bout en bout avec données licenciées et courtier réel non faite. |
+| 7. Risk Management | 90 % | Limites et métriques de risque implémentées/testées ; calibration empirique complète encore à confirmer. |
+| 8. Execution Engine et rapprochement broker | 70 % | Coûts/liquidité et synchronisation Paper GET-only testés ; réconciliation complète et exécution réelle non validées. |
+| 9. Backtesting avancé et OOS | 85 % | Portefeuille continu, stress et validation OOS testés ; vrai holdout physique et univers historique complet non attestés. |
+| 10. Interface React/TypeScript/PWA | 90 % | Build, typecheck et shell client isolé réussis ; déploiement navigateur hébergé non attesté. |
+| 11. Infrastructure, workers, monitoring, sauvegardes | 60 % | Compose, queue, rôles, health et tests synthétiques présents ; KMS, hôte réel, volumes réels et services supervisés non attestés. |
+| 12. Validation Paper et autorisation Live | 50 % | Tests Paper read-only et contrats PostgreSQL réussis ; compte client réel, réconciliation finale, recette hébergée et autorisation Live absents. |
+
+**Calcul :** somme des 12 scores / 12 = **84,2 % indicatifs**. Le seuil de 85 % n'est donc pas atteint de façon défendable dans cette grille. Les points restants sont majoritairement des conditions externes : droits fournisseurs, secret manager/KMS, hôte de déploiement et attestation des volumes, vrai holdout et ancrage comptable Paper. Les déclarer terminés sur la seule base de CI synthétique serait inexact.
