@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import sys
+import types
+
 import pytest
 
 from services.google_cloud_kms import GoogleCloudKMSKeyManager, create_key_manager
@@ -116,3 +119,71 @@ def test_google_kms_adapter_enforces_combined_hsm_payload_limit():
     with pytest.raises(ValueError, match="data key exceeds the HSM limit"):
         manager.generate_data_key(encryption_context=oversized_context)
     assert len(client.encrypt_calls) == 1
+
+
+def _install_fake_google_modules(monkeypatch, *, credentials, service_account_credentials, kms_client):
+    google_pkg = types.ModuleType("google")
+    google_pkg.__path__ = []
+    auth_module = types.ModuleType("google.auth")
+    auth_module.default = lambda scopes: (credentials, "fake-project")
+    oauth2_pkg = types.ModuleType("google.oauth2")
+    oauth2_pkg.__path__ = []
+    service_account_module = types.ModuleType("google.oauth2.service_account")
+    service_account_module.Credentials = service_account_credentials
+    cloud_pkg = types.ModuleType("google.cloud")
+    cloud_pkg.__path__ = []
+    kms_v1_module = types.ModuleType("google.cloud.kms_v1")
+    kms_v1_module.KeyManagementServiceClient = lambda *, credentials: kms_client
+
+    google_pkg.auth = auth_module
+    google_pkg.oauth2 = oauth2_pkg
+    google_pkg.cloud = cloud_pkg
+    oauth2_pkg.service_account = service_account_module
+    cloud_pkg.kms_v1 = kms_v1_module
+    for name, module in {
+        "google": google_pkg,
+        "google.auth": auth_module,
+        "google.oauth2": oauth2_pkg,
+        "google.oauth2.service_account": service_account_module,
+        "google.cloud": cloud_pkg,
+        "google.cloud.kms_v1": kms_v1_module,
+    }.items():
+        monkeypatch.setitem(sys.modules, name, module)
+
+
+def test_adc_rejects_static_service_account_credentials(monkeypatch):
+    static_credentials_type = type("StaticServiceAccountCredentials", (), {})
+    credentials = static_credentials_type()
+    _install_fake_google_modules(
+        monkeypatch,
+        credentials=credentials,
+        service_account_credentials=static_credentials_type,
+        kms_client=FakeKMSClient(),
+    )
+    with pytest.raises(RuntimeError, match="workload identity is unavailable or prohibited"):
+        GoogleCloudKMSKeyManager(key_name=KEY)
+
+
+def test_adc_accepts_federated_workload_credentials_and_uses_cloud_kms_client(monkeypatch):
+    federated_credentials_type = type("ExternalAccountCredentials", (), {})
+    static_credentials_type = type("StaticServiceAccountCredentials", (), {})
+    credentials = federated_credentials_type()
+    client = FakeKMSClient()
+    observed = {}
+    _install_fake_google_modules(
+        monkeypatch,
+        credentials=credentials,
+        service_account_credentials=static_credentials_type,
+        kms_client=client,
+    )
+    import google.auth
+    original_default = google.auth.default
+
+    def inspect_default(*, scopes):
+        observed["scopes"] = scopes
+        return original_default(scopes)
+
+    monkeypatch.setattr(google.auth, "default", inspect_default)
+    manager = GoogleCloudKMSKeyManager(key_name=KEY)
+    assert manager._client is client
+    assert observed["scopes"] == ["https://www.googleapis.com/auth/cloud-platform"]
