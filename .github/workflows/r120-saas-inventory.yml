@@ -23,6 +23,9 @@ on:
       - 'services/providers/massive_historical.py'
       - 'tests/test_massive_historical_adapter.py'
       - 'tests/test_continuous_*.py'
+      - 'services/google_cloud_kms.py'
+      - 'tests/test_google_cloud_kms_adapter.py'
+      - 'ci/R235-GOOGLE-CLOUD-KMS-INTEGRATION-PREP-2026-12-18.md'
       - 'ci/scripts/**'
       - 'ci/NEON-R120-VALIDATION-RUNBOOK.md'
       - '.github/workflows/r120-saas-inventory.yml'
@@ -1612,6 +1615,17 @@ jobs:
               env.write_text(current)
           PY
           echo "R229: secondary providers require explicit current license scope; API keys alone do not enable providers; customer API requires customer_display rights." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: R235 verify Google Cloud KMS adapter contract offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$TRADER_PRO_SOURCE"
+          install -D "$GITHUB_WORKSPACE/services/google_cloud_kms.py" "$TRADER_PRO_SOURCE/services/google_cloud_kms.py"
+          install -D "$GITHUB_WORKSPACE/tests/test_google_cloud_kms_adapter.py" "$TRADER_PRO_SOURCE/tests/test_google_cloud_kms_adapter.py"
+          python -m py_compile services/google_cloud_kms.py tests/test_google_cloud_kms_adapter.py
+          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q tests/test_google_cloud_kms_adapter.py
+          echo "R235 offline Google Cloud KMS adapter contract passed; fake client only, no ADC lookup, provider API call, billing or cloud resource." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Validate full Alembic chain on isolated PostgreSQL ${{ matrix.postgres_version }}
         shell: bash
