@@ -1603,6 +1603,7 @@ jobs:
           TRADER_MARKET_DATA_TWELVEDATA_LICENSE_EXPIRES_AT=
           """
               env.write_text(current)
+          import textwrap
           readme = Path("README.md")
           doc = readme.read_text()
           old = """### Fournisseur secondaire optionnel (Twelve Data)
@@ -1613,10 +1614,11 @@ La source secondaire Twelve Data est facultative et reste inactive par défaut. 
 
 Les deux sources secondaires sont désactivées par défaut. Une clé API seule ne les active jamais. L'opérateur doit fournir un identifiant de licence, son périmètre (`internal_research` ou `customer_display`) et une date d'expiration ISO (`YYYY-MM-DD`) via les variables `TRADER_MARKET_DATA_*_LICENSE_*`. Le démarrage refuse un fournisseur activé sans ces attestations ou si la licence est expirée. Si l'API client est activée, le périmètre `customer_display` est obligatoire. Cette vérification est un garde-fou de configuration, pas une preuve juridique : conserver le contrat fournisseur écrit, contrôler les droits de marché et de redistribution, et ne jamais confondre données indicatives avec prix exécutables. Ne jamais placer les clés dans le dépôt, le ZIP partagé ou les journaux.
 """
-          if old in doc:
-              if doc.count(old) != 1:
-                  raise SystemExit("Expected one legacy Twelve Data README section")
-              readme.write_text(doc.replace(old, new, 1))
+          old = textwrap.dedent(old).lstrip("\\n")
+          new = textwrap.dedent(new).lstrip("\\n")
+          if doc.count(old) != 1:
+              raise SystemExit(f"Expected one legacy Twelve Data README section; found {doc.count(old)}")
+          readme.write_text(doc.replace(old, new, 1))
           PY
           echo "R229: secondary providers require explicit current license scope; API keys alone do not enable providers; customer API requires customer_display rights." >> "$GITHUB_STEP_SUMMARY"
 
