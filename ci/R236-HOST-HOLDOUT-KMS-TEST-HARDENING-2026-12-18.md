@@ -28,9 +28,9 @@ This is still a host-attestation utility, not evidence that a real evaluator vol
 
 The R229 workflow now installs `services/google_cloud_kms.py` and `tests/test_google_cloud_kms_adapter.py` into the reconstructed source, compiles the adapter, and includes its tests in the targeted CI test command.
 
-The adapter tests now model two successive CryptoKey versions and prove that an envelope created under the old version remains decryptable after a new version becomes active, while the new envelope also round-trips. Existing tests continue to cover AAD binding, foreign-key rejection, strict key resource validation, factory input isolation and the 8 KiB payload bound.
+The adapter tests now model two successive CryptoKey versions and prove that an envelope created under the old version remains decryptable after a new version becomes active, while the new envelope also round-trips. A separate fake-provider test disables the historical version and verifies that decryption fails closed while the newer version remains usable. Existing tests continue to cover AAD binding, foreign-key rejection, strict key resource validation, factory input isolation and the 8 KiB payload bound.
 
-Local adapter/attestation validation: **18 passed** across the two targeted test files.
+Local adapter/attestation validation: **21 passed** across the two targeted test files (10 host-attestation + 11 KMS adapter).
 
 Existing R217-A credential-service tests already cover replacement of a credential envelope, audit recording and credential revocation. This is not a claim that every historical envelope has been rewrapped, nor that Google Cloud master-key rotation/revocation has been exercised against a real provider.
 
@@ -60,7 +60,7 @@ Signed vendor terms and exchange-level display/redistribution rights have not be
 
 ## Validation and release boundary
 
-- Local attestation + Google KMS adapter tests: **20 passed**.
+- Local attestation + Google KMS adapter tests: **21 passed**.
 - Previous R628: 5/5 jobs successful on the then-current commit. It predates this R236 branch and is not evidence that these new changes passed GitHub Actions.
 - No new GitHub Actions run was dispatched, to avoid consuming potentially billable private-repository Actions minutes under the EUR 0 constraint.
 - The R229 workflow change is present on this branch but awaits a cost-approved CI execution.
