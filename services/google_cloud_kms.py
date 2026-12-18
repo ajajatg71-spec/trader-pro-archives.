@@ -6,7 +6,6 @@ Do not pass service-account key files or credential JSON through this module.
 from __future__ import annotations
 
 import json
-import os
 import re
 from collections.abc import Mapping
 
@@ -43,9 +42,18 @@ class GoogleCloudKMSKeyManager:
         if client is None:
             try:
                 from google.cloud import kms_v1
+                import google.auth
+                from google.oauth2 import service_account
+                credentials, _ = google.auth.default(
+                    scopes=["https://www.googleapis.com/auth/cloud-platform"],
+                )
+                # Reject long-lived service-account private-key JSON. Attached
+                # workload identities and external-account federation remain valid.
+                if isinstance(credentials, service_account.Credentials):
+                    raise RuntimeError("static service-account credentials are prohibited")
+                client = kms_v1.KeyManagementServiceClient(credentials=credentials)
             except Exception:
-                raise RuntimeError("google-cloud-kms dependency is unavailable") from None
-            client = kms_v1.KeyManagementServiceClient()
+                raise RuntimeError("Google Cloud workload identity is unavailable or prohibited") from None
         self._key_name = key_name
         self._client = client
 
