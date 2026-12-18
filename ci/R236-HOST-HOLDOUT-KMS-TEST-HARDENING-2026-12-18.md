@@ -20,7 +20,7 @@ The v2 attestor now requires the non-secret configuration value `TRADER_PRO_HOLD
 
 The report includes the expected volume name and mount metadata, but never raw host source paths, environment values, command lines, secrets, DSNs or logs. Source paths remain represented only by short SHA-256 fingerprints.
 
-Local tests: **8 passed**, including alternate-path visibility, writable evaluator mount, wrong mount type, missing evaluator and invalid volume configuration.
+Local tests: **10 passed**, including alternate-path visibility, writable evaluator mount, wrong mount type, missing evaluator, duplicate evaluator mounts and invalid volume configuration.
 
 This is still a host-attestation utility, not evidence that a real evaluator volume exists. The real host, Docker volume, ACLs and worker namespaces have not been inspected.
 
@@ -60,7 +60,7 @@ Signed vendor terms and exchange-level display/redistribution rights have not be
 
 ## Validation and release boundary
 
-- Local attestation + Google KMS adapter tests: **17 passed**.
+- Local attestation + Google KMS adapter tests: **20 passed**.
 - Previous R628: 5/5 jobs successful on the then-current commit. It predates this R236 branch and is not evidence that these new changes passed GitHub Actions.
 - No new GitHub Actions run was dispatched, to avoid consuming potentially billable private-repository Actions minutes under the EUR 0 constraint.
 - The R229 workflow change is present on this branch but awaits a cost-approved CI execution.
