@@ -1521,6 +1521,7 @@ jobs:
           cd "$TRADER_PRO_SOURCE"
           python - <<'PY'
           from pathlib import Path
+          import textwrap
           path = Path("app.py")
           source = path.read_text()
           old = '''# Massive is a strictly opt-in read-only secondary source. It remains disabled
@@ -1545,6 +1546,7 @@ jobs:
               # remains close/volume-only and cannot silently discard candle geometry.
               _ohlcv_reader = TwelveDataDailyBars(include_ohlc=True)
           '''
+          old = textwrap.dedent(old).lstrip("\\n")
           new = '''# Secondary market-data providers require an explicit, current license
           # attestation in addition to the API key. A key alone never grants SaaS display
           # or redistribution rights. Provider defaults remain disabled.
@@ -1570,6 +1572,7 @@ jobs:
                   # remains close/volume-only and cannot silently discard candle geometry.
                   _ohlcv_reader = TwelveDataDailyBars(include_ohlc=True)
           '''
+          new = textwrap.dedent(new).lstrip("\\n")
           if source.count(old) != 1:
               raise SystemExit(f"Expected exactly one R213 provider block; found {source.count(old)}")
           path.write_text(source.replace(old, new, 1))
