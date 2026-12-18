@@ -21,6 +21,7 @@ class FakeKMSClient:
     def __init__(self):
         self.key_version = VERSION
         self.envelopes = {}
+        self.disabled_versions = set()
         self.encrypt_calls = []
         self.decrypt_calls = []
 
@@ -29,7 +30,7 @@ class FakeKMSClient:
         plaintext = bytes(request["plaintext"])
         aad = bytes(request["additional_authenticated_data"])
         ciphertext = b"wrapped:" + self.key_version.encode("ascii") + b":" + plaintext
-        self.envelopes[ciphertext] = (plaintext, aad)
+        self.envelopes[ciphertext] = (plaintext, aad, self.key_version)
         return type("EncryptResponse", (), {
             "ciphertext": ciphertext,
             "name": self.key_version,
@@ -40,7 +41,9 @@ class FakeKMSClient:
         envelope = self.envelopes.get(bytes(request["ciphertext"]))
         if envelope is None:
             raise ValueError("ciphertext mismatch")
-        plaintext, aad = envelope
+        plaintext, aad, key_version = envelope
+        if key_version in self.disabled_versions:
+            raise RuntimeError("key version is disabled")
         if bytes(request["additional_authenticated_data"]) != aad:
             raise ValueError("AAD mismatch")
         return type("DecryptResponse", (), {"plaintext": plaintext})()
@@ -208,6 +211,26 @@ def test_google_kms_adapter_keeps_old_envelopes_decryptable_after_key_version_ro
     assert manager.decrypt_data_key(
         wrapped_data_key=old_wrapped, key_version=old_version, encryption_context=CONTEXT,
     ) == old_plaintext
+    assert manager.decrypt_data_key(
+        wrapped_data_key=new_wrapped, key_version=new_version, encryption_context=CONTEXT,
+    ) == new_plaintext
+
+
+def test_google_kms_adapter_fails_closed_when_historical_key_version_is_disabled():
+    import pytest
+
+    client = FakeKMSClient()
+    manager = GoogleCloudKMSKeyManager(key_name=KEY, client=client)
+    old_plaintext, old_wrapped, old_version = manager.generate_data_key(encryption_context=CONTEXT)
+
+    client.key_version = KEY + "/cryptoKeyVersions/8"
+    new_plaintext, new_wrapped, new_version = manager.generate_data_key(encryption_context=CONTEXT)
+    client.disabled_versions.add(old_version)
+
+    with pytest.raises(RuntimeError, match="key version is disabled"):
+        manager.decrypt_data_key(
+            wrapped_data_key=old_wrapped, key_version=old_version, encryption_context=CONTEXT,
+        )
     assert manager.decrypt_data_key(
         wrapped_data_key=new_wrapped, key_version=new_version, encryption_context=CONTEXT,
     ) == new_plaintext
