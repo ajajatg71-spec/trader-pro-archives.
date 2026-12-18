@@ -52,7 +52,7 @@ def probe_key_manager(manager, *, trading_account_id: str) -> dict:
 
 
 def main() -> int:
-    account_id = os.environ.get("TRADER_CUSTOMER_PAPER_KMS_PROBE_ACCOUNT_ID", "")
+    account_id = os.environ.get("TRADER_CUSTOMER_PAPER_PROBE_ACCOUNT_ID", "")
     try:
         if not account_id:
             raise ValueError
