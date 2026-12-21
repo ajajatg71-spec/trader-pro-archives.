@@ -95,3 +95,26 @@ Before any file is transferred, inspect each candidate's imports, configuration 
 At the time of this addendum, PR #2 is still open, draft, unmerged, and targets `ci/r227-worker-instance-principals`. Its current head is `caece87ef9e484e4e02f2fa4e0df0b89413a0f75`. No GitHub Actions workflow run is associated with that head. The R120 workflow's push trigger lists `ci/r120-saas-readiness` and `ci/r227-worker-instance-principals`, not the R236 feature branch. Its manual dispatch can consume hosted runner minutes; therefore it remains undispatched.
 
 **Next useful work:** perform dependency-level review of the eight candidate files against the preserved R238 application baseline, then prepare a single atomic, isolated integration change. Do not run broad or repetitive tests; select only tests that validate the integration boundary after compatibility is established.
+
+
+## 7. Addendum — R120 reconstruction already carries the R236 overlay
+
+A direct review of `.github/workflows/r120-saas-inventory.yml` confirms that the canonical reconstruction workflow already contains an **R229 integration step** that installs all eight R236 candidate files into the reconstructed application:
+
+- `services/market_data_entitlements.py` and its tests;
+- `scripts/attest_trader_runtime.py` and its tests;
+- `scripts/probe_customer_paper_kms.py` and its tests;
+- `services/google_cloud_kms.py` and its tests.
+
+The same step rewrites the reconstructed `app.py` provider activation block so Massive and Twelve Data require a current, explicitly scoped license attestation; both remain opt-in. It then compiles the integration modules and runs the focused entitlement, attestation, KMS probe, KMS adapter, Massive and Twelve Data test modules.
+
+**Implication:** the eight files should not be manually copied into the R238 directory. The correct integration source is the workflow's ordered archive + overlay + patch reconstruction, which installs these modules after reconstructing the full application. The operator's `reconstructed-r238` directory is therefore not yet proven to be the output of this exact R120 workflow, even though its 476 files match `original`.
+
+### Remaining blockers before an application integration can be declared complete
+
+1. The R120 workflow's trigger does not include the R236 feature branch. Its current head has no associated Actions run; the integration step is present in source but not CI-validated on this head.
+2. The workflow's main job uses three PostgreSQL service matrix entries (16, 18 and 19) and additional jobs, so dispatching it consumes hosted runner time. No run is started under the current no-spend/no-unnecessary-tests instruction.
+3. The Google KMS adapter deliberately imports its SDK lazily. The R235 report says the runtime dependency must be added and pinned in the actual deployment dependency manifest only after the KMS cost/identity gate is approved. KMS remains disabled and not production-ready.
+4. The R229 entitlement integration is code-wired in the reconstruction workflow, but real signed vendor display/redistribution rights remain unverified.
+
+**Updated next action:** use the existing R120 workflow as the canonical build specification, not a new recursive-copy script. First compare its generated source manifest with the server's R238 manifest and resolve only the specific differences. A GitHub Actions dispatch is deliberately deferred because it is not free and is not required to perform this source-level review.
