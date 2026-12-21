@@ -118,3 +118,12 @@ The same step rewrites the reconstructed `app.py` provider activation block so M
 4. The R229 entitlement integration is code-wired in the reconstruction workflow, but real signed vendor display/redistribution rights remain unverified.
 
 **Updated next action:** use the existing R120 workflow as the canonical build specification, not a new recursive-copy script. First compare its generated source manifest with the server's R238 manifest and resolve only the specific differences. A GitHub Actions dispatch is deliberately deferred because it is not free and is not required to perform this source-level review.
+
+
+## 8. Addendum — R229 fail-closed configuration correction
+
+Commit `6f28013783268f65f228a56077672ee0542a7db5` tightens the reconstructed application provider gate: `TRADER_CUSTOMER_API_ENABLED` is now parsed as an explicit boolean and any value outside `true`, `false`, `1`, or `0` aborts startup. Previously, an arbitrary invalid value silently evaluated as false. This closes an ambiguous configuration path without enabling either secondary provider.
+
+The commit is on the existing R236 branch and PR #2 remains open, draft, unmerged, and based on `ci/r227-worker-instance-principals`. No workflow run was created for the commit. This is a source-level correction only; it is not runtime-validated on the server.
+
+**Next integration boundary:** compare the exact reconstructed application configuration and dependencies with the R229 workflow transformation. The remaining vendor-license evidence and Google KMS cost/identity gates stay closed.
