@@ -36,8 +36,12 @@ def effective_ids(status: str) -> tuple[int, int]:
 
 
 def mount_points(mountinfo: str) -> list[str]:
+    # Linux /proc/<pid>/mountinfo escapes whitespace and backslashes in fields.
+    def decode(value: str) -> str:
+        return (value.replace("\\040", " ").replace("\\011", "\t")
+                .replace("\\012", "\n").replace("\\134", "\\\\"))
     return sorted({
-        line.split()[4].replace("\\040", " ")
+        decode(line.split()[4])
         for line in mountinfo.splitlines() if len(line.split()) >= 5
     })
 
@@ -133,6 +137,8 @@ def attest(
         records, expected_volume_name=volume_name, expected_volume_source=volume_source,
     )
     containers = []
+    evaluator_namespace = None
+    app_namespaces: dict[str, str] = {}
     for item in records:
         name = str(item.get("Name", "")).lstrip("/")
         state, config, host = item.get("State") or {}, item.get("Config") or {}, item.get("HostConfig") or {}
@@ -144,9 +150,15 @@ def attest(
             try:
                 uid, gid = effective_ids((proc / "status").read_text())
                 namespace = os.readlink(proc / "ns/mnt")
-                # Retain this secondary path-based observation, but volume identity
-                # above is authoritative and catches mounts at arbitrary paths.
-                mount_points((proc / "mountinfo").read_text())
+                observed_mount_points = mount_points((proc / "mountinfo").read_text())
+                if name == HOLDOUT_EVALUATOR:
+                    evaluator_namespace = namespace
+                    if HOLDOUT not in observed_mount_points:
+                        failures.append("holdout_evaluator:holdout_mount_missing_from_process_mountinfo")
+                elif name in APP_CONTAINERS:
+                    app_namespaces[name] = namespace
+                    if HOLDOUT in observed_mount_points:
+                        failures.append(f"{name}:holdout_path_visible_in_process_mountinfo")
             except (OSError, ValueError):
                 failures.append(f"{name}:process_attestation_unavailable")
         else:
@@ -176,6 +188,11 @@ def attest(
             "readonly_rootfs": readonly_root, "mounts": mounts,
             "holdout_visible": holdout_visible_by_name.get(name, False),
         })
+    if evaluator_namespace is not None:
+        for app_name, app_namespace in app_namespaces.items():
+            if app_namespace == evaluator_namespace:
+                failures.append(f"{app_name}:shares_mount_namespace_with_holdout_evaluator")
+
     return {
         "schema": "trader-pro-host-attestation-v2",
         "expected_holdout_volume": volume_name,
