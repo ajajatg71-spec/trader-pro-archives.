@@ -1564,7 +1564,10 @@ jobs:
           from services.market_data_entitlements import provider_entitled
           _ohlcv_reader = None
           if not SIM:
-              _customer_display = os.getenv("TRADER_CUSTOMER_API_ENABLED", "false").strip().lower() in {"true", "1"}
+              _customer_display_flag = os.getenv("TRADER_CUSTOMER_API_ENABLED", "false").strip().lower()
+              if _customer_display_flag not in {"true", "false", "1", "0"}:
+                  raise SystemExit("TRADER_CUSTOMER_API_ENABLED doit être true ou false")
+              _customer_display = _customer_display_flag in {"true", "1"}
               try:
                   _massive_enabled = provider_entitled("massive", environ=os.environ, customer_display=_customer_display)
                   _twelvedata_enabled = provider_entitled("twelvedata", environ=os.environ, customer_display=_customer_display)
