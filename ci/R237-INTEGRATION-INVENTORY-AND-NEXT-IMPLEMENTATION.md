@@ -65,3 +65,33 @@ The earlier suggested path `/opt/trader-pro/integrated-r237` is not established 
 - No merge to `main`.
 
 **Decision:** GitHub-side inventory is complete. The next meaningful work is a read-only comparison on the existing Google VM using the actual `/opt/trader-pro/original`, `source-r236`, and `reconstructed-r236-audit` directories. Assistant-side SSH execution is not available in this session; no server action is claimed.
+
+
+## 6. Addendum — operator evidence from the VM (21 December 2026)
+
+The operator subsequently supplied consolidated terminal output from the Google VM. The evidence changes the integration assessment:
+
+- `/opt/trader-pro/original` and `/opt/trader-pro/reconstructed-r238` compare as **476 common files, 476 identical, 0 different**. The only R238-specific file reported is `R238-SHA256-MANIFEST.txt`.
+- `/opt/trader-pro/source-r236` is a distinct source set: its comparison with `reconstructed-r238` reports only one common file (`README.md`), 411 files unique to `source-r236`, and 476 unique to `reconstructed-r238`. This is not a normal same-root working-tree diff and must not be resolved by copying either tree over the other.
+- The operator's file-presence check reports the following R236 integration candidates present in `source-r236` but absent from `reconstructed-r238`:
+  - `services/google_cloud_kms.py`
+  - `scripts/attest_trader_runtime.py`
+  - `tests/test_attest_trader_runtime.py`
+  - `tests/test_google_cloud_kms_adapter.py`
+  - `scripts/probe_customer_paper_kms.py`
+  - `tests/test_probe_customer_paper_kms.py`
+  - `services/market_data_entitlements.py`
+  - `tests/test_market_data_entitlements.py`
+- The earlier R238 runtime inventory also showed the full application packaging in the reconstructed tree (`app.py`, `config.py`, `requirements.txt`, `Dockerfile`, `compose.yaml`, `alembic.ini`, and `db/session.py`), while several of those runtime files are absent from the R236 source branch.
+
+### Updated integration decision
+
+Treat `original` / `reconstructed-r238` as the preserved full-application baseline, subject to the 476-file equality evidence. Treat `source-r236` as a separate feature/CI overlay source. The next implementation must be **selective integration** of the eight listed candidate files plus their reviewed dependencies/configuration into a new isolated worktree. Do not copy the whole R236 tree, replace the original tree, or merge the archive branch into the application root wholesale.
+
+Before any file is transferred, inspect each candidate's imports, configuration contract, target-version compatibility, and relevant workflow changes. Keep the original and R238 baseline immutable. No migration, container operation, broker call, KMS activation, deployment, or paid CI run is authorized by this addendum.
+
+### Current GitHub validation boundary
+
+At the time of this addendum, PR #2 is still open, draft, unmerged, and targets `ci/r227-worker-instance-principals`. Its current head is `caece87ef9e484e4e02f2fa4e0df0b89413a0f75`. No GitHub Actions workflow run is associated with that head. The R120 workflow's push trigger lists `ci/r120-saas-readiness` and `ci/r227-worker-instance-principals`, not the R236 feature branch. Its manual dispatch can consume hosted runner minutes; therefore it remains undispatched.
+
+**Next useful work:** perform dependency-level review of the eight candidate files against the preserved R238 application baseline, then prepare a single atomic, isolated integration change. Do not run broad or repetitive tests; select only tests that validate the integration boundary after compatibility is established.
