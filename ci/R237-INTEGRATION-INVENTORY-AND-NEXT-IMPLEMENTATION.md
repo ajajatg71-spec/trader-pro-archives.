@@ -127,3 +127,25 @@ Commit `6f28013783268f65f228a56077672ee0542a7db5` tightens the reconstructed app
 The commit is on the existing R236 branch and PR #2 remains open, draft, unmerged, and based on `ci/r227-worker-instance-principals`. No workflow run was created for the commit. This is a source-level correction only; it is not runtime-validated on the server.
 
 **Next integration boundary:** compare the exact reconstructed application configuration and dependencies with the R229 workflow transformation. The remaining vendor-license evidence and Google KMS cost/identity gates stay closed.
+
+
+## 9. Addendum — R238 runtime gap confirmed by operator inspection
+
+The operator's read-only inspection of `/opt/trader-pro/reconstructed-r238` confirms:
+
+- `requirements.txt`, `app.py`, `config.py`, `.env.example`, `Dockerfile` and `compose.yaml` exist.
+- `customer_paper_runtime.py` is absent.
+- A repository-wide Python-source search in that tree returned no `TRADER_CUSTOMER_PAPER_KEY_MANAGER_FACTORY`, `_load_key_manager` or `key_manager_factory` references.
+- The displayed `requirements.txt` contains FastAPI/Uvicorn/requests/SQLAlchemy/Alembic/psycopg/exchange-calendars/websocket-client only; no Google KMS SDK or Google auth package is present.
+- The displayed Compose/.env search returned no Paper KMS configuration.
+- The local `source-r236` checkout remains at `caece87ef9e484e4e02f2fa4e0df0b89413a0f75`, behind the GitHub branch head `6f28013783268f65f228a56077672ee0542a7db5`.
+
+### Reconciliation with canonical R120 reconstruction
+
+This does **not** show that the R120 workflow lacks the R220 runtime. The workflow explicitly applies `ci/patches/r220-customer-paper-runtime-injection.patch` and `ci/patches/r220b-kms-factory-env-minimization.patch`, installs the R220 runtime contract test, and compiles `customer_paper_runtime.py`. The R220 patch creates that module and wires it into `app.py` and `compose.yaml`. The later R229 step overlays the eight R236 files, and R235 checks the KMS adapter with a fake client.
+
+Therefore the inspected `reconstructed-r238` directory is **not demonstrated to be the output of the current ordered R120 reconstruction**. It matches the preserved `original` tree, but lacks at least the R220 runtime injection. Do not copy only `customer_paper_runtime.py` or add only the Google SDK: the R220 patch has coupled changes to app composition and Compose, and R220b narrows the KMS factory environment to an immutable KMS-only mapping.
+
+### Next safe action
+
+Run only `patch --dry-run` against the existing R220 and R220b patches in a separate disposable copy/worktree, after fetching the current branch head. If they apply cleanly, use the canonical ordered reconstruction/patch sequence to produce a new candidate tree; preserve `original` and `reconstructed-r238` unchanged. Do not run the full R120 workflow, CI, migrations, containers, KMS, or broker operations under the current EUR 0/no-unnecessary-tests boundary.
