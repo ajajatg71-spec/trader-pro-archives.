@@ -153,3 +153,16 @@ def test_duplicate_execution_after_terminal_rejects_broker_identity_mismatch():
             receive_time="2026-12-22T10:00:04Z", broker_order_id="broker-2",
             execution_id="x1", quantity=2, price=10,
         ))
+
+
+def test_duplicate_execution_id_with_changed_quantity_or_price_is_rejected():
+    state = new_order("c1", 10)
+    state = apply_order_event(state, ev("1", "submitted"))
+    state = apply_order_event(state, ev("2", "accepted"))
+    state = apply_order_event(state, ev("3", "fill", execution_id="x1", quantity=2, price=10))
+    with pytest.raises(InvalidOrderTransition, match="reused with different fill data"):
+        apply_order_event(state, ev("4", "fill", execution_id="x1", quantity=3, price=10))
+    with pytest.raises(InvalidOrderTransition, match="reused with different fill data"):
+        apply_order_event(state, ev("5", "fill", execution_id="x1", quantity=2, price=11))
+    assert state.filled_quantity == 2
+    assert state.average_fill_price == 10
