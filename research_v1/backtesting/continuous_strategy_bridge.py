@@ -12,6 +12,7 @@ from research_v1.quant.features import Features
 from research_v1.strategies.catalog import make
 from research_v1.strategies.types import Context, SymbolData
 from research_v1.backtesting.portfolio_backtest import _prepare_point_in_time_fundamentals
+from research_v1.backtesting.execution_costs import quote_execution_with_partials, validate_execution_cost_model
 
 def _aware(value: str) -> datetime:
     parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
@@ -62,11 +63,13 @@ def simulate_continuous_strategy(kind: str, bars_by_symbol: Mapping[str, Sequenc
     membership_events: Sequence[dict] | None = None, universe_id: str | None = None,
     delisting_settlements_by_date: Mapping[date, Mapping] | None = None,
     fee: float = 0.0005, slippage: float = 0.0005, warmup: int = 60,
-    start_index: int | None = None, end_index: int | None = None):
+    start_index: int | None = None, end_index: int | None = None,
+    execution_cost_model: dict | None = None):
     """Run the catalogue against the continuous ledger with causal next-open fills."""
     for name, value in (("fee", fee), ("slippage", slippage)):
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value) or not 0 <= value <= .02:
             raise ValueError(f"{name} must be finite and between 0 and 2 percent")
+    cost_model = validate_execution_cost_model(execution_cost_model) if execution_cost_model is not None else None
     symbols, bars, sessions = _validate_bars(bars_by_symbol, warmup)
     n = len(sessions)
     start = engine.checkpoint()["last_index"] + 1 if start_index is None else start_index
@@ -103,6 +106,7 @@ def simulate_continuous_strategy(kind: str, bars_by_symbol: Mapping[str, Sequenc
         # Execute exits first so proceeds can fund same-session entries.
         pending.sort(key=lambda row: 0 if row.get("side") == "sell" else 1)
         equity_before = engine.mark(open_prices, decision_time=now.isoformat(), fx_quotes=fx_now)["equity"]
+        carry = []
         for intent in pending:
             symbol = str(intent["symbol"]).upper()
             position = engine.state.get("positions", {}).get(symbol)
@@ -118,18 +122,30 @@ def simulate_continuous_strategy(kind: str, bars_by_symbol: Mapping[str, Sequenc
             if side == "buy":
                 target = max(0.0, min(1.0, float(intent.get("weight", 1.0)))) * equity_before
                 notional = min(target, float(intent["notional"])) if intent.get("notional") is not None else target
-                qty = notional * (1 - fee) / fill_price if notional > 0 else 0.0
+                qty = float(intent.get('_remaining_qty', notional * (1 - fee) / fill_price if notional > 0 else 0.0))
             else:
                 held_qty = float(position["qty"])
-                qty = min(held_qty, float(intent["notional"]) / fill_price) if intent.get("notional") is not None else held_qty
+                qty = min(held_qty, float(intent.get('_remaining_qty', float(intent["notional"]) / fill_price if intent.get("notional") is not None else held_qty)))
                 notional = qty * fill_price
+            if qty <= 1e-12:
+                continue
+            remaining_qty = 0.0
+            fee_amount = notional * fee
+            if cost_model is not None:
+                quote = quote_execution_with_partials(side=side, reference_price=open_price, quantity=qty,
+                    volume=float(bars[symbol][index].v), fee_rate=fee, base_slippage=slippage, model=cost_model)
+                qty, fill_price = quote['filled_quantity'], quote['fill_price']
+                notional, fee_amount = quote['notional'], quote['commission']
+                remaining_qty = quote['remaining_quantity']
             if qty <= 1e-12:
                 continue
             fill = {"fill_id": f"research:{kind}:{index}:{symbol}:{side}", "side": side,
                 "symbol": symbol, "qty": qty, "price": fill_price, "currency": currency_map[symbol],
-                "fees": notional * fee, "timestamp": now.isoformat(), "source": "continuous_strategy_bridge"}
+                "fees": fee_amount, "timestamp": now.isoformat(), "source": "continuous_strategy_bridge"}
             if engine.execute_fill(fill, fx_quotes=fx_now):
                 fills.append(fill)
+                if remaining_qty > 1e-12:
+                    carry.append(dict(intent, _remaining_qty=remaining_qty))
         close_prices = {s: float(bars[s][index].c) for s in engine.state.get("active_symbols", ()) if s in bars}
         for symbol in engine.state.get("positions", {}):
             if symbol not in close_prices:
@@ -158,10 +174,10 @@ def simulate_continuous_strategy(kind: str, bars_by_symbol: Mapping[str, Sequenc
                 if symbol not in strategy.universe or row.get("side") not in {"buy", "sell"}:
                     raise ValueError("strategy emitted an intent outside the active point-in-time universe")
                 valid.append(dict(row, symbol=symbol))
-            engine.seal_decision(valid, last_index=index)
+            engine.seal_decision(carry + valid, last_index=index)
             decisions.append({"index": index, "timestamp": now.isoformat(), "intents": valid})
         else:
-            engine.seal_decision([], last_index=index)
+            engine.seal_decision(carry, last_index=index)
             decisions.append({"index": index, "timestamp": now.isoformat(), "intents": []})
     return {"mode": "RESEARCH_CONTINUOUS_LEDGER", "strategy": kind, "params": strategy.params,
         "symbols": symbols, "bars": stop-start, "start_index": start, "end_index": stop,
