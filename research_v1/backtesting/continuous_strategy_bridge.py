@@ -137,11 +137,18 @@ def simulate_continuous_strategy(kind: str, bars_by_symbol: Mapping[str, Sequenc
                 quote = quote_execution_with_partials(side=side, reference_price=open_price, quantity=qty,
                     volume=float(bars[symbol][index].v), fee_rate=fee, base_slippage=slippage, model=cost_model)
                 qty, fill_price = quote['filled_quantity'], quote['fill_price']
-                notional, fee_amount = quote['notional'], quote['commission']
+                notional = quote['notional']
                 remaining_qty = quote['remaining_quantity']
+                prior_proportional = float(intent.get('_proportional_commission_paid', 0.0))
+                prior_commission = float(intent.get('_commission_paid', 0.0))
+                cumulative_proportional = prior_proportional + quote['proportional_commission']
+                # Assess the minimum once when the simulated order completes.
+                cumulative_due = (max(quote['minimum_commission'], cumulative_proportional)
+                    if remaining_qty <= 1e-12 else cumulative_proportional)
+                fee_amount = max(0.0, cumulative_due - prior_commission)
             if qty <= 1e-12:
                 continue
-            fill = {"fill_id": str(intent["_intent_id"]), "side": side,
+            fill = {"fill_id": str(intent["_intent_id"]) + ":fill:" + str(index), "side": side,
                 "symbol": symbol, "qty": qty, "price": fill_price, "currency": currency_map[symbol],
                 "fees": fee_amount, "timestamp": now.isoformat(), "source": "continuous_strategy_bridge"}
             applied = engine.execute_fill(fill, fx_quotes=fx_now)
@@ -149,7 +156,11 @@ def simulate_continuous_strategy(kind: str, bars_by_symbol: Mapping[str, Sequenc
                 raise RuntimeError(f"ledger refused fill {fill['fill_id']}; simulation stopped fail-closed")
             fills.append(fill)
             if remaining_qty > 1e-12:
-                carry.append(dict(intent, _remaining_qty=remaining_qty))
+                next_intent = dict(intent, _remaining_qty=remaining_qty)
+                if cost_model is not None:
+                    next_intent['_proportional_commission_paid'] = cumulative_proportional
+                    next_intent['_commission_paid'] = prior_commission + fee_amount
+                carry.append(next_intent)
         close_prices = {s: float(bars[s][index].c) for s in engine.state.get("active_symbols", ()) if s in bars}
         for symbol in engine.state.get("positions", {}):
             if symbol not in close_prices:
