@@ -178,6 +178,6 @@ def test_duplicate_event_id_with_changed_payload_is_rejected():
     with pytest.raises(InvalidOrderTransition, match="event_id reused with different event data"):
         apply_order_event(state, OrderEvent(
             event_id="1", kind="submitted", event_time="2026-12-22T10:00:00Z",
-            receive_time="2026-12-22T10:00:01Z",
+            receive_time="2026-12-22T10:00:02Z",
         ))
     assert state.status == OrderStatus.SUBMITTED
