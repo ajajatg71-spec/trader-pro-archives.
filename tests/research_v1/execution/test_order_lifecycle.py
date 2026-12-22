@@ -1,0 +1,66 @@
+import pytest
+
+from research_v1.execution.order_lifecycle import (
+    InvalidOrderTransition, OrderEvent, OrderStatus, apply_order_event, new_order,
+)
+
+
+def ev(event_id, kind, **kwargs):
+    return OrderEvent(event_id=event_id, kind=kind, event_time="2026-12-22T10:00:00Z",
+                      receive_time="2026-12-22T10:00:01Z", **kwargs)
+
+
+def test_duplicate_event_is_idempotent():
+    state = apply_order_event(new_order("c1", 10), ev("1", "submitted"))
+    assert apply_order_event(state, ev("1", "submitted")) == state
+
+
+def test_partial_fills_aggregate_weighted_average_and_complete():
+    state = new_order("c1", 10)
+    state = apply_order_event(state, ev("1", "submitted"))
+    state = apply_order_event(state, ev("2", "accepted"))
+    state = apply_order_event(state, ev("3", "fill", execution_id="x1", quantity=4, price=100))
+    assert state.status == OrderStatus.PARTIALLY_FILLED
+    state = apply_order_event(state, ev("4", "fill", execution_id="x2", quantity=6, price=102))
+    assert state.status == OrderStatus.FILLED
+    assert state.average_fill_price == pytest.approx(101.2)
+
+
+def test_late_fill_after_cancel_request_is_preserved():
+    state = new_order("c1", 10)
+    for event in (ev("1", "submitted"), ev("2", "accepted"), ev("3", "cancel_requested")):
+        state = apply_order_event(state, event)
+    state = apply_order_event(state, ev("4", "fill", execution_id="x1", quantity=3, price=100))
+    assert state.status == OrderStatus.PARTIALLY_FILLED
+    assert state.filled_quantity == 3
+
+
+def test_unknown_submission_outcome_is_not_rejected_or_filled():
+    state = apply_order_event(new_order("c1", 10), ev("1", "submitted"))
+    state = apply_order_event(state, ev("2", "submission_unknown"))
+    assert state.status == OrderStatus.UNKNOWN
+    assert state.filled_quantity == 0
+
+
+def test_overfill_is_rejected_without_mutating_previous_state():
+    state = apply_order_event(new_order("c1", 5), ev("1", "submitted"))
+    state = apply_order_event(state, ev("2", "accepted"))
+    with pytest.raises(InvalidOrderTransition, match="exceed"):
+        apply_order_event(state, ev("3", "fill", execution_id="x1", quantity=6, price=10))
+    assert state.filled_quantity == 0
+
+
+def test_duplicate_execution_id_does_not_double_count():
+    state = new_order("c1", 10)
+    state = apply_order_event(state, ev("1", "submitted"))
+    state = apply_order_event(state, ev("2", "accepted"))
+    state = apply_order_event(state, ev("3", "fill", execution_id="x1", quantity=2, price=10))
+    again = apply_order_event(state, ev("4", "fill", execution_id="x1", quantity=2, price=10))
+    assert again.filled_quantity == 2
+    assert "4" in again.applied_event_ids
+
+
+def test_cancel_confirmation_requires_pending_state():
+    state = apply_order_event(new_order("c1", 1), ev("1", "submitted"))
+    with pytest.raises(InvalidOrderTransition, match="cancel_pending"):
+        apply_order_event(state, ev("2", "cancelled"))
