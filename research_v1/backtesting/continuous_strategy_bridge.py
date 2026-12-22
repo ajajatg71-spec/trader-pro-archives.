@@ -107,7 +107,9 @@ def simulate_continuous_strategy(kind: str, bars_by_symbol: Mapping[str, Sequenc
         pending.sort(key=lambda row: 0 if row.get("side") == "sell" else 1)
         equity_before = engine.mark(open_prices, decision_time=now.isoformat(), fx_quotes=fx_now)["equity"]
         carry = []
-        for intent in pending:
+        for pending_ordinal, intent in enumerate(pending):
+            intent = dict(intent)
+            intent.setdefault("_intent_id", f"research:{kind}:pending:{index}:{pending_ordinal}:{intent.get('symbol')}:{intent.get('side')}")
             symbol = str(intent["symbol"]).upper()
             position = engine.state.get("positions", {}).get(symbol)
             if symbol not in open_prices:
@@ -139,13 +141,15 @@ def simulate_continuous_strategy(kind: str, bars_by_symbol: Mapping[str, Sequenc
                 remaining_qty = quote['remaining_quantity']
             if qty <= 1e-12:
                 continue
-            fill = {"fill_id": f"research:{kind}:{index}:{symbol}:{side}", "side": side,
+            fill = {"fill_id": str(intent["_intent_id"]), "side": side,
                 "symbol": symbol, "qty": qty, "price": fill_price, "currency": currency_map[symbol],
                 "fees": fee_amount, "timestamp": now.isoformat(), "source": "continuous_strategy_bridge"}
-            if engine.execute_fill(fill, fx_quotes=fx_now):
-                fills.append(fill)
-                if remaining_qty > 1e-12:
-                    carry.append(dict(intent, _remaining_qty=remaining_qty))
+            applied = engine.execute_fill(fill, fx_quotes=fx_now)
+            if not applied:
+                raise RuntimeError(f"ledger refused fill {fill['fill_id']}; simulation stopped fail-closed")
+            fills.append(fill)
+            if remaining_qty > 1e-12:
+                carry.append(dict(intent, _remaining_qty=remaining_qty))
         close_prices = {s: float(bars[s][index].c) for s in engine.state.get("active_symbols", ()) if s in bars}
         for symbol in engine.state.get("positions", {}):
             if symbol not in close_prices:
@@ -173,12 +177,16 @@ def simulate_continuous_strategy(kind: str, bars_by_symbol: Mapping[str, Sequenc
                 symbol = str(row.get("symbol", "")).upper()
                 if symbol not in strategy.universe or row.get("side") not in {"buy", "sell"}:
                     raise ValueError("strategy emitted an intent outside the active point-in-time universe")
+                row_ordinal = len(valid)
+                row.setdefault("_intent_id", f"research:{kind}:decision:{index}:{row_ordinal}:{symbol}:{row['side']}")
                 valid.append(dict(row, symbol=symbol))
             engine.seal_decision(carry + valid, last_index=index)
-            decisions.append({"index": index, "timestamp": now.isoformat(), "intents": valid})
+            decisions.append({"index": index, "timestamp": now.isoformat(), "intents": valid,
+                "carried_partial_intents": len(carry)})
         else:
             engine.seal_decision(carry, last_index=index)
-            decisions.append({"index": index, "timestamp": now.isoformat(), "intents": []})
+            decisions.append({"index": index, "timestamp": now.isoformat(), "intents": [],
+                "carried_partial_intents": len(carry)})
     return {"mode": "RESEARCH_CONTINUOUS_LEDGER", "strategy": kind, "params": strategy.params,
         "symbols": symbols, "bars": stop-start, "start_index": start, "end_index": stop,
         "equity_curve": curve, "returns": returns, "exposure_curve": exposures,
