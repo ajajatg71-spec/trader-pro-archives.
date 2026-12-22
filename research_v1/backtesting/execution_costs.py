@@ -91,6 +91,8 @@ def _quote_for_quantity(side, reference_price, quantity, volume, fee_rate, base_
         "fill_price": fill_price,
         "notional": notional,
         "commission": max(cfg["min_commission"], proportional_fee),
+        "proportional_commission": proportional_fee,
+        "minimum_commission": cfg["min_commission"],
         "participation_rate": participation,
         "spread_cost": float(quantity) * float(reference_price) * spread_rate,
         "market_impact_cost": float(quantity) * float(reference_price) * impact_rate,
