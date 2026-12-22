@@ -117,3 +117,24 @@ def test_partial_execution_model_carries_unfilled_quantity_across_sessions(monke
     assert all(fill["qty"] <= 0.1 + 1e-12 for fill in result["fills"])
     assert result["portfolio_state"]["pending_intents"]
     assert result["decisions"][-1]["carried_partial_intents"] >= 0
+
+
+def test_partial_order_charges_minimum_commission_once_and_uses_unique_fill_ids(monkeypatch):
+    monkeypatch.setattr(bridge, 'make', lambda *args: DummyStrategy())
+    start = datetime(2025, 1, 2, 16, tzinfo=timezone.utc)
+    bars = {'AAA': [bar(start + timedelta(days=i), 100+i) for i in range(5)],
+            'BBB': [bar(start + timedelta(days=i), 50+i) for i in range(5)]}
+    for rows in bars.values():
+        for row in rows:
+            row.v = 1000
+    bars['AAA'][2].v = 1  # first fill is capacity-limited
+    engine = FakeEngine()
+    result = bridge.simulate_continuous_strategy(
+        'dummy', bars, engine=engine, warmup=1, fee=0.0005, slippage=0,
+        execution_cost_model={'max_participation': 0.1, 'min_commission': 5.0},
+    )
+    aaa_fills = [fill for fill in result['fills'] if fill['symbol'] == 'AAA']
+    assert len(aaa_fills) >= 2
+    assert len({fill['fill_id'] for fill in aaa_fills}) == len(aaa_fills)
+    assert sum(fill['fees'] for fill in aaa_fills) == pytest.approx(5.0)
+    assert result['portfolio_state']['pending_intents'] == []
