@@ -82,3 +82,13 @@ Lot D: connecter la décision pré-trade au cycle d'ordre uniquement après vali
 - Aucun ordre Paper/Live, aucun secret, aucune migration distante, aucun déploiement.
 - Ne pas rejouer les tests CI déjà verts sans changement ciblé; tests nouveaux uniquement pour les comportements ajoutés.
 - Toute modification doit rester sur la branche d'intégration et faire l'objet d'une PR non fusionnée.
+
+## État d'implémentation vérifié — 2026-12-23
+
+Cette section distingue les contrats déjà codés des garanties qui ne sont pas encore raccordées à un stockage ou à un processus d'exploitation.
+
+- **Cycle de vie local des ordres :** `research_v1/execution/order_lifecycle.py` fournit des transitions pures, une déduplication locale des identifiants d'événement et d'exécution, ainsi qu'une exception `LateOrderEvent` pour les événements reçus après un état terminal.
+- **Quarantaine durable : NON IMPLÉMENTÉE / NON PROUVÉE.** Aucun consommateur, dépôt, table ou file existante n'a été identifié dans l'arborescence canonique de cette branche. L'exception seule ne garantit ni persistance, ni reprise, ni audit. Ne pas annoncer la quarantaine comme opérationnelle et ne pas créer un second ledger parallèle.
+- **Réconciliation Paper : INCONCLUSIVE.** Le rapport R222 exige toujours une baseline d'ouverture tenant-bound, un watermark fermé des événements tardifs/corrigés et un cycle de vie complet des positions/corporate actions. Ne pas définir `reconciliation_complete=true` avant preuve des trois blocs.
+- **Prochaine intégration autorisée :** identifier le contrat de persistance et le flux de réconciliation déjà présents dans la reconstruction canonique R120/R217/R222; documenter leur propriétaire, leurs clés d'idempotence, leur transaction et leur reprise; ajouter ensuite des tests d'intégration ciblés. Si aucun contrat existant ne convient, soumettre une proposition d'architecture séparée avant de créer un schéma.
+- **Garde-fous inchangés :** lecture seule pour Alpaca pendant les vérifications, aucune soumission d'ordre, aucun déploiement, aucune migration Neon et aucune dépense cloud.
