@@ -64,3 +64,14 @@ def test_cancel_confirmation_requires_pending_state():
     state = apply_order_event(new_order("c1", 1), ev("1", "submitted"))
     with pytest.raises(InvalidOrderTransition, match="cancel_pending"):
         apply_order_event(state, ev("2", "cancelled"))
+
+
+def test_fill_after_cancel_confirmation_is_rejected_for_reconciliation():
+    state = new_order('c1', 10)
+    for event in (ev('1', 'submitted'), ev('2', 'accepted'),
+                  ev('3', 'cancel_requested'), ev('4', 'cancelled')):
+        state = apply_order_event(state, event)
+    with pytest.raises(InvalidOrderTransition, match='terminal'):
+        apply_order_event(state, ev('5', 'fill', execution_id='late-x1', quantity=1, price=100))
+    assert state.status == OrderStatus.CANCELLED
+    assert state.filled_quantity == 0
