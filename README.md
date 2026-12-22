@@ -4,7 +4,7 @@ Projet de refonte institutionnelle du moteur Trader Pro V1 vers une architecture
 
 ## Intégration moteur externe
 
-- **NautilusTrader :** [ADR d'intégration isolée, backtesting prioritaire, aucune exécution broker](ci/ADR-NAUTILUS-TRADER-INTEGRATION-2026-12-22.md). Proposition sur une branche dédiée; aucun déploiement ni changement de production.
+- **NautilusTrader :** [note d'améliorations ciblées](ci/ADR-NAUTILUS-TRADER-INTEGRATION-2026-12-22.md). Source d'inspiration uniquement : améliorations natives de Trader Pro, sans copie, dépendance ni deuxième moteur.
 
 ## État de référence
 
