@@ -6,6 +6,7 @@ Callers persist the returned immutable state in their own transaction.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from datetime import datetime
 from enum import StrEnum
 from math import isfinite
 
@@ -36,6 +37,9 @@ class OrderState:
     average_fill_price: float | None = None
     applied_event_ids: tuple[str, ...] = ()
     execution_ids: tuple[str, ...] = ()
+    broker_order_id: str | None = None
+    last_event_time: str | None = None
+    last_receive_time: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +58,22 @@ class InvalidOrderTransition(ValueError):
     """The event is invalid for the current order state."""
 
 
+class LateOrderEvent(InvalidOrderTransition):
+    """A terminal-order event must be quarantined for broker reconciliation."""
+
+
+def _validate_timestamp(value: str, field: str) -> datetime:
+    if not isinstance(value, str) or not value.strip():
+        raise InvalidOrderTransition(f"{field} must be a timezone-aware ISO timestamp")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise InvalidOrderTransition(f"{field} must be a timezone-aware ISO timestamp") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise InvalidOrderTransition(f"{field} must be timezone-aware")
+    return parsed
+
+
 def new_order(client_order_id: str, quantity: float) -> OrderState:
     if not isinstance(client_order_id, str) or not client_order_id.strip():
         raise ValueError("client_order_id is required")
@@ -65,17 +85,29 @@ def new_order(client_order_id: str, quantity: float) -> OrderState:
 
 
 def apply_order_event(state: OrderState, event: OrderEvent) -> OrderState:
-    """Apply one event; duplicate event IDs are idempotent.
+    """Apply one event; duplicate event and execution IDs are idempotent.
 
-    A late fill after a cancel request is retained. An unknown submission
-    outcome remains explicitly unknown until a broker event resolves it.
+    A fill after a cancel request is retained. An event received after a
+    terminal confirmation raises LateOrderEvent so callers can quarantine it.
     """
-    if not isinstance(event, OrderEvent) or not event.event_id:
+    if not isinstance(event, OrderEvent) or not isinstance(event.event_id, str) or not event.event_id.strip():
         raise InvalidOrderTransition("event_id is required")
+    event_dt = _validate_timestamp(event.event_time, "event_time")
+    receive_dt = _validate_timestamp(event.receive_time, "receive_time")
     if event.event_id in state.applied_event_ids:
         return state
     if state.status in TERMINAL:
-        raise InvalidOrderTransition("terminal order cannot transition")
+        raise LateOrderEvent("terminal order event requires reconciliation quarantine")
+    if state.last_receive_time is not None:
+        previous_receive = _validate_timestamp(state.last_receive_time, "last_receive_time")
+        if receive_dt < previous_receive:
+            raise InvalidOrderTransition("event receive time moved backwards; quarantine out-of-order event")
+    if event.broker_order_id is not None:
+        if not isinstance(event.broker_order_id, str) or not event.broker_order_id.strip():
+            raise InvalidOrderTransition("broker_order_id cannot be blank")
+        if state.broker_order_id and state.broker_order_id != event.broker_order_id:
+            raise InvalidOrderTransition("broker_order_id mismatch")
+    broker_order_id = state.broker_order_id or event.broker_order_id
 
     status = state.status
     filled = state.filled_quantity
@@ -91,13 +123,11 @@ def apply_order_event(state: OrderState, event: OrderEvent) -> OrderState:
             raise InvalidOrderTransition("unknown outcome requires submitted state")
         status = OrderStatus.UNKNOWN
     elif event.kind == "accepted":
-        if status not in {OrderStatus.SUBMITTED, OrderStatus.UNKNOWN,
-                          OrderStatus.CANCEL_PENDING}:
+        if status not in {OrderStatus.SUBMITTED, OrderStatus.UNKNOWN, OrderStatus.CANCEL_PENDING}:
             raise InvalidOrderTransition("accepted event is out of sequence")
         status = OrderStatus.CANCEL_PENDING if status == OrderStatus.CANCEL_PENDING else OrderStatus.ACCEPTED
     elif event.kind == "cancel_requested":
-        if status not in {OrderStatus.SUBMITTED, OrderStatus.UNKNOWN,
-                          OrderStatus.ACCEPTED, OrderStatus.PARTIALLY_FILLED}:
+        if status not in {OrderStatus.SUBMITTED, OrderStatus.UNKNOWN, OrderStatus.ACCEPTED, OrderStatus.PARTIALLY_FILLED}:
             raise InvalidOrderTransition("cancel request is not valid in this state")
         status = OrderStatus.CANCEL_PENDING
     elif event.kind == "fill":
@@ -113,8 +143,7 @@ def apply_order_event(state: OrderState, event: OrderEvent) -> OrderState:
         new_filled = filled + float(q)
         if new_filled > state.quantity + 1e-12:
             raise InvalidOrderTransition("cumulative fills exceed order quantity")
-        average = ((filled * average if average is not None else 0.0) +
-                   float(q) * float(p)) / new_filled
+        average = ((filled * average if average is not None else 0.0) + float(q) * float(p)) / new_filled
         filled = new_filled
         executions = executions + (event.execution_id,)
         status = OrderStatus.FILLED if abs(filled - state.quantity) <= 1e-12 else OrderStatus.PARTIALLY_FILLED
@@ -136,4 +165,7 @@ def apply_order_event(state: OrderState, event: OrderEvent) -> OrderState:
 
     return replace(state, status=status, filled_quantity=filled,
                    average_fill_price=average, execution_ids=executions,
+                   broker_order_id=broker_order_id,
+                   last_event_time=event.event_time,
+                   last_receive_time=event.receive_time,
                    applied_event_ids=state.applied_event_ids + (event.event_id,))
