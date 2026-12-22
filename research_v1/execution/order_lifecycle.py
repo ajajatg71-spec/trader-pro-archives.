@@ -139,7 +139,15 @@ def apply_order_event(state: OrderState, event: OrderEvent) -> OrderState:
         if not event.execution_id:
             raise InvalidOrderTransition("execution_id is required for a fill")
         if event.execution_id in executions:
-            return replace(state, applied_event_ids=state.applied_event_ids + (event.event_id,))
+            # A duplicate broker execution is not applied twice, but it is still
+            # a newly received observation. Advance the receive watermark and
+            # bind the broker ID without changing fills or the original event time.
+            return replace(
+                state,
+                broker_order_id=broker_order_id,
+                last_receive_time=event.receive_time,
+                applied_event_ids=state.applied_event_ids + (event.event_id,),
+            )
         new_filled = filled + float(q)
         if new_filled > state.quantity + 1e-12:
             raise InvalidOrderTransition("cumulative fills exceed order quantity")
