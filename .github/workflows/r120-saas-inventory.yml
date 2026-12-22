@@ -5,6 +5,7 @@ on:
     branches:
       - ci/r120-saas-readiness
       - ci/r227-worker-instance-principals
+      - integration/nautilus-engine-boundary
     paths:
       - 'ci/patches/**'
       - 'ci/r114-tests/**'
