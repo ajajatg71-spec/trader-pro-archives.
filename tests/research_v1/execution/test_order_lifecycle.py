@@ -98,3 +98,25 @@ def test_receive_time_must_not_move_backwards():
     state = apply_order_event(new_order("c1", 1), ev("2", "submitted"))
     with pytest.raises(InvalidOrderTransition, match="backwards"):
         apply_order_event(state, ev("1", "accepted"))
+
+
+def test_duplicate_execution_advances_receive_watermark_without_double_counting():
+    state = new_order("c1", 10)
+    state = apply_order_event(state, ev("1", "submitted"))
+    state = apply_order_event(state, ev("2", "accepted"))
+    state = apply_order_event(state, ev("3", "fill", execution_id="x1", quantity=2, price=10))
+    duplicate = OrderEvent(
+        event_id="4", kind="fill", event_time="2026-12-22T10:00:00Z",
+        receive_time="2026-12-22T10:00:04Z", broker_order_id="broker-1",
+        execution_id="x1", quantity=2, price=10,
+    )
+    state = apply_order_event(state, duplicate)
+    assert state.filled_quantity == 2
+    assert state.broker_order_id == "broker-1"
+    assert state.last_receive_time == "2026-12-22T10:00:04Z"
+    assert state.last_event_time == "2026-12-22T10:00:00Z"
+    with pytest.raises(InvalidOrderTransition, match="backwards"):
+        apply_order_event(state, OrderEvent(
+            event_id="5", kind="accepted", event_time="2026-12-22T10:00:00Z",
+            receive_time="2026-12-22T10:00:03Z",
+        ))
