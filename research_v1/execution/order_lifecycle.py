@@ -38,6 +38,7 @@ class OrderState:
     applied_event_ids: tuple[str, ...] = ()
     execution_ids: tuple[str, ...] = ()
     execution_fingerprints: tuple[tuple[str, float, float], ...] = ()
+    event_fingerprints: tuple[tuple[object, ...], ...] = ()
     broker_order_id: str | None = None
     last_event_time: str | None = None
     last_receive_time: str | None = None
@@ -95,7 +96,15 @@ def apply_order_event(state: OrderState, event: OrderEvent) -> OrderState:
         raise InvalidOrderTransition("event_id is required")
     event_dt = _validate_timestamp(event.event_time, "event_time")
     receive_dt = _validate_timestamp(event.receive_time, "receive_time")
+    event_fingerprint = (
+        event.event_id, event.kind, event.event_time, event.receive_time,
+        event.broker_order_id, event.execution_id,
+        float(event.quantity) if isinstance(event.quantity, (int, float)) and not isinstance(event.quantity, bool) else event.quantity,
+        float(event.price) if isinstance(event.price, (int, float)) and not isinstance(event.price, bool) else event.price,
+    )
     if event.event_id in state.applied_event_ids:
+        if event_fingerprint not in state.event_fingerprints:
+            raise InvalidOrderTransition("event_id reused with different event data")
         return state
     if state.last_receive_time is not None:
         previous_receive = _validate_timestamp(state.last_receive_time, "last_receive_time")
@@ -124,6 +133,7 @@ def apply_order_event(state: OrderState, event: OrderEvent) -> OrderState:
             broker_order_id=broker_order_id,
             last_receive_time=event.receive_time,
             applied_event_ids=state.applied_event_ids + (event.event_id,),
+            event_fingerprints=state.event_fingerprints + (event_fingerprint,),
         )
     if state.status in TERMINAL:
         raise LateOrderEvent("terminal order event requires reconciliation quarantine")
@@ -198,4 +208,5 @@ def apply_order_event(state: OrderState, event: OrderEvent) -> OrderState:
                    broker_order_id=broker_order_id,
                    last_event_time=event.event_time,
                    last_receive_time=event.receive_time,
-                   applied_event_ids=state.applied_event_ids + (event.event_id,))
+                   applied_event_ids=state.applied_event_ids + (event.event_id,),
+                   event_fingerprints=state.event_fingerprints + (event_fingerprint,))
