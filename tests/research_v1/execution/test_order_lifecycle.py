@@ -166,3 +166,18 @@ def test_duplicate_execution_id_with_changed_quantity_or_price_is_rejected():
         apply_order_event(state, ev("5", "fill", execution_id="x1", quantity=2, price=11))
     assert state.filled_quantity == 2
     assert state.average_fill_price == 10
+
+
+def test_duplicate_event_id_with_changed_payload_is_rejected():
+    state = apply_order_event(new_order("c1", 10), ev("1", "submitted"))
+    with pytest.raises(InvalidOrderTransition, match="event_id reused with different event data"):
+        apply_order_event(state, OrderEvent(
+            event_id="1", kind="rejected", event_time="2026-12-22T10:00:01Z",
+            receive_time="2026-12-22T10:00:01Z",
+        ))
+    with pytest.raises(InvalidOrderTransition, match="event_id reused with different event data"):
+        apply_order_event(state, OrderEvent(
+            event_id="1", kind="submitted", event_time="2026-12-22T10:00:00Z",
+            receive_time="2026-12-22T10:00:01Z",
+        ))
+    assert state.status == OrderStatus.SUBMITTED
