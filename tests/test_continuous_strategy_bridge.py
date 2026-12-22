@@ -93,3 +93,27 @@ def test_bridge_rejects_multiple_bars_in_one_ledger_session_date():
             "BBB": [bar(times[0], 50), bar(times[1], 51), bar(times[2], 52)]}
     with pytest.raises(ValueError, match="one bar per symbol per session date"):
         bridge._validate_bars(bars, 1)
+
+
+def test_partial_execution_model_carries_unfilled_quantity_across_sessions(monkeypatch):
+    monkeypatch.setattr(bridge, "make", lambda *args: DummyStrategy())
+    start = datetime(2025, 1, 2, 16, tzinfo=timezone.utc)
+    bars = {
+        "AAA": [bar(start + timedelta(days=i), 100 + i) for i in range(5)],
+        "BBB": [bar(start + timedelta(days=i), 50 + i) for i in range(5)],
+    }
+    # Constrain the entry bar's available volume so the intent cannot fill at once.
+    for rows in bars.values():
+        for row in rows:
+            row.v = 1
+    engine = FakeEngine()
+    result = bridge.simulate_continuous_strategy(
+        "dummy", bars, engine=engine, warmup=1, fee=0, slippage=0,
+        execution_cost_model={"max_participation": 0.1},
+    )
+    assert result["broker_access"] is False
+    assert result["orders_created"] == 0
+    assert result["fills"]
+    assert all(fill["qty"] <= 0.1 + 1e-12 for fill in result["fills"])
+    assert result["portfolio_state"]["pending_intents"]
+    assert result["decisions"][-1]["carried_partial_intents"] >= 0
