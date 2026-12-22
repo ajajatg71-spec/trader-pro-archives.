@@ -37,6 +37,7 @@ class OrderState:
     average_fill_price: float | None = None
     applied_event_ids: tuple[str, ...] = ()
     execution_ids: tuple[str, ...] = ()
+    execution_fingerprints: tuple[tuple[str, float, float], ...] = ()
     broker_order_id: str | None = None
     last_event_time: str | None = None
     last_receive_time: str | None = None
@@ -115,6 +116,9 @@ def apply_order_event(state: OrderState, event: OrderEvent) -> OrderState:
                 isinstance(p, bool) or not isinstance(p, (int, float)) or
                 not isfinite(float(q)) or not isfinite(float(p)) or q <= 0 or p <= 0):
             raise InvalidOrderTransition("fill quantity and price must be finite and positive")
+        fingerprint = (event.execution_id, float(q), float(p))
+        if fingerprint not in state.execution_fingerprints:
+            raise InvalidOrderTransition("execution_id reused with different fill data")
         return replace(
             state,
             broker_order_id=broker_order_id,
@@ -128,6 +132,7 @@ def apply_order_event(state: OrderState, event: OrderEvent) -> OrderState:
     filled = state.filled_quantity
     average = state.average_fill_price
     executions = state.execution_ids
+    execution_fingerprints = state.execution_fingerprints
 
     if event.kind == "submitted":
         if status != OrderStatus.CREATED:
@@ -169,6 +174,7 @@ def apply_order_event(state: OrderState, event: OrderEvent) -> OrderState:
         average = ((filled * average if average is not None else 0.0) + float(q) * float(p)) / new_filled
         filled = new_filled
         executions = executions + (event.execution_id,)
+        execution_fingerprints = execution_fingerprints + ((event.execution_id, float(q), float(p)),)
         status = OrderStatus.FILLED if abs(filled - state.quantity) <= 1e-12 else OrderStatus.PARTIALLY_FILLED
     elif event.kind == "cancelled":
         if status != OrderStatus.CANCEL_PENDING:
@@ -188,6 +194,7 @@ def apply_order_event(state: OrderState, event: OrderEvent) -> OrderState:
 
     return replace(state, status=status, filled_quantity=filled,
                    average_fill_price=average, execution_ids=executions,
+                   execution_fingerprints=execution_fingerprints,
                    broker_order_id=broker_order_id,
                    last_event_time=event.event_time,
                    last_receive_time=event.receive_time,
