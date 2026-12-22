@@ -1,13 +1,13 @@
 import pytest
 
 from research_v1.execution.order_lifecycle import (
-    InvalidOrderTransition, OrderEvent, OrderStatus, apply_order_event, new_order,
+    InvalidOrderTransition, LateOrderEvent, OrderEvent, OrderStatus, apply_order_event, new_order,
 )
 
 
 def ev(event_id, kind, **kwargs):
     return OrderEvent(event_id=event_id, kind=kind, event_time="2026-12-22T10:00:00Z",
-                      receive_time="2026-12-22T10:00:01Z", **kwargs)
+                      receive_time=f"2026-12-22T10:00:{int(event_id):02d}Z", **kwargs)
 
 
 def test_duplicate_event_is_idempotent():
@@ -66,12 +66,35 @@ def test_cancel_confirmation_requires_pending_state():
         apply_order_event(state, ev("2", "cancelled"))
 
 
-def test_fill_after_cancel_confirmation_is_rejected_for_reconciliation():
-    state = new_order('c1', 10)
-    for event in (ev('1', 'submitted'), ev('2', 'accepted'),
-                  ev('3', 'cancel_requested'), ev('4', 'cancelled')):
+def test_fill_after_cancel_confirmation_is_quarantinable():
+    state = new_order("c1", 10)
+    for event in (ev("1", "submitted"), ev("2", "accepted"),
+                  ev("3", "cancel_requested"), ev("4", "cancelled")):
         state = apply_order_event(state, event)
-    with pytest.raises(InvalidOrderTransition, match='terminal'):
-        apply_order_event(state, ev('5', 'fill', execution_id='late-x1', quantity=1, price=100))
+    with pytest.raises(LateOrderEvent, match="quarantine"):
+        apply_order_event(state, ev("5", "fill", execution_id="late-x1", quantity=1, price=100))
     assert state.status == OrderStatus.CANCELLED
     assert state.filled_quantity == 0
+
+
+def test_broker_order_id_is_bound_and_cannot_change():
+    state = apply_order_event(new_order("c1", 2), ev("1", "submitted", broker_order_id="b-1"))
+    state = apply_order_event(state, ev("2", "accepted", broker_order_id="b-1"))
+    assert state.broker_order_id == "b-1"
+    with pytest.raises(InvalidOrderTransition, match="mismatch"):
+        apply_order_event(state, ev("3", "fill", broker_order_id="b-2",
+                                    execution_id="x1", quantity=1, price=10))
+
+
+def test_timezone_naive_timestamps_are_rejected():
+    state = new_order("c1", 1)
+    event = OrderEvent("1", "submitted", "2026-12-22T10:00:00",
+                       "2026-12-22T10:00:01Z")
+    with pytest.raises(InvalidOrderTransition, match="timezone-aware"):
+        apply_order_event(state, event)
+
+
+def test_receive_time_must_not_move_backwards():
+    state = apply_order_event(new_order("c1", 1), ev("2", "submitted"))
+    with pytest.raises(InvalidOrderTransition, match="backwards"):
+        apply_order_event(state, ev("1", "accepted"))
