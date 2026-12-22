@@ -120,3 +120,36 @@ def test_duplicate_execution_advances_receive_watermark_without_double_counting(
             event_id="5", kind="accepted", event_time="2026-12-22T10:00:00Z",
             receive_time="2026-12-22T10:00:03Z",
         ))
+
+
+def test_duplicate_execution_after_terminal_is_idempotent():
+    state = new_order("c1", 2)
+    state = apply_order_event(state, ev("1", "submitted"))
+    state = apply_order_event(state, ev("2", "accepted"))
+    state = apply_order_event(state, ev("3", "fill", execution_id="x1", quantity=2, price=10))
+    assert state.status == OrderStatus.FILLED
+    duplicate = OrderEvent(
+        event_id="4", kind="fill", event_time="2026-12-22T10:00:00Z",
+        receive_time="2026-12-22T10:00:04Z", broker_order_id="broker-1",
+        execution_id="x1", quantity=2, price=10,
+    )
+    updated = apply_order_event(state, duplicate)
+    assert updated.status == OrderStatus.FILLED
+    assert updated.filled_quantity == 2
+    assert updated.execution_ids == ("x1",)
+    assert updated.last_receive_time == duplicate.receive_time
+    assert "4" in updated.applied_event_ids
+
+
+def test_duplicate_execution_after_terminal_rejects_broker_identity_mismatch():
+    state = new_order("c1", 2)
+    state = apply_order_event(state, ev("1", "submitted", broker_order_id="broker-1"))
+    state = apply_order_event(state, ev("2", "accepted", broker_order_id="broker-1"))
+    state = apply_order_event(state, ev("3", "fill", broker_order_id="broker-1",
+                                         execution_id="x1", quantity=2, price=10))
+    with pytest.raises(InvalidOrderTransition, match="mismatch"):
+        apply_order_event(state, OrderEvent(
+            event_id="4", kind="fill", event_time="2026-12-22T10:00:00Z",
+            receive_time="2026-12-22T10:00:04Z", broker_order_id="broker-2",
+            execution_id="x1", quantity=2, price=10,
+        ))
