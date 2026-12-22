@@ -1,134 +1,111 @@
-# ADR — Intégration isolée de NautilusTrader dans Trader Pro 2.0
+# Note d'amélioration ciblée inspirée de NautilusTrader — Trader Pro 2.0
 
 Date: 2026-12-22  
-Statut: proposé, branche d'intégration isolée  
-Portée: backtesting/recherche d'abord; aucun ordre broker, aucun déploiement.
+Statut: proposition d'améliorations internes; aucun portage de moteur tiers  
+Portée: améliorer les composants Trader Pro existants sans remplacer leur architecture.
 
-## Décision
+## Décision ferme
 
-Évaluer NautilusTrader comme moteur spécialisé de simulation événementielle et, ultérieurement,
-comme moteur d'exécution derrière les frontières de sécurité existantes de Trader Pro 2.0.
-Ne pas remplacer le SaaS, PostgreSQL, les tenants/RLS, les workers, le ledger financier,
-le Risk Management propriétaire, ni les adaptateurs de broker existants.
+Trader Pro 2.0 reste un produit et un codebase indépendants. NautilusTrader est uniquement une
+référence d'ingénierie pour identifier des pratiques utiles. Nous ne copions pas son architecture
+complète, ne remplaçons pas nos services par son moteur et ne créons pas un deuxième moteur de
+trading parallèle.
 
-L'intégration doit être **hors processus** au premier stade. Le service Trader Pro actuel reste
-sur Python 3.12. Le runtime Nautilus est isolé dans un environnement séparé compatible avec
-la version Nautilus choisie. La communication se fait par un contrat versionné (JSON/JSONL
-ou HTTP local authentifié), jamais par import direct du runtime Nautilus dans l'API Python 3.12.
+Aucun code NautilusTrader n'est importé ou copié par cette proposition. Toute implémentation
+doit être écrite dans les modules Trader Pro existants, selon leurs contrats et leurs conventions.
 
-## Pourquoi cette frontière
+## Améliorations ciblées à examiner dans notre code
 
-- La branche de développement de Nautilus documente actuellement Python 3.13–3.15 et Rust
-  1.100.1; elle n'est donc pas une dépendance directe sûre pour le runtime Python 3.12 actuel.
-- Le cœur Rust et le modèle événementiel de Nautilus peuvent apporter une simulation plus
-  fidèle, un moteur multi-instruments et des composants data/execution réutilisables.
-- Nautilus ne fournit pas à lui seul le SaaS multi-tenant, les permissions clients, la RLS,
-  la facturation, les politiques de risque propres à Trader Pro, ni notre réconciliation métier.
-- L'isolation de processus réduit le couplage des versions, facilite le rollback et permet de
-  désactiver le moteur sans affecter l'API principale.
+### 1. Cycle de vie des ordres et machine à états
 
-## Périmètre d'adoption par phase
+Renforcer notre Execution Engine existant avec une machine à états explicite et déterministe:
+- transitions autorisées entre submitted, accepted, partially_filled, filled, cancel_pending,
+  cancelled, rejected et expired;
+- événements dupliqués ou tardifs idempotents;
+- identifiants client, broker et exécution conservés séparément;
+- commandes dont le résultat réseau est inconnu traitées comme incertaines, jamais comme rejetées
+  ou exécutées par supposition;
+- journal append-only et réconciliation à partir des événements broker.
 
-### Phase A — Backtesting isolé (seul périmètre autorisé initialement)
+Ne pas ajouter une seconde implémentation d'Execution Engine.
 
-1. Exporter un jeu de données immuable et identifié par checksum depuis les services Trader Pro.
-2. Transmettre au worker Nautilus un manifeste contenant schema_version, dataset_id,
-   checksum, instruments, devise, timezone, plage temporelle, fréquence et hypothèses de coûts.
-3. Exécuter uniquement des backtests historiques déterministes, sans client d'exécution live.
-4. Retourner un artefact de résultats signé/logiquement lié au manifeste: ordres simulés,
-   fills simulés, positions, equity curve, frais, slippage, métriques et erreurs.
-5. Importer les résultats dans Trader Pro comme résultats de recherche non exécutables.
-6. Comparer les résultats avec le moteur historique Trader Pro sur des jeux de référence.
+### 2. Modèle événementiel et contrats de données
 
-### Phase B — Recherche et validation
+Améliorer les contrats internes existants:
+- événements typés, horodatage UTC et ordre causal explicite;
+- distinction entre event time, receive time et processing time;
+- validation stricte des séquences, doublons, trous et événements hors ordre;
+- schémas versionnés et compatibilité explicite;
+- rejeu déterministe à partir d'un journal immuable.
 
-Comparer, sur les mêmes données:
-- causalité des signaux et absence de look-ahead;
-- règles de remplissage, latence, partial fills et ordre des événements;
-- frais, spread, slippage, liquidité et contraintes d'instruments;
-- corporate actions, FX, calendriers et changements d'univers;
-- drawdown, CVaR, exposition, turnover et stabilité hors échantillon;
-- reproductibilité à partir du même manifeste et de la même version moteur.
+### 3. Fidélité du backtesting
 
-Les écarts sont documentés et expliqués; aucune métrique ne doit être fusionnée silencieusement.
+Renforcer notre moteur de backtesting actuel, sans le remplacer:
+- séparation stricte signal/decision time et fill time;
+- modèle explicite de spread, frais, slippage, latence, liquidité et partial fills;
+- règles de remplissage spécifiques à l'instrument et à la place;
+- prévention du look-ahead et des biais survivorship;
+- prise en compte des corporate actions, FX, calendriers et changements d'univers;
+- même contrat de décision de stratégie entre simulation et Paper lorsque cela est sûr.
 
-### Phase C — Exécution Paper (interdite tant que les portes ne sont pas vertes)
+Les résultats doivent rester compatibles avec le ledger et les formats de résultats Trader Pro.
 
-Seulement après validation distincte: connecter un adaptateur Paper isolé. Tout ordre doit
-passer par les contrôles Trader Pro: identité tenant/compte, entitlement, kill switch,
-limites pré-trade, idempotency key, journal durable et réconciliation broker. Le runtime
-Nautilus ne reçoit jamais de credential multi-tenant global et ne peut pas contourner ces
-contrôles.
+### 4. Pré-trade risk et contrôles d'exécution
 
-Le mode live et le capital réel restent hors périmètre de cette ADR.
+Renforcer notre Risk Management propriétaire:
+- validation obligatoire avant toute commande;
+- limites par tenant, compte, stratégie, instrument et portefeuille;
+- limites de quantité/notionnel, exposition, concentration et pertes;
+- kill switch fail-closed et refus par défaut si le profil de risque ou l'état du compte est indisponible;
+- preuve persistée de la décision de risque et de la version des limites appliquées.
 
-## Contrat d'intégration proposé
+Le Risk Engine tiers ne remplace jamais notre politique de risque.
 
-Requête de job:
-- contract_version: version sémantique obligatoire;
-- job_id: UUID idempotent;
-- mode: `backtest` uniquement en phase A;
-- dataset: identifiant immuable, checksum SHA-256 et URI interne;
-- engine: version Nautilus exacte, version adaptateur, configuration;
-- strategy: identifiant/version et paramètres validés;
-- risk_profile: copie figée des contraintes de simulation;
-- execution_model: modèle de frais, slippage, spread, latence et liquidité.
+### 5. Portfolio et réconciliation
 
-Réponse:
-- job_id et contract_version;
-- status: succeeded / failed / cancelled;
-- engine_version et adapter_version;
-- input_checksum et result_checksum;
-- timestamps UTC;
-- métriques, courbes, fills simulés et références aux artefacts;
-- erreurs structurées, sans secrets ni données de credentials.
+Améliorer la cohérence entre ordres, fills, cash et positions:
+- grand livre des événements financiers idempotent;
+- rapprochement broker vs ledger local;
+- traitement des exécutions partielles, frais, dividendes, splits et corrections;
+- checkpoints reprenables avec contrôle de révision/CAS;
+- aucun PnL ou solde reconstruit à partir d'informations manquantes ou supposées.
 
-Le worker refuse par défaut les champs inconnus, les versions de contrat non supportées,
-les datasets dont le checksum ne correspond pas, les stratégies non autorisées et tout mode
-autre que backtest en phase A.
+Conserver le ledger continu et les frontières PostgreSQL déjà développés.
 
-## Contrôles de sécurité obligatoires
+### 6. Observabilité et reproductibilité
 
-- Aucun secret broker, token API ou credential client dans le manifeste ou les logs.
-- Pas de réseau sortant depuis le worker de backtest; données préchargées et figées.
-- Pas d'accès à PostgreSQL de production; résultats transmis via l'API interne contrôlée.
-- Worker non privilégié, filesystem éphémère, limites CPU/mémoire/temps.
-- Aucun volume Holdout monté dans le worker; le holdout final reste isolé et inaccessible.
-- Le dataset de validation et le holdout final sont distincts; aucune sélection de modèle sur le holdout.
-- Kill switch global fail-closed; phase A n'a aucun chemin d'ordre.
-- Journalisation des versions, checksums et paramètres pour reproduire chaque run.
+Ajouter aux résultats de simulation et d'exécution:
+- identifiants de corrélation et de causalité;
+- versions des stratégies, données, paramètres et modèles de coûts;
+- checksums des datasets et artefacts;
+- métriques de latence par étape, retards de flux, rejets et écarts de réconciliation;
+- capacité à reproduire une simulation sans accès réseau ni secrets.
 
-## Compatibilité et licence
+## Ordre de priorité recommandé
 
-Ne pas installer `develop` ou une pré-release sans décision explicite. Choisir une release
-stable compatible avec l'environnement isolé, figer le commit/version et les dépendances,
-puis examiner les notes de migration. La branche `develop` annonce Python 3.13–3.15;
-le runtime Trader Pro est Python 3.12.
+1. Ordres: machine à états, idempotence, événements tardifs et résultat réseau incertain.
+2. Backtesting: coûts, liquidité, partial fills et causalité.
+3. Réconciliation: cohérence cash/positions/frais et rejeu.
+4. Risk: contrôles pré-trade cohérents et fail-closed.
+5. Observabilité: traçabilité et reproductibilité.
 
-Le dépôt NautilusTrader est sous LGPL-3.0. Avant toute distribution commerciale, faire valider
-les obligations applicables à la liaison, aux modifications, aux notices et à la fourniture
-du code source correspondant. Cette ADR ne constitue pas un avis juridique.
+Avant chaque changement, réutiliser les modules et preuves déjà présents dans Trader Pro. Ne pas rejouer une fonction déjà validée sans défaut concret identifié.
 
-## Critères d'acceptation avant activation
+## Contraintes non négociables
 
-- Le worker de backtest ne possède aucune capacité d'exécution broker.
-- Contrat versionné et validation stricte des entrées/sorties.
-- Reproductibilité exacte des checksums et des configurations.
-- Comparaison documentée avec le moteur Trader Pro existant sur datasets de référence.
-- Aucun accès au holdout final et aucun accès aux secrets.
-- Coût nul dans le périmètre initial: exécution locale/CI déjà disponible, aucune ressource cloud payante.
-- Rollback simple par désactivation du worker; aucun changement au schéma de production.
+- Pas de copie du dépôt NautilusTrader, de son moteur ou de ses adaptateurs.
+- Pas de dépendance NautilusTrader ajoutée au runtime Trader Pro.
+- Pas de deuxième moteur en parallèle.
+- Pas de changement de Python 3.12 pour le produit existant.
+- Pas de modification de PostgreSQL, RLS, tenants, workers, holdout ou KMS sans nécessité démontrée.
+- Aucun déploiement, migration, ouverture réseau, dépense cloud ou changement de production.
+- Aucun ordre Paper ou live; le trading réel reste désactivé.
+- Ne pas fusionner cette PR sans revue et décision explicites.
 
-## Hors périmètre explicite
+## Référence
 
-Aucun déploiement, migration DB, activation KMS, connexion live, ordre Paper/réel,
-modification du kill switch, changement de broker, ouverture réseau ou dépense cloud.
+NautilusTrader sert uniquement de source d'inspiration pour les modèles événementiels, le cycle
+de vie des ordres, la simulation et les contrôles d'exécution:
+https://github.com/nautechsystems/nautilus_trader
 
-## Références techniques
-
-- https://github.com/nautechsystems/nautilus_trader
-- https://nautilustrader.io/docs/
-- https://github.com/nautechsystems/nautilus_trader/blob/develop/LICENSE
-- Trader Pro: `research_v1/backtesting/continuous_strategy_bridge.py`,
-  `research_v1/backtesting/continuous_portfolio_engine.py`,
-  `services/market_data_entitlements.py`, `services/google_cloud_kms.py`.
+Les implémentations restent natives à Trader Pro 2.0.
