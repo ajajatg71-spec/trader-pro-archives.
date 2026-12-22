@@ -20,9 +20,18 @@ import pytest
 
 
 def _docker(*args: str, check: bool = True):
-    return subprocess.run(
-        ["docker", *args], text=True, capture_output=True, check=check, timeout=90
-    )
+    try:
+        return subprocess.run(
+            ["docker", *args], text=True, capture_output=True, check=check, timeout=90
+        )
+    except subprocess.CalledProcessError as exc:
+        # Keep Docker's actual daemon/image/runtime diagnostic in CI logs.
+        # The command arguments are safe here: this test uses only synthetic data.
+        raise RuntimeError(
+            f"Docker command failed with exit code {exc.returncode}: {args!r}\n"
+            f"stdout: {(exc.stdout or '').strip()}\n"
+            f"stderr: {(exc.stderr or '').strip()}"
+        ) from exc
 
 
 def test_r211_synthetic_holdout_volume_is_isolated(tmp_path):
