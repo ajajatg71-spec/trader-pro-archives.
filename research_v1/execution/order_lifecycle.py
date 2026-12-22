@@ -96,8 +96,6 @@ def apply_order_event(state: OrderState, event: OrderEvent) -> OrderState:
     receive_dt = _validate_timestamp(event.receive_time, "receive_time")
     if event.event_id in state.applied_event_ids:
         return state
-    if state.status in TERMINAL:
-        raise LateOrderEvent("terminal order event requires reconciliation quarantine")
     if state.last_receive_time is not None:
         previous_receive = _validate_timestamp(state.last_receive_time, "last_receive_time")
         if receive_dt < previous_receive:
@@ -108,6 +106,23 @@ def apply_order_event(state: OrderState, event: OrderEvent) -> OrderState:
         if state.broker_order_id and state.broker_order_id != event.broker_order_id:
             raise InvalidOrderTransition("broker_order_id mismatch")
     broker_order_id = state.broker_order_id or event.broker_order_id
+
+    # A repeated execution remains an idempotent observation even if the order
+    # has since become terminal. Validate its payload, but never count it twice.
+    if event.kind == "fill" and event.execution_id in state.execution_ids:
+        q, p = event.quantity, event.price
+        if (isinstance(q, bool) or not isinstance(q, (int, float)) or
+                isinstance(p, bool) or not isinstance(p, (int, float)) or
+                not isfinite(float(q)) or not isfinite(float(p)) or q <= 0 or p <= 0):
+            raise InvalidOrderTransition("fill quantity and price must be finite and positive")
+        return replace(
+            state,
+            broker_order_id=broker_order_id,
+            last_receive_time=event.receive_time,
+            applied_event_ids=state.applied_event_ids + (event.event_id,),
+        )
+    if state.status in TERMINAL:
+        raise LateOrderEvent("terminal order event requires reconciliation quarantine")
 
     status = state.status
     filled = state.filled_quantity
