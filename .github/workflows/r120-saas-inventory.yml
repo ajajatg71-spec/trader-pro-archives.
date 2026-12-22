@@ -21,6 +21,8 @@ on:
       - 'ci/neon_r120_online_migration.py'
       - 'ci/tests/**'
       - 'research_v1/backtesting/**'
+      - 'research_v1/execution/**'
+      - 'tests/research_v1/execution/**'
       - 'services/providers/massive_historical.py'
       - 'tests/test_massive_historical_adapter.py'
       - 'tests/test_continuous_*.py'
