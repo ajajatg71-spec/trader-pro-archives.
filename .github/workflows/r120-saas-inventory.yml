@@ -2500,6 +2500,11 @@ jobs:
           import psycopg
           dsn = os.environ["DATABASE_URL"].replace("postgresql+psycopg://", "postgresql://", 1)
           with psycopg.connect(dsn) as conn:
+              server_major = int(conn.execute("SHOW server_version_num").fetchone()[0]) // 10000
+              expected_major = int(os.environ.get("EXPECTED_POSTGRES_MAJOR", "0"))
+              assert server_major == expected_major, (server_major, expected_major)
+              print(f"R238 running on PostgreSQL {server_major}.")
+          with psycopg.connect(dsn) as conn:
               row = conn.execute("""
                   SELECT c.relrowsecurity, c.relforcerowsecurity
                   FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -2517,6 +2522,19 @@ jobs:
               )}
               missing_roles = {"trader_customer_paper_control_worker", "trader_customer_runtime"} - roles
               assert not missing_roles, f"Missing worker/customer roles: {missing_roles}"
+              worker_flags = conn.execute("""
+                  SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolbypassrls
+                  FROM pg_roles WHERE rolname='trader_customer_paper_control_worker'
+              """).fetchone()
+              assert worker_flags == (False, False, False, False, False, False), worker_flags
+              r238_policies = {r[0] for r in conn.execute(
+                  "SELECT polname FROM pg_policy p JOIN pg_class c ON c.oid=p.polrelid WHERE c.relname IN ('broker_event_inbox','broker_event_quarantine')"
+              )}
+              expected_policies = {
+                  "r238_paper_control_event_select", "r238_paper_control_event_update",
+                  "r238_paper_control_quarantine_select", "r238_paper_control_quarantine_insert",
+              }
+              assert expected_policies <= r238_policies, expected_policies - r238_policies
           # Explicit least-privilege checks for the new quarantine table.
           with psycopg.connect(dsn) as conn:
               customer_privs = {
