@@ -105,3 +105,24 @@ A full-suite run was also attempted on the clean tree, but the execution window 
 ## Current decision
 
 The source patch and tenant-stream integration are prepared and reproducible from the archived baseline; focused local validation passes. Do not merge or activate R238 until a maintainer-run or default-branch-enabled CI job proves the migration and RLS behavior on PostgreSQL 16/18/19, plus two-account isolation and 50-way concurrency.
+
+
+## Five-gate continuation — 23 December 2026, 12:21 CET
+
+1. **Migration / Alembic gate:** the two R238 patches were applied in order to a fresh extraction of `r120-complete-source.tar.gz`; all modified Python modules compile. A live PostgreSQL migration has not yet been executed in this local environment.
+2. **RLS / two-account gate:** the workflow contains catalog assertions for FORCE RLS, named policies, and worker/customer roles. These assertions are not yet runtime proof of two-account non-disclosure; a dedicated two-account role test remains required.
+3. **Concurrency gate:** no 50-transaction PostgreSQL stress result exists yet. Do not mark this gate passed.
+4. **Worker / least-privilege gate:** the tenant listener adapter and account-scoped queue path are included in the patch; runtime database role privilege and lease-fencing tests on PostgreSQL remain pending.
+5. **CI gate:** the branch workflow step is configured for PostgreSQL 16/18/19, but GitHub Actions has not produced a run for this feature branch. The connected GitHub integration exposes no workflow-dispatch operation; do not claim a hosted run.
+
+### Fresh local validation in this continuation
+
+From a newly extracted clean source archive, both patches applied without conflicts; `py_compile` passed; focused regression suite: **78 passed, 4 subtests passed in 14.20s**.
+
+### Workflow syntax correction
+
+Fixed a malformed nested f-string in the R238 PostgreSQL role assertion. The corrected assertion now computes `missing_roles` separately and asserts it is empty. This fixes a workflow-script syntax issue but is not a CI execution result.
+
+### Exact status
+
+R238 patch is reproducible and focused local tests pass. Gates 1–5 are not all closed: live PG migration, two-account RLS, 50-way concurrency, actual least-privilege DB runtime checks, and hosted CI evidence remain outstanding. PR #4 remains draft and unmerged.
