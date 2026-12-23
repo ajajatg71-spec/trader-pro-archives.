@@ -110,6 +110,9 @@ def test_r238_postgres_50_concurrent_admissions_are_lossless_and_enqueue_one_syn
             conn.execute(text("DELETE FROM broker_event_inbox WHERE trading_account_id=:account"), {"account": account_id})
             conn.execute(text("DELETE FROM customer_paper_sync_jobs WHERE trading_account_id=:account"), {"account": account_id})
             conn.execute(text("DELETE FROM orders WHERE trading_account_id=:account"), {"account": account_id})
+            # Remove only fixture-generated audit rows before deleting their account.
+            # Production foreign-key constraints and application schema are unchanged.
+            conn.execute(text("DELETE FROM audit_events WHERE trading_account_id=:account"), {"account": account_id})
             conn.execute(text("DELETE FROM trading_accounts WHERE id=:account"), {"account": account_id})
             conn.execute(text("DELETE FROM users WHERE id=:owner"), {"owner": owner_id})
         engine.dispose()
@@ -177,6 +180,9 @@ def test_r238_postgres_event_racing_sync_completion_preserves_followup_sync():
             conn.execute(text("DELETE FROM broker_event_inbox WHERE trading_account_id=:account"), {"account": account_id})
             conn.execute(text("DELETE FROM customer_paper_sync_jobs WHERE trading_account_id=:account"), {"account": account_id})
             conn.execute(text("DELETE FROM orders WHERE trading_account_id=:account"), {"account": account_id})
+            # Remove only fixture-generated audit rows before deleting their account.
+            # Production foreign-key constraints and application schema are unchanged.
+            conn.execute(text("DELETE FROM audit_events WHERE trading_account_id=:account"), {"account": account_id})
             conn.execute(text("DELETE FROM trading_accounts WHERE id=:account"), {"account": account_id})
             conn.execute(text("DELETE FROM users WHERE id=:owner"), {"owner": owner_id})
         engine.dispose()
