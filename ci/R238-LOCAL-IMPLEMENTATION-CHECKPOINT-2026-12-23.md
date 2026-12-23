@@ -171,3 +171,19 @@ Clean reconstruction validation:
 - Focused backend regression suite: **78 passed, 4 subtests passed in 5.88s**.
 
 The Python suite does not compile the React/TypeScript frontend. The frontend build/typecheck remains unverified because frontend dependencies are not installed in this runtime. No PostgreSQL server or hosted GitHub Actions run was available; no PostgreSQL/RLS/CI claim is made.
+
+
+## Quarantine policy consistency correction — 23 December 2026
+
+A review found that the migration created `r238_customer_quarantine_read` for `trader_customer_runtime`, while the intended least-privilege model and PostgreSQL workflow explicitly deny that role all table privileges on `broker_event_quarantine`. A row-security policy without a table grant is inert and misleading; granting SELECT to make it usable would broaden customer access without a product requirement. The safe choice is to keep customer runtime denied and omit the unused policy.
+
+The R120 reconstruction workflow now removes that dormant policy from the reconstructed migration before Alembic runs and asserts that the policy is absent. It still verifies that customer runtime has no SELECT/INSERT/UPDATE/DELETE grants and that the isolated Paper control worker has SELECT/INSERT only. The downgrade's `DROP POLICY IF EXISTS` remains harmless.
+
+Fresh local replay after this correction:
+- R238 core patch applied cleanly to a fresh source extraction.
+- The customer policy was removed before migration compilation; absence assertion passed.
+- R238 core, stream and customer PWA guard patches applied cleanly.
+- `py_compile` passed.
+- Focused backend regression suite: **78 passed, 4 subtests passed in 7.05s**.
+
+This is a local regression result only. It does not prove live PostgreSQL migration, effective RLS behavior, two-account isolation, stale-lease denial, 50-way R238 concurrency, or hosted CI. PR #4 remains draft and unmerged; do not activate or deploy.
