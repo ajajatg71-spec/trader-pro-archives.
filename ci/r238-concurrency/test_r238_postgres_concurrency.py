@@ -5,14 +5,17 @@ import os
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
 from customer_broker_event_intake import receive_customer_broker_event
-from customer_paper_sync_queue import complete_customer_paper_sync_success
+from customer_paper_sync_queue import (
+    claim_customer_paper_sync_jobs,
+    complete_customer_paper_sync_success,
+)
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("DATABASE_URL", "").startswith("postgresql"),
@@ -43,15 +46,23 @@ def _fixture(engine, *, active_job: bool = False):
         """), {"id": order_id, "account": account_id, "client": f"r238-client-{order_id}",
                 "broker": f"r238-broker-{order_id}"})
         if active_job:
+            # Start from a real pending queue row. The production claim function
+            # must establish the lease under the dedicated worker DB role; a
+            # hand-written in_progress row bypasses the RLS/lease acquisition path.
             conn.execute(text("""
                 INSERT INTO customer_paper_sync_jobs
                   (id, owner_user_id, trading_account_id, status, attempt_count,
-                   available_at, created_at, updated_at, lease_owner, lease_token, lease_expires_at)
-                VALUES (:id, :owner, :account, 'in_progress', 1,
-                        :now, :now, :now, :worker, :token, :expires)
-            """), {"id": job_id, "owner": owner_id, "account": account_id, "now": now,
-                    "worker": f"r238-race-{owner_id.hex[:12]}", "token": lease_token,
-                    "expires": now + timedelta(minutes=5)})
+                   available_at, created_at, updated_at)
+                VALUES (:id, :owner, :account, 'pending', 0, :now, :now, :now)
+            """), {"id": job_id, "owner": owner_id, "account": account_id, "now": now})
+    if active_job:
+        worker = f"r238-race-{owner_id.hex[:12]}"
+        with sessionmaker(bind=engine, expire_on_commit=False).begin() as db:
+            claims = claim_customer_paper_sync_jobs(
+                db, worker_id=worker, limit=1, lease_seconds=300, now=now,
+            )
+        assert len(claims) == 1, f"Production worker claim did not claim fixture job: {claims}"
+        job_id, lease_token = claims[0].id, claims[0].lease_token
     return owner_id, account_id, order_id, job_id, lease_token
 
 
