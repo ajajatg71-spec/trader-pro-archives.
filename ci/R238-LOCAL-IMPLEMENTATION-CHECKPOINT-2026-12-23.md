@@ -58,3 +58,12 @@ Additional checks:
 ## Decision
 
 The local prototype demonstrates the core account/order/quarantine/queue/lease design and passes its focused SQLite regression suite. It is not yet a mergeable or production-ready feature. Next: commit the reviewed source patch to this isolated branch, wire the authenticated stream adapter, then validate PostgreSQL 16/18/19 and the two-account/50-concurrency/RLS cases before any activation.
+
+
+## Race-condition hardening addendum
+
+A further race was identified and closed in the local prototype: an event can arrive after the worker's event-resolution query but before the sync job's lease completion. Merely attaching that event to the in-progress job could leave it waiting forever.
+
+The prototype now adds `customer_paper_sync_jobs.sync_requested`. Intake sets it while an account job is in progress. The worker's fenced completion uses one conditional SQL update: if the flag is set, the job returns to `pending` and clears the previous success snapshot fields; otherwise it becomes `succeeded`. The update is serialized against intake's row lock. Column-level grants were added for the queue worker and trusted dispatcher. A deterministic regression test simulates an event arriving exactly after the resolver pass and proves a second sync resolves it.
+
+Updated local result: **74 passed, 4 subtests passed**. PostgreSQL R238 migration DDL compilation: passed (25 statements). This remains local-only and does not replace PostgreSQL 16/18/19 runtime/RLS/concurrency validation.
