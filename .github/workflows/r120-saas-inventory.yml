@@ -6,6 +6,7 @@ on:
       - ci/r120-saas-readiness
       - ci/r227-worker-instance-principals
       - integration/nautilus-engine-boundary
+      - feat/broker-event-account-quarantine
     paths:
       - 'ci/patches/**'
       - 'ci/r114-tests/**'
@@ -2443,6 +2444,68 @@ jobs:
           print("Environment template/Compose contract and synthetic fail-closed preflight passed.")
           PY
 
+      - name: Apply R238 account-bound broker events, quarantine and tenant stream integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          core_b64="$GITHUB_WORKSPACE/ci/patches/r238-implementation.patch.gz.b64"
+          core_patch="$RUNNER_TEMP/r238-implementation.patch"
+          test -s "$core_b64"
+          base64 --decode "$core_b64" | gzip -dc > "$core_patch"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$core_patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$core_patch"
+          stream_patch="$GITHUB_WORKSPACE/ci/patches/r238-stream-integration.patch"
+          test -s "$stream_patch"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$stream_patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$stream_patch"
+          cd "$TRADER_PRO_SOURCE"
+          python -m py_compile \
+            customer_broker_event_intake.py \
+            customer_paper_sync_queue.py \
+            customer_paper_sync_worker.py \
+            customer_paper_worker_runtime.py \
+            customer_paper_worker_supervisor.py \
+            customer_paper_worker_scope.py \
+            services/customer_alpaca_trade_updates.py \
+            scripts/run_customer_paper_sync_worker.py \
+            scripts/run_alpaca_trade_updates_listener.py \
+            alembic/versions/f238b3e4c901_account_bound_broker_event_quarantine.py
+          python -m alembic upgrade head
+          heads="$(python -m alembic heads)"
+          test "$(printf '%s\n' "$heads" | grep -c '(head)')" -eq 1
+          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q \
+            tests/test_customer_broker_event_intake.py \
+            tests/test_broker_events.py \
+            tests/test_broker_event_worker.py \
+            tests/test_alpaca_trade_updates.py \
+            tests/test_order_lifecycle.py \
+            tests/test_alpaca_paper_reconciliation_e2e.py \
+            tests/test_customer_paper_sync_worker.py \
+            tests/test_customer_paper_worker_runtime.py \
+            tests/test_customer_paper_worker_entrypoint.py \
+            tests/test_customer_paper_sync_queue.py
+          python - <<'PY'
+          import os
+          import psycopg
+          dsn = os.environ["DATABASE_URL"].replace("postgresql+psycopg://", "postgresql://", 1)
+          with psycopg.connect(dsn) as conn:
+              row = conn.execute("""
+                  SELECT c.relrowsecurity, c.relforcerowsecurity
+                  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                  WHERE n.nspname='public' AND c.relname='broker_event_quarantine'
+              """).fetchone()
+              assert row == (True, True), f"R238 quarantine RLS not enabled/forced: {row}"
+              policies = {r[0] for r in conn.execute(
+                  "SELECT polname FROM pg_policy p JOIN pg_class c ON c.oid=p.polrelid WHERE c.relname='broker_event_quarantine'"
+              )}
+              required = {"r238_legacy_operator_quarantine", "r238_customer_quarantine_read"}
+              assert required <= policies, f"Missing R238 quarantine policies: {required - policies}"
+              roles = {r[0] for r in conn.execute(
+                  "SELECT rolname FROM pg_roles WHERE rolname IN ('trader_customer_paper_control_worker','trader_customer_runtime')"
+              )}
+              assert {"trader_customer_paper_control_worker","trader_customer_runtime"} <= roles, f"Missing worker/customer roles: {required_roles - roles}"
+          print("R238 PostgreSQL migration, single Alembic head, quarantine FORCE RLS and policies verified.")
+          PY
       - name: Package sanitized reconstructed source for isolated security review
         shell: bash
         run: |
