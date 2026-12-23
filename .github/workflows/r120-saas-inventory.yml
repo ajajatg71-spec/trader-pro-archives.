@@ -2454,6 +2454,10 @@ jobs:
           base64 --decode "$core_b64" | gzip -dc > "$core_patch"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$core_patch"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$core_patch"
+          # Customer runtime deliberately has no quarantine-table grant; remove the dormant SELECT policy from the reconstructed migration.
+          migration="$TRADER_PRO_SOURCE/alembic/versions/f238b3e4c901_account_bound_broker_event_quarantine.py"
+          sed -i '/CREATE POLICY r238_customer_quarantine_read ON public.broker_event_quarantine/d' "$migration"
+          ! grep -q "CREATE POLICY r238_customer_quarantine_read" "$migration"
           stream_patch="$GITHUB_WORKSPACE/ci/patches/r238-stream-integration.patch"
           test -s "$stream_patch"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$stream_patch"
