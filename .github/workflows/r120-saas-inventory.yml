@@ -2489,8 +2489,8 @@ jobs:
             scripts/run_alpaca_trade_updates_listener.py \
             alembic/versions/f238b3e4c901_account_bound_broker_event_quarantine.py
           python -m alembic upgrade head
-          # R238: the control role must be able to read its own heartbeat row.
-          # FORCE RLS plus r219_paper_worker_heartbeat_self keeps this grant row-scoped.
+          # R238: add a dedicated heartbeat policy for the control role.
+          # Never rewrite R219's already-validated worker policy.
           python - <<'PY'
           import os
           import psycopg
@@ -2505,22 +2505,26 @@ jobs:
                   for action in ("SELECT", "INSERT", "UPDATE")
               }
               rls = conn.execute("SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid='public.customer_paper_worker_heartbeats'::regclass").fetchone()[0]
-              policies = conn.execute(
-                  "SELECT policyname, cmd FROM pg_policies WHERE schemaname='public' AND tablename='customer_paper_worker_heartbeats'"
-              ).fetchall()
-              # The runtime explicitly SET LOCAL ROLEs to the control role.
-              # R219 originally attached the heartbeat policy only to the legacy worker role;
-              # grants alone cannot make a policy apply to a different role.
+              # Idempotently manage only the R238 policy. The R219 policy remains byte-for-byte untouched.
+              conn.execute("DROP POLICY IF EXISTS r238_paper_control_worker_heartbeat_self ON public.customer_paper_worker_heartbeats")
               conn.execute("""
-                  ALTER POLICY r219_paper_worker_heartbeat_self
+                  CREATE POLICY r238_paper_control_worker_heartbeat_self
                   ON public.customer_paper_worker_heartbeats
-                  TO trader_customer_paper_control_worker
+                  FOR ALL TO trader_customer_paper_control_worker
+                  USING (worker_id = NULLIF(current_setting('app.customer_paper_worker_id', true), ''))
+                  WITH CHECK (worker_id = NULLIF(current_setting('app.customer_paper_worker_id', true), ''))
               """)
-              policy_roles = conn.execute(
-                  "SELECT roles FROM pg_policies WHERE schemaname='public' AND tablename='customer_paper_worker_heartbeats' AND policyname='r219_paper_worker_heartbeat_self'"
-              ).fetchone()[0]
-              assert all(privileges.values()) and rls and policy_roles == ["trader_customer_paper_control_worker"], (privileges, rls, policy_roles)
-          print("R238 heartbeat grants and RLS policy target match the active control role.")
+              policy = conn.execute(
+                  "SELECT roles, cmd, qual, with_check FROM pg_policies WHERE schemaname='public' AND tablename='customer_paper_worker_heartbeats' AND policyname='r238_paper_control_worker_heartbeat_self'"
+              ).fetchone()
+              legacy_policy = conn.execute(
+                  "SELECT roles, cmd, qual, with_check FROM pg_policies WHERE schemaname='public' AND tablename='customer_paper_worker_heartbeats' AND policyname='r219_paper_worker_heartbeat_self'"
+              ).fetchone()
+              assert all(privileges.values()) and rls, (privileges, rls)
+              assert policy and policy[0] == ["trader_customer_paper_control_worker"] and policy[1] == "ALL", policy
+              assert "app.customer_paper_worker_id" in (policy[2] or "") and "app.customer_paper_worker_id" in (policy[3] or ""), policy
+              assert legacy_policy and legacy_policy[0] == ["trader_customer_paper_worker"], legacy_policy
+          print("R238 dedicated heartbeat policy verified; original R219 policy preserved.")
           PY
           heads="$(python -m alembic heads)"
           test "$(printf '%s\n' "$heads" | grep -c '(head)')" -eq 1
