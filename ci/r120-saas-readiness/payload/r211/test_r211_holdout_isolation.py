@@ -121,8 +121,9 @@ def test_r211_synthetic_holdout_volume_is_isolated(tmp_path):
         _docker("create", "--name", probe_name, "--user", "21002:21002",
                 "--mount", f"type=volume,source={volume},target=/holdout,readonly",
                 image, "-ec",
-                "if cat /holdout/canary.bin >/dev/null 2>/tmp/r211-denied; then exit 32; fi; "
-                "grep -qi 'permission denied' /tmp/r211-denied; echo ACCESS_DENIED")
+                "err=\"$(cat /holdout/canary.bin 2>&1)\" && exit 32; "
+                "case \"$err\" in *\"Permission denied\"*) echo ACCESS_DENIED ;; "
+                "*) echo \"Unexpected access failure: $err\" >&2; exit 33 ;; esac")
         probe_out = _docker("start", "--attach", probe_name).stdout.strip()
         assert "ACCESS_DENIED" in probe_out
         events.append({"event": "cross_identity_access_attempt", "uid": 21002,
