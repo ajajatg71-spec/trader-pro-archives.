@@ -2481,6 +2481,22 @@ jobs:
             scripts/run_customer_paper_sync_worker.py \
             scripts/run_alpaca_trade_updates_listener.py \
             alembic/versions/f238b3e4c901_account_bound_broker_event_quarantine.py
+      - name: Export R238 source for deterministic security-test authoring
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r238-source-review-${{ matrix.postgres_version }}
+          path: |
+            ${{ env.TRADER_PRO_SOURCE }}/customer_broker_event_intake.py
+            ${{ env.TRADER_PRO_SOURCE }}/customer_paper_sync_queue.py
+            ${{ env.TRADER_PRO_SOURCE }}/customer_paper_sync_worker.py
+            ${{ env.TRADER_PRO_SOURCE }}/customer_paper_worker_runtime.py
+            ${{ env.TRADER_PRO_SOURCE }}/customer_paper_worker_supervisor.py
+            ${{ env.TRADER_PRO_SOURCE }}/customer_paper_worker_scope.py
+            ${{ env.TRADER_PRO_SOURCE }}/tests/test_customer_broker_event_intake.py
+            ${{ env.TRADER_PRO_SOURCE }}/tests/test_customer_paper_sync_worker.py
+            ${{ env.TRADER_PRO_SOURCE }}/tests/test_customer_paper_worker_runtime.py
+          if-no-files-found: error
           python -m alembic upgrade head
           heads="$(python -m alembic heads)"
           test "$(printf '%s\n' "$heads" | grep -c '(head)')" -eq 1
