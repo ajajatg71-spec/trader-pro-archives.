@@ -147,3 +147,27 @@ A second independent replay was performed from the mounted `trader-pro-r120-comp
 - Focused regression suite rerun: **78 passed, 4 subtests passed in 6.06s**.
 
 This repeat confirms the patch bundle remains reproducible. It is not a new feature-completion percentage and does not substitute for hosted PostgreSQL 16/18/19, RLS runtime, two-account isolation, stale-lease, or R238-specific concurrent-delivery evidence.
+
+
+## Customer PWA account-switch race guard — 23 December 2026
+
+A real customer-dashboard consistency issue was found: when a user switches between Paper accounts while the previous account's HTTP requests are still pending, a slower response could overwrite the dashboard's shared positions/orders/equity state after the selection changed.
+
+Delivered:
+- Added a monotonically increasing request generation with React `useRef`.
+- Only the latest account-data request may publish results to the dashboard.
+- Effect cleanup invalidates in-flight requests on account selection changes.
+- Logout invalidates pending account requests before clearing customer state.
+- Added the patch to the R120 reconstruction workflow after the R238 core and stream patches; workflow checks the guard is present.
+
+Commit references:
+- UI patch: `2d707b90ae0424a1a19e3ec18e0f37aac04f2612`
+- Workflow integration: `d90c7425c764fe946e048c59df39c777a969bad9`
+
+Clean reconstruction validation:
+- Extracted the canonical `r120-complete-source.tar.gz` into a fresh directory.
+- Applied R238 core patch, tenant stream patch, and customer PWA guard patch in order; dry-runs and applications all passed.
+- `py_compile` passed for all R238-modified Python modules and migration.
+- Focused backend regression suite: **78 passed, 4 subtests passed in 5.88s**.
+
+The Python suite does not compile the React/TypeScript frontend. The frontend build/typecheck remains unverified because frontend dependencies are not installed in this runtime. No PostgreSQL server or hosted GitHub Actions run was available; no PostgreSQL/RLS/CI claim is made.
