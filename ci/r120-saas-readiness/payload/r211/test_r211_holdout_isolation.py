@@ -157,3 +157,4 @@ def test_r211_synthetic_holdout_volume_is_isolated(tmp_path):
         for name in (evaluator_name, worker_name, probe_name):
             _docker("rm", "-f", name, check=False)
         _docker("volume", "rm", "-f", volume, check=False)
+        _docker("image", "rm", "-f", image, check=False)
