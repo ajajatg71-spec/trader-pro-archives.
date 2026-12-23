@@ -31,6 +31,7 @@ on:
       - 'ci/scripts/**'
       - 'ci/NEON-R120-VALIDATION-RUNBOOK.md'
       - '.github/workflows/r120-saas-inventory.yml'
+      - '.github/workflows/r238-pg18-pg19-compat.yml'
       - '.github/workflows/alpaca-paper-readonly-smoke.yml'
       - 'scripts/alpaca_paper_readonly_smoke.py'
   workflow_dispatch:
