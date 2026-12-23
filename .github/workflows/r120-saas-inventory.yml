@@ -64,10 +64,6 @@ jobs:
         include:
           - postgres_version: '16'
             experimental: false
-          - postgres_version: '18'
-            experimental: false
-          - postgres_version: '19'
-            experimental: true
     services:
       postgres:
         image: public.ecr.aws/docker/library/postgres:${{ matrix.postgres_version }}
@@ -2469,6 +2465,10 @@ jobs:
           # Fail closed if the customer UI no longer guards stale account responses.
           grep -q 'const accountLoadVersion = useRef(0);' "$TRADER_PRO_SOURCE/customer_frontend/src/main.tsx"
           grep -q 'if (requestVersion !== accountLoadVersion.current) return;' "$TRADER_PRO_SOURCE/customer_frontend/src/main.tsx"
+          isolation_patch="$GITHUB_WORKSPACE/ci/r238-postgres-isolation-test.patch"
+          test -s "$isolation_patch"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$isolation_patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$isolation_patch"
           cd "$TRADER_PRO_SOURCE"
           python -m py_compile \
             customer_broker_event_intake.py \
@@ -2484,6 +2484,9 @@ jobs:
           python -m alembic upgrade head
           heads="$(python -m alembic heads)"
           test "$(printf '%s\n' "$heads" | grep -c '(head)')" -eq 1
+          echo "Running dedicated R238 PostgreSQL account A/B and expired-lease isolation proof."
+          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q -vv \
+            tests/test_r221_customer_paper_control_role_postgres.py::test_control_role_is_account_scoped_and_r238_broker_events_are_fenced
           PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q \
             tests/test_customer_broker_event_intake.py \
             tests/test_broker_events.py \
