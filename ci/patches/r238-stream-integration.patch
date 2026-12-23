@@ -60,24 +60,19 @@
  
      import websocket
      from db.session import build_engine, build_session_factory
--    from services.broker_events import BrokerEventProcessor
--    from services.reconciliation import ReconciliationService
--    from db.order_repository import OrderRepository
--    import broker
--    from services.strategy_engine.persistence import StrategyPersistence
  
      logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
      logger = logging.getLogger("trader_pro.alpaca_trade_updates")
-     engine = build_engine(database_url)
-     sessions = build_session_factory(engine)
--    reconciliation = ReconciliationService(OrderRepository(sessions), broker,
--                                           StrategyPersistence(sessions))
--    processor = BrokerEventProcessor(sessions, reconciliation)
 +    tenant_mode = os.environ.get("BROKER_EVENT_MODE", "tenant").strip().lower()
 +    if tenant_mode != "tenant":
 +        raise RuntimeError("Le listener R238 exige BROKER_EVENT_MODE=tenant; le chemin global legacy est désactivé")
 +    provider_account_id = fetch_authenticated_provider_account_id(key, secret)
 +    from services.customer_alpaca_trade_updates import persist_customer_trade_update
+     engine = build_engine(database_url)
+     sessions = build_session_factory(engine)
+-    reconciliation = ReconciliationService(OrderRepository(sessions), broker,
+-                                           StrategyPersistence(sessions))
+-    processor = BrokerEventProcessor(sessions, reconciliation)
 +    persist_update = lambda message: persist_customer_trade_update(
 +        message, session_factory=sessions, provider_account_id=provider_account_id
 +    )
@@ -94,16 +89,6 @@
                  delay = 1
              except Exception as exc:
                  if not stop.is_set():
-                     logger.warning("Flux Alpaca interrompu (%s); reconnexion dans %ss",
-                                    type(exc).__name__, delay)
-                     stop.wait(delay)
-                     delay = min(delay * 2, args.max_reconnect_seconds)
-             finally:
-                 if ws is not None:
-                     try:
-                         ws.close()
-                     except Exception:
-                         pass
 --- /dev/null
 +++ b/services/customer_alpaca_trade_updates.py
 @@ -0,0 +1,44 @@
@@ -153,7 +138,7 @@
 +    return result
 --- a/tests/test_alpaca_trade_updates.py
 +++ b/tests/test_alpaca_trade_updates.py
-@@ -100,3 +100,30 @@
+@@ -100,3 +100,56 @@
  
  if __name__ == "__main__":
      unittest.main()
@@ -172,7 +157,7 @@
 +        event = {"stream": "trade_updates", "data": {"event": "fill", "order": {"id": "broker-1"}}}
 +        expected = {"status": "awaiting_sync", "reason": None}
 +        with patch("services.customer_alpaca_trade_updates.receive_customer_broker_event", return_value=expected) as receive:
-+            result = persist_customer_trade_update(event, session_factory=session_factory, provider_account_id="PA-verified")
++            result = persist_customer_trade_update(event, session_factory=sessions, provider_account_id="PA-verified")
 +        self.assertEqual(result, expected)
 +        self.assertEqual(receive.call_args.kwargs["provider_account_id"], "PA-verified")
 +        self.assertEqual(receive.call_args.kwargs["event"]["event"], "fill")
@@ -184,3 +169,28 @@
 +        with self.assertRaises(AlpacaTradeUpdatesError):
 +            persist_customer_trade_update({"stream": "account_updates", "data": {}},
 +                session_factory=lambda: None, provider_account_id="PA-verified")
++
++class AlpacaAuthenticatedAccountIdentityTests(unittest.TestCase):
++    def test_account_identity_comes_from_fixed_paper_endpoint(self):
++        from scripts.run_alpaca_trade_updates_listener import fetch_authenticated_provider_account_id
++        from unittest.mock import patch
++        class Response:
++            status = 200
++            def __enter__(self): return self
++            def __exit__(self, *args): return False
++            def read(self, limit):
++                self.limit = limit
++                return b'{"id":"PA-verified"}'
++        opener = type("Opener", (), {"open": lambda self, request, timeout: Response()})()
++        with patch("urllib.request.build_opener", return_value=opener):
++            self.assertEqual(fetch_authenticated_provider_account_id("key", "secret"), "PA-verified")
++
++    def test_account_identity_rejects_redirect_response(self):
++        from scripts.run_alpaca_trade_updates_listener import fetch_authenticated_provider_account_id
++        from unittest.mock import patch
++        from urllib.error import HTTPError
++        opener = type("Opener", (), {"open": lambda self, request, timeout: (_ for _ in ()).throw(
++            HTTPError(request.full_url, 302, "redirect", {}, None))})()
++        with patch("urllib.request.build_opener", return_value=opener):
++            with self.assertRaises(RuntimeError):
++                fetch_authenticated_provider_account_id("key", "secret")
