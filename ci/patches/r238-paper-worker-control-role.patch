@@ -1,0 +1,12 @@
+--- a/customer_paper_sync_queue.py
++++ b/customer_paper_sync_queue.py
+@@ -76,7 +76,7 @@ def _set_paper_worker_context(db: Session, worker_id: str) -> None:
+     worker_id = _validate_worker_id(worker_id)
+     if db.get_bind().dialect.name == "postgresql":
+         # Runtime login is a separate, non-inheriting member of this NOLOGIN
+         # role. SET LOCAL makes the limited role transaction-scoped.
+-        db.execute(text("SET LOCAL ROLE trader_customer_paper_worker"))
++        db.execute(text("SET LOCAL ROLE trader_customer_paper_control_worker"))
+         db.execute(
+             text("SELECT set_config('app.customer_paper_worker_id', :worker_id, true)"),
+             {"worker_id": worker_id},
