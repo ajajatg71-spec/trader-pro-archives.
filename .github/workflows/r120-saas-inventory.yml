@@ -2489,6 +2489,20 @@ jobs:
             scripts/run_alpaca_trade_updates_listener.py \
             alembic/versions/f238b3e4c901_account_bound_broker_event_quarantine.py
           python -m alembic upgrade head
+          # R238: the control role must be able to read its own heartbeat row.
+          # FORCE RLS plus r219_paper_worker_heartbeat_self keeps this grant row-scoped.
+          python - <<'PY'
+          import os
+          import psycopg
+          dsn = os.environ["DATABASE_URL"].replace("postgresql+psycopg://", "postgresql://", 1)
+          with psycopg.connect(dsn, autocommit=True) as conn:
+              conn.execute("GRANT SELECT ON public.customer_paper_worker_heartbeats TO trader_customer_paper_control_worker")
+              allowed = conn.execute("SELECT has_table_privilege('trader_customer_paper_control_worker', 'public.customer_paper_worker_heartbeats', 'SELECT')").fetchone()[0]
+              rls = conn.execute("SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid='public.customer_paper_worker_heartbeats'::regclass").fetchone()[0]
+              policies = {r[0] for r in conn.execute("SELECT policyname FROM pg_policies WHERE schemaname='public' AND tablename='customer_paper_worker_heartbeats'")}
+              assert allowed and rls and "r219_paper_worker_heartbeat_self" in policies, (allowed, rls, policies)
+          print("R238 worker heartbeat SELECT grant verified under FORCE RLS/self policy.")
+          PY
           heads="$(python -m alembic heads)"
           test "$(printf '%s\n' "$heads" | grep -c '(head)')" -eq 1
           echo "Running dedicated R238 PostgreSQL account A/B and expired-lease isolation proof."
