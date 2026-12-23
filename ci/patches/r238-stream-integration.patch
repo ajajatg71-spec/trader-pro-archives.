@@ -1,0 +1,186 @@
+--- a/scripts/run_alpaca_trade_updates_listener.py
++++ b/scripts/run_alpaca_trade_updates_listener.py
+@@ -43,7 +43,7 @@
+ 
+ 
+ def serve_connection(ws, processor, key: str, secret: str, stop: threading.Event,
+-                     logger: logging.Logger) -> None:
++                     logger: logging.Logger, persist_update=None) -> None:
+     """Authenticate, subscribe, and persist each trade update until disconnect."""
+     from services.alpaca_trade_updates import persist_trade_update
+     from websocket import WebSocketTimeoutException
+@@ -98,10 +98,44 @@
+             logger.warning("Trame trade_updates invalide ignorée")
+             continue
+         if isinstance(message, dict) and message.get("stream") == "trade_updates":
+-            inserted = persist_trade_update(message, processor)
+-            logger.info("Notification broker persistée (nouvelle=%s)", inserted)
++            if persist_update is None:
++                inserted = persist_trade_update(message, processor)
++            else:
++                inserted = persist_update(message)
++            logger.info("Notification broker persistée (résultat=%s)", inserted)
+ 
+ 
++
++def fetch_authenticated_provider_account_id(key: str, secret: str) -> str:
++    """Read the authenticated Alpaca Paper account identity; never follow redirects."""
++    import json
++    import urllib.error
++    import urllib.request
++
++    class NoRedirect(urllib.request.HTTPRedirectHandler):
++        def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ARG002
++            return None
++
++    request = urllib.request.Request(
++        "https://paper-api.alpaca.markets/v2/account",
++        headers={"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret,
++                 "Accept": "application/json", "User-Agent": "TraderPro-R238/1"},
++        method="GET",
++    )
++    opener = urllib.request.build_opener(NoRedirect())
++    try:
++        with opener.open(request, timeout=8) as response:
++            if response.status != 200:
++                raise RuntimeError("Alpaca account identity lookup failed")
++            payload = json.loads(response.read(65536).decode("utf-8"))
++    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError,
++            UnicodeDecodeError, json.JSONDecodeError) as exc:
++        raise RuntimeError("Alpaca Paper account identity could not be verified") from exc
++    account_id = payload.get("id") if isinstance(payload, dict) else None
++    if not isinstance(account_id, str) or not account_id.strip() or len(account_id) > 128:
++        raise RuntimeError("Alpaca Paper account identity response is invalid")
++    return account_id.strip()
++
+ def main() -> int:
+     parser = argparse.ArgumentParser(description=__doc__)
+     parser.add_argument("--max-reconnect-seconds", type=int, default=60)
+@@ -116,19 +150,20 @@
+ 
+     import websocket
+     from db.session import build_engine, build_session_factory
+-    from services.broker_events import BrokerEventProcessor
+-    from services.reconciliation import ReconciliationService
+-    from db.order_repository import OrderRepository
+-    import broker
+-    from services.strategy_engine.persistence import StrategyPersistence
+ 
+     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+     logger = logging.getLogger("trader_pro.alpaca_trade_updates")
+     engine = build_engine(database_url)
+     sessions = build_session_factory(engine)
+-    reconciliation = ReconciliationService(OrderRepository(sessions), broker,
+-                                           StrategyPersistence(sessions))
+-    processor = BrokerEventProcessor(sessions, reconciliation)
++    tenant_mode = os.environ.get("BROKER_EVENT_MODE", "tenant").strip().lower()
++    if tenant_mode != "tenant":
++        raise RuntimeError("Le listener R238 exige BROKER_EVENT_MODE=tenant; le chemin global legacy est désactivé")
++    provider_account_id = fetch_authenticated_provider_account_id(key, secret)
++    from services.customer_alpaca_trade_updates import persist_customer_trade_update
++    persist_update = lambda message: persist_customer_trade_update(
++        message, session_factory=sessions, provider_account_id=provider_account_id
++    )
++    processor = None
+     stop = threading.Event()
+     def request_stop(signum, frame):  # noqa: ARG001
+         logger.info("Arrêt demandé (%s)", signum)
+@@ -142,7 +177,7 @@
+             try:
+                 ws = websocket.create_connection(stream_url, timeout=10,
+                     enable_multithread=True, sslopt={"cert_reqs": 2})
+-                serve_connection(ws, processor, key, secret, stop, logger)
++                serve_connection(ws, processor, key, secret, stop, logger, persist_update=persist_update)
+                 delay = 1
+             except Exception as exc:
+                 if not stop.is_set():
+                     logger.warning("Flux Alpaca interrompu (%s); reconnexion dans %ss",
+                                    type(exc).__name__, delay)
+                     stop.wait(delay)
+                     delay = min(delay * 2, args.max_reconnect_seconds)
+             finally:
+                 if ws is not None:
+                     try:
+                         ws.close()
+                     except Exception:
+                         pass
+--- /dev/null
++++ b/services/customer_alpaca_trade_updates.py
+@@ -0,0 +1,44 @@
++"""Tenant-bound, read-only Alpaca Paper trade_updates intake."""
++from __future__ import annotations
++
++from typing import Any, Callable
++
++from customer_broker_event_intake import receive_customer_broker_event
++from services.alpaca_trade_updates import stable_event_id, AlpacaTradeUpdatesError
++
++
++def persist_customer_trade_update(
++    message: Any,
++    *,
++    session_factory: Callable,
++    provider_account_id: str,
++) -> dict[str, Any]:
++    """Persist one event against the account authenticated by the stream keys.
++
++    The provider account ID is resolved out-of-band from Alpaca's authenticated
++    /v2/account endpoint. It is never accepted from the event payload.
++    """
++    if isinstance(message, bytes):
++        try:
++            message = message.decode("utf-8")
++        except UnicodeDecodeError as exc:
++            raise AlpacaTradeUpdatesError("Trame Alpaca non UTF-8") from exc
++    if isinstance(message, str):
++        import json
++        try:
++            message = json.loads(message)
++        except json.JSONDecodeError as exc:
++            raise AlpacaTradeUpdatesError("Message Alpaca JSON invalide") from exc
++    if not isinstance(message, dict) or message.get("stream") != "trade_updates":
++        raise AlpacaTradeUpdatesError("Flux Alpaca inattendu")
++    data = message.get("data")
++    if not isinstance(data, dict) or not isinstance(data.get("event"), str):
++        raise AlpacaTradeUpdatesError("Événement Alpaca incomplet")
++    event_id = stable_event_id(data)
++    with session_factory() as db:
++        with db.begin():
++            result = receive_customer_broker_event(
++                db, provider_account_id=provider_account_id,
++                event_id=event_id, event=data,
++            )
++    return result
+--- a/tests/test_alpaca_trade_updates.py
++++ b/tests/test_alpaca_trade_updates.py
+@@ -100,3 +100,30 @@
+ 
+ if __name__ == "__main__":
+     unittest.main()
++
++class CustomerTenantIntakeAdapterTests(unittest.TestCase):
++    def test_customer_intake_requires_verified_provider_identity_and_uses_transaction(self):
++        from services.customer_alpaca_trade_updates import persist_customer_trade_update
++        from unittest.mock import Mock, patch
++        db = Mock()
++        session_factory = Mock()
++        session_factory.return_value.__enter__ = Mock(return_value=db)
++        session_factory.return_value.__exit__ = Mock(return_value=False)
++        tx = Mock()
++        db.begin.return_value.__enter__ = Mock(return_value=tx)
++        db.begin.return_value.__exit__ = Mock(return_value=False)
++        event = {"stream": "trade_updates", "data": {"event": "fill", "order": {"id": "broker-1"}}}
++        expected = {"status": "awaiting_sync", "reason": None}
++        with patch("services.customer_alpaca_trade_updates.receive_customer_broker_event", return_value=expected) as receive:
++            result = persist_customer_trade_update(event, session_factory=session_factory, provider_account_id="PA-verified")
++        self.assertEqual(result, expected)
++        self.assertEqual(receive.call_args.kwargs["provider_account_id"], "PA-verified")
++        self.assertEqual(receive.call_args.kwargs["event"]["event"], "fill")
++        db.begin.assert_called_once()
++
++    def test_customer_intake_rejects_wrong_stream(self):
++        from services.customer_alpaca_trade_updates import persist_customer_trade_update
++        from services.alpaca_trade_updates import AlpacaTradeUpdatesError
++        with self.assertRaises(AlpacaTradeUpdatesError):
++            persist_customer_trade_update({"stream": "account_updates", "data": {}},
++                session_factory=lambda: None, provider_account_id="PA-verified")
