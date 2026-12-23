@@ -34,12 +34,37 @@ def _docker(*args: str, check: bool = True):
         ) from exc
 
 
+def _build_local_test_image(tmp_path: Path) -> str:
+    """Build a tiny scratch image from the runner's static BusyBox; no registry pulls."""
+    busybox = os.getenv("R211_BUSYBOX_PATH") or shutil.which("busybox")
+    if not busybox:
+        pytest.fail("R211 requires a static BusyBox binary to build its registry-free test image")
+    context = tmp_path / "r211-image"
+    bin_dir = context / "bin"
+    (context / "tmp").mkdir(parents=True)
+    bin_dir.mkdir()
+    shutil.copy2(busybox, bin_dir / "busybox")
+    for applet in ("sh", "id", "sha256sum", "touch", "cat", "grep"):
+        (bin_dir / applet).symlink_to("busybox")
+    (context / "Dockerfile").write_text(
+        "FROM scratch\\n"
+        "COPY bin/ /bin/\\n"
+        "COPY tmp/ /tmp/\\n"
+        'ENV PATH="/bin"\\n'
+        'ENTRYPOINT ["/bin/sh"]\\n'
+    )
+    image = "r211-isolation:" + uuid.uuid4().hex[:12]
+    _docker("build", "--tag", image, str(context))
+    return image
+
+
 def test_r211_synthetic_holdout_volume_is_isolated(tmp_path):
     if not shutil.which("docker"):
         if os.getenv("R211_REQUIRE_DOCKER") == "1":
             pytest.fail("Docker is required for the R211 isolation proof")
         pytest.skip("Docker is unavailable")
     _docker("info")
+    image = _build_local_test_image(tmp_path)
     volume = "r211-holdout-" + uuid.uuid4().hex
     evaluator_name = "r211-evaluator-" + uuid.uuid4().hex
     worker_name = "r211-worker-" + uuid.uuid4().hex
@@ -52,7 +77,7 @@ def test_r211_synthetic_holdout_volume_is_isolated(tmp_path):
         _docker("volume", "create", volume)
         # Initialize a separate Docker-managed volume, then lock ownership and modes.
         _docker("run", "--rm", "--user", "0:0", "--mount",
-                f"type=volume,source={volume},target=/vault", "public.ecr.aws/docker/library/alpine:3.20",
+                f"type=volume,source={volume},target=/vault", image,
                 "sh", "-ec",
                 "printf '%s\\n' 'TRADER-PRO-R211-SYNTHETIC-CANARY-NOT-REAL-HOLDOUT' > /vault/canary.bin; "
                 "chown 21001:21001 /vault /vault/canary.bin; "
