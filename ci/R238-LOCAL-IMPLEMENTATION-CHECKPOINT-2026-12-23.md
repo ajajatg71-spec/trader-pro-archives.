@@ -1,0 +1,60 @@
+# R238 — local implementation checkpoint (23 December 2026)
+
+## Result
+
+A first executable R238 implementation prototype was built and tested locally against the exact R647 PostgreSQL-18 reconstructed source artifact (base commit `66c89f84c27876bfa363a5e53cbaf9de4f480c35`). It is **not yet committed as application source** on this branch. PR #4 therefore remains a design/validation draft, not an integrated code release.
+
+## Prototype files changed locally
+
+- `db/models.py`: inbox gains nullable `order_id`, `payload_sha256`, and `sync_job_id`; inbox status gains `awaiting_sync` and `quarantined`; new distinct `BrokerEventQuarantineRecord` with bounded reason codes and composite account/order FK.
+- `customer_broker_event_intake.py`: account identity resolution from the authenticated stream context; order resolution scoped by account and both provider/client identifiers; symbol/side consistency checks; canonical payload hashing; idempotent replay; same-account payload conflict quarantine; unknown account quarantine without tenant assignment; transactional enqueue of the existing per-account Paper sync job; late terminal-order event quarantine; lease-fenced post-sync resolution.
+- `customer_paper_sync_worker.py`, `customer_paper_worker_runtime.py`, `customer_paper_worker_supervisor.py`, `scripts/run_customer_paper_sync_worker.py`: optional event-resolution callback wired to the existing separate control-plane session factory; callback executes after successful read-only sync and before queue completion.
+- `alembic/versions/f238b3e4c901_account_bound_broker_event_quarantine.py`: additive migration descending from the verified single Alembic head `e227wip2026`; legacy nullable account rows are preserved; composite FK, distinct quarantine table, RLS, and lease-scoped control-worker policies/grants.
+- `tests/test_customer_broker_event_intake.py`: focused intake, conflict, quarantine, rollback, and fenced resolution tests.
+
+## Local validation
+
+Command:
+```bash
+python -m pytest -q \
+  tests/test_customer_broker_event_intake.py \
+  tests/test_broker_events.py \
+  tests/test_broker_event_worker.py \
+  tests/test_alpaca_trade_updates.py \
+  tests/test_order_lifecycle.py \
+  tests/test_alpaca_paper_reconciliation_e2e.py \
+  tests/test_customer_paper_sync_worker.py \
+  tests/test_customer_paper_worker_runtime.py \
+  tests/test_customer_paper_worker_entrypoint.py \
+  tests/test_customer_paper_sync_queue.py
+```
+
+Result: **73 passed, 4 subtests passed**.
+
+Additional checks:
+- `py_compile` passed for all modified Python files.
+- `alembic heads` reports exactly one head: `f238b3e4c901`.
+- R238 migration itself compiled to PostgreSQL DDL using an isolated Alembic PostgreSQL offline Operations context: passed (22 SQL statements).
+- A full-chain `alembic upgrade head --sql` did not complete because an earlier existing migration (`4c120c2c2026`) performs a data query and is not offline-SQL compatible. This is a pre-existing full-chain limitation, not evidence that R238 migration has run on PostgreSQL.
+
+## Six-track status
+
+1. Account binding: implemented in local prototype; provider account ID is a required trusted argument from the authenticated stream context.
+2. Order binding: implemented in local prototype; both identifiers must resolve to the same account-scoped order; composite FK prevents cross-account reference.
+3. Business quarantine: implemented in local prototype, distinct from technical dead-letter; bounded reason codes; no raw provider envelope or credentials.
+4. Atomicity: inbox, quarantine, and sync-job enqueue use the caller's single transaction; explicit rollback test passes.
+5. Per-account reconciliation: event notifications enqueue the existing account-scoped read-only Paper sync; events are acknowledged only by the existing dedicated control worker after a successful sync and a live matching lease. The legacy global reconciliation path is not called.
+6. Tests: 73 focused/regression tests pass locally. PostgreSQL 16/18/19, RLS role grants/policies, two-account isolation, and 50-way concurrency still require CI validation.
+
+## Remaining blockers / release gates
+
+- The local prototype files have not yet been committed into the GitHub branch. PR #4 currently contains only the plan and this checkpoint report.
+- No real PostgreSQL server was used for the R238 migration or RLS runtime tests.
+- No 50-concurrent-transaction stress test has been run.
+- The provider stream adapter has not yet been wired to call `receive_customer_broker_event` with the authenticated provider identity; do not activate the new path until this is reviewed.
+- No GitHub Actions run was dispatched. The R120 workflow matrix can consume hosted runner minutes.
+- No remote migration, Neon access, KMS activation, deployment, container operation, or broker order was performed.
+
+## Decision
+
+The local prototype demonstrates the core account/order/quarantine/queue/lease design and passes its focused SQLite regression suite. It is not yet a mergeable or production-ready feature. Next: commit the reviewed source patch to this isolated branch, wire the authenticated stream adapter, then validate PostgreSQL 16/18/19 and the two-account/50-concurrency/RLS cases before any activation.
