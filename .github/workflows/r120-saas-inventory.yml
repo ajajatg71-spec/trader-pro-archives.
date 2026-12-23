@@ -2503,7 +2503,8 @@ jobs:
               roles = {r[0] for r in conn.execute(
                   "SELECT rolname FROM pg_roles WHERE rolname IN ('trader_customer_paper_control_worker','trader_customer_runtime')"
               )}
-              assert {"trader_customer_paper_control_worker","trader_customer_runtime"} <= roles, f"Missing worker/customer roles: { {"trader_customer_paper_control_worker", "trader_customer_runtime"} - roles }"
+              missing_roles = {"trader_customer_paper_control_worker", "trader_customer_runtime"} - roles
+              assert not missing_roles, f"Missing worker/customer roles: {missing_roles}"
           print("R238 PostgreSQL migration, single Alembic head, quarantine FORCE RLS and policies verified.")
           PY
       - name: Package sanitized reconstructed source for isolated security review
