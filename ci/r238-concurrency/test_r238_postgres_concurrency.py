@@ -95,7 +95,7 @@ def test_r238_postgres_50_concurrent_admissions_are_lossless_and_enqueue_one_syn
             event_rows = conn.execute(text("""
                 SELECT count(*), count(DISTINCT event_id), count(*) FILTER (WHERE status='awaiting_sync')
                 FROM broker_event_inbox WHERE trading_account_id=:account
-                  AND event_id LIKE 'r238-pg16-admission-%'
+                  AND event_id LIKE 'r238-admission-%'
             """), {"account": account_id}).one()
             active_jobs = conn.execute(text("""
                 SELECT count(*), count(DISTINCT id)
@@ -162,7 +162,7 @@ def test_r238_postgres_event_racing_sync_completion_preserves_followup_sync():
         with engine.connect() as conn:
             event_row = conn.execute(text("""
                 SELECT status, sync_job_id FROM broker_event_inbox
-                WHERE trading_account_id=:account AND event_id LIKE 'r238-pg16-race-%'
+                WHERE trading_account_id=:account AND event_id LIKE 'r238-race-%'
             """), {"account": account_id}).one()
             job_rows = conn.execute(text("""
                 SELECT id, status, sync_requested FROM customer_paper_sync_jobs
