@@ -15,6 +15,7 @@ from customer_broker_event_intake import receive_customer_broker_event
 from customer_paper_sync_queue import (
     claim_customer_paper_sync_jobs,
     complete_customer_paper_sync_success,
+    record_customer_paper_worker_heartbeat,
 )
 
 pytestmark = pytest.mark.skipif(
@@ -58,6 +59,11 @@ def _fixture(engine, *, active_job: bool = False):
     if active_job:
         worker = f"r238-race-{owner_id.hex[:12]}"
         with sessionmaker(bind=engine, expire_on_commit=False).begin() as db:
+            # The worker RLS policy requires a registered heartbeat for this
+            # process identity before it may claim or mutate queue rows.
+            record_customer_paper_worker_heartbeat(
+                db, worker_id=worker, status="running", now=now,
+            )
             claims = claim_customer_paper_sync_jobs(
                 db, worker_id=worker, limit=1, lease_seconds=300, now=now,
             )
