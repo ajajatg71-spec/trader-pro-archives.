@@ -157,7 +157,7 @@
 +        event = {"stream": "trade_updates", "data": {"event": "fill", "order": {"id": "broker-1"}}}
 +        expected = {"status": "awaiting_sync", "reason": None}
 +        with patch("services.customer_alpaca_trade_updates.receive_customer_broker_event", return_value=expected) as receive:
-+            result = persist_customer_trade_update(event, session_factory=sessions, provider_account_id="PA-verified")
++            result = persist_customer_trade_update(event, session_factory=session_factory, provider_account_id="PA-verified")
 +        self.assertEqual(result, expected)
 +        self.assertEqual(receive.call_args.kwargs["provider_account_id"], "PA-verified")
 +        self.assertEqual(receive.call_args.kwargs["event"]["event"], "fill")
