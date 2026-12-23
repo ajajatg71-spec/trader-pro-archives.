@@ -2458,6 +2458,13 @@ jobs:
           test -s "$stream_patch"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$stream_patch"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$stream_patch"
+          frontend_patch="$GITHUB_WORKSPACE/ci/patches/r238-customer-frontend-account-switch-guard.patch"
+          test -s "$frontend_patch"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$frontend_patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$frontend_patch"
+          # Fail closed if the customer UI no longer guards stale account responses.
+          grep -q 'const accountLoadVersion = useRef(0);' "$TRADER_PRO_SOURCE/customer_frontend/src/main.tsx"
+          grep -q 'if (requestVersion !== accountLoadVersion.current) return;' "$TRADER_PRO_SOURCE/customer_frontend/src/main.tsx"
           cd "$TRADER_PRO_SOURCE"
           python -m py_compile \
             customer_broker_event_intake.py \
