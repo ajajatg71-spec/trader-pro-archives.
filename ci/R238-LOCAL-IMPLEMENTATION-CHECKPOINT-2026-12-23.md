@@ -126,3 +126,14 @@ Fixed a malformed nested f-string in the R238 PostgreSQL role assertion. The cor
 ### Exact status
 
 R238 patch is reproducible and focused local tests pass. Gates 1–5 are not all closed: live PG migration, two-account RLS, 50-way concurrency, actual least-privilege DB runtime checks, and hosted CI evidence remain outstanding. PR #4 remains draft and unmerged.
+
+
+## Independent clean-reconstruction replay — continuation
+
+Replayed from the attached canonical source archive `trader-pro-r120-complete-source-pg18.zip` in a new working directory on 23 December 2026:
+- Extracted `r120-complete-source.tar.gz` into a fresh source tree.
+- Applied `R238-implementation.patch` and `R238-stream-integration.patch` from the review bundle in sequence; both dry-runs and applications completed without conflicts.
+- `py_compile` passed for all R238-modified Python modules and the Alembic migration.
+- Focused regression suite: **78 passed, 4 subtests passed in 5.49s**.
+
+This confirms reproducibility and focused Python behavior against the clean archive. It does **not** close the PostgreSQL 16/18/19 live migration, two-account RLS, lease-expiry runtime, or R238 50-delivery concurrency gates. No hosted CI result is inferred from this local run.
