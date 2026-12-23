@@ -2505,6 +2505,21 @@ jobs:
               )}
               missing_roles = {"trader_customer_paper_control_worker", "trader_customer_runtime"} - roles
               assert not missing_roles, f"Missing worker/customer roles: {missing_roles}"
+          # Explicit least-privilege checks for the new quarantine table.
+          with psycopg.connect(dsn) as conn:
+              customer_privs = {
+                  p: conn.execute("SELECT has_table_privilege('trader_customer_runtime', 'public.broker_event_quarantine', %s)", (p,)).fetchone()[0]
+                  for p in ("SELECT", "INSERT", "UPDATE", "DELETE")
+              }
+              assert not any(customer_privs.values()), f"Customer runtime unexpectedly has quarantine grants: {customer_privs}"
+              worker_privs = {
+                  p: conn.execute("SELECT has_table_privilege('trader_customer_paper_control_worker', 'public.broker_event_quarantine', %s)", (p,)).fetchone()[0]
+                  for p in ("SELECT", "INSERT", "UPDATE", "DELETE")
+              }
+              assert worker_privs == {"SELECT": True, "INSERT": True, "UPDATE": False, "DELETE": False}, worker_privs
+              seq_usage = conn.execute("SELECT has_sequence_privilege('trader_customer_paper_control_worker', 'public.broker_event_quarantine_id_seq', 'USAGE')").fetchone()[0]
+              assert seq_usage is True, "Control worker cannot allocate quarantine IDs"
+          print("R238 quarantine grants verified: customer runtime denied; control worker SELECT/INSERT only.")
           print("R238 PostgreSQL migration, single Alembic head, quarantine FORCE RLS and policies verified.")
           PY
       - name: Package sanitized reconstructed source for isolated security review
