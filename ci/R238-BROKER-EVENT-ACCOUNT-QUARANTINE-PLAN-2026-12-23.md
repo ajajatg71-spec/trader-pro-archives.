@@ -103,7 +103,7 @@ Required new tests:
 
 ## Migration and release constraints
 
-The current Alembic chain is branched. Broker-event migrations end at `b8d2f4a6c901`, while the customer Paper queue/worker chain advances through `c221d7e4c801` and other heads. Before writing the R238 migration, inspect the complete merge heads and choose a single correct down-revision; do not create an accidental second Alembic head.
+The migration graph contains multiple historical branches that have been merged. Running `python -m alembic heads` against the R647 reconstructed source reports exactly one current head: `e227wip2026`. The R238 migration should therefore descend from that verified head, then rerun `alembic heads` and the full upgrade chain to prove that no second head was introduced. The older broker-event and customer Paper migrations remain distinct historical paths within the merged graph.
 
 The current RLS migrations explicitly enumerate tenant tables and account tables. A new quarantine table must be added to both relevant RLS/policy and grant/role inventories, plus the customer worker's minimal privileges. This must be validated on the full schema, not just with SQLite metadata creation.
 
