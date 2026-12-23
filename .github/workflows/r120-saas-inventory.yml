@@ -9,6 +9,7 @@ on:
       - feat/broker-event-account-quarantine
     paths:
       - 'ci/patches/**'
+      - 'ci/r238-concurrency/**'
       - 'ci/r114-tests/**'
       - 'ci/r114-frontend-payload/**'
       - 'ci/r119-portfolio-lab-payload/**'
@@ -2487,6 +2488,14 @@ jobs:
           echo "Running dedicated R238 PostgreSQL account A/B and expired-lease isolation proof."
           PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q -vv \
             tests/test_r221_customer_paper_control_role_postgres.py::test_control_role_is_account_scoped_and_r238_broker_events_are_fenced
+          install -D "$GITHUB_WORKSPACE/ci/r238-concurrency/test_r238_postgres_concurrency.py" \
+            "$TRADER_PRO_SOURCE/tests/test_r238_postgres_concurrency.py"
+          echo "Running R238 PostgreSQL 16 concurrency proof A: 50 independent admissions."
+          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q -vv \
+            tests/test_r238_postgres_concurrency.py::test_r238_postgres_50_concurrent_admissions_are_lossless_and_enqueue_one_sync
+          echo "Running R238 PostgreSQL 16 concurrency proof B: broker event versus sync completion."
+          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q -vv \
+            tests/test_r238_postgres_concurrency.py::test_r238_postgres_event_racing_sync_completion_preserves_followup_sync
           PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q \
             tests/test_customer_broker_event_intake.py \
             tests/test_broker_events.py \
