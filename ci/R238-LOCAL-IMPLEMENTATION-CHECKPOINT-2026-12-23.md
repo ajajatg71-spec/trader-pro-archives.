@@ -137,3 +137,13 @@ Replayed from the attached canonical source archive `trader-pro-r120-complete-so
 - Focused regression suite: **78 passed, 4 subtests passed in 5.49s**.
 
 This confirms reproducibility and focused Python behavior against the clean archive. It does **not** close the PostgreSQL 16/18/19 live migration, two-account RLS, lease-expiry runtime, or R238 50-delivery concurrency gates. No hosted CI result is inferred from this local run.
+
+
+## Repeatable continuation replay — 14:27 CET
+
+A second independent replay was performed from the mounted `trader-pro-r120-complete-source-pg18.zip` archive in a newly created extraction directory:
+- Both R238 patch files passed `patch --dry-run` and applied in sequence without conflicts.
+- `py_compile` passed for all R238-modified Python modules and the Alembic migration.
+- Focused regression suite rerun: **78 passed, 4 subtests passed in 6.06s**.
+
+This repeat confirms the patch bundle remains reproducible. It is not a new feature-completion percentage and does not substitute for hosted PostgreSQL 16/18/19, RLS runtime, two-account isolation, stale-lease, or R238-specific concurrent-delivery evidence.
