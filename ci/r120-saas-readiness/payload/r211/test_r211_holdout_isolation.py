@@ -44,7 +44,7 @@ def _build_local_test_image(tmp_path: Path) -> str:
     (context / "tmp").mkdir(parents=True)
     bin_dir.mkdir()
     shutil.copy2(busybox, bin_dir / "busybox")
-    for applet in ("sh", "id", "sha256sum", "touch", "cat", "grep"):
+    for applet in ("sh", "id", "sha256sum", "touch", "cat", "grep", "chown", "chmod"):
         (bin_dir / applet).symlink_to("busybox")
     (context / "Dockerfile").write_text(
         "FROM scratch\n"
@@ -78,7 +78,7 @@ def test_r211_synthetic_holdout_volume_is_isolated(tmp_path):
         # Initialize a separate Docker-managed volume, then lock ownership and modes.
         _docker("run", "--rm", "--user", "0:0", "--mount",
                 f"type=volume,source={volume},target=/vault", image,
-                "sh", "-ec",
+                "-ec",
                 "printf '%s\n' 'TRADER-PRO-R211-SYNTHETIC-CANARY-NOT-REAL-HOLDOUT' > /vault/canary.bin; "
                 "chown 21001:21001 /vault /vault/canary.bin; "
                 "chmod 0500 /vault; chmod 0400 /vault/canary.bin")
@@ -89,7 +89,7 @@ def test_r211_synthetic_holdout_volume_is_isolated(tmp_path):
         # Evaluator gets the volume read-only under its own non-root UID.
         _docker("create", "--name", evaluator_name, "--user", "21001:21001",
                 "--mount", f"type=volume,source={volume},target=/holdout,readonly",
-                "public.ecr.aws/docker/library/alpine:3.20", "sh", "-ec",
+                image, "-ec",
                 "test \"$(id -u)\" = 21001; "
                 "sha256sum /holdout/canary.bin; "
                 "if touch /holdout/should-not-write 2>/dev/null; then exit 31; fi")
