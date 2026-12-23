@@ -12,6 +12,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
 from customer_broker_event_intake import receive_customer_broker_event
+from customer_paper_sync_queue import complete_customer_paper_sync_success
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("DATABASE_URL", "").startswith("postgresql"),
@@ -77,7 +78,7 @@ def test_r238_postgres_50_concurrent_admissions_are_lossless_and_enqueue_one_syn
     sessions = sessionmaker(bind=engine, expire_on_commit=False)
 
     def admit(index: int):
-        event_id = f"r238-pg16-admission-{uuid.uuid4().hex}-{index}"
+        event_id = f"r238-admission-{uuid.uuid4().hex}-{index}"
         barrier.wait(timeout=20)
         with sessions.begin() as db:
             result = receive_customer_broker_event(
@@ -121,7 +122,7 @@ def test_r238_postgres_50_concurrent_admissions_are_lossless_and_enqueue_one_syn
 def test_r238_postgres_event_racing_sync_completion_preserves_followup_sync():
     """A broker event racing the sync terminal transition cannot be stranded."""
     engine = create_engine(os.environ["DATABASE_URL"], pool_size=4, max_overflow=0, pool_pre_ping=True)
-    owner_id, account_id, order_id, job_id, _ = _fixture(engine, active_job=True)
+    owner_id, account_id, order_id, job_id, lease_token = _fixture(engine, active_job=True)
     worker = f"r238-race-{owner_id.hex[:12]}"
     barrier = threading.Barrier(2)
     sessions = sessionmaker(bind=engine, expire_on_commit=False)
@@ -131,27 +132,25 @@ def test_r238_postgres_event_racing_sync_completion_preserves_followup_sync():
         with sessions.begin() as db:
             return receive_customer_broker_event(
                 db, provider_account_id=f"r238-paper-{account_id}",
-                event_id=f"r238-pg16-race-{uuid.uuid4().hex}", event=_event(order_id),
+                event_id=f"r238-race-{uuid.uuid4().hex}", event=_event(order_id),
             )
 
     def complete_sync():
         barrier.wait(timeout=20)
-        with engine.begin() as conn:
-            # This is the same atomic fence used by complete_customer_paper_sync_success:
-            # sync_requested wins over succeeded and leaves a fresh pending pass.
-            result = conn.execute(text("""
-                UPDATE customer_paper_sync_jobs
-                SET status = CASE WHEN sync_requested THEN 'pending' ELSE 'succeeded' END,
-                    sync_requested = false,
-                    lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL,
-                    captured_at = CASE WHEN sync_requested THEN NULL ELSE :captured END,
-                    positions_saved = CASE WHEN sync_requested THEN NULL ELSE 0 END,
-                    orders_seen = CASE WHEN sync_requested THEN NULL ELSE 1 END,
-                    fills_seen = CASE WHEN sync_requested THEN NULL ELSE 0 END,
-                    updated_at = :captured
-                WHERE id=:job AND status='in_progress' AND lease_owner=:worker
-            """), {"job": job_id, "worker": worker, "captured": datetime.now(timezone.utc)})
-            assert result.rowcount == 1
+        with sessions.begin() as db:
+            # Exercise the production completion function, including its lease-token
+            # fence and atomic sync_requested -> pending transition.
+            complete_customer_paper_sync_success(
+                db,
+                job_id=job_id,
+                worker_id=worker,
+                lease_token=lease_token,
+                captured_at=datetime.now(timezone.utc),
+                positions_saved=0,
+                orders_seen=1,
+                fills_seen=0,
+                now=datetime.now(timezone.utc),
+            )
 
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:
