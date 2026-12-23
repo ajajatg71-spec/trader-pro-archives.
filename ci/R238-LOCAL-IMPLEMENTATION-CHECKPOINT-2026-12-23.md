@@ -67,3 +67,41 @@ A further race was identified and closed in the local prototype: an event can ar
 The prototype now adds `customer_paper_sync_jobs.sync_requested`. Intake sets it while an account job is in progress. The worker's fenced completion uses one conditional SQL update: if the flag is set, the job returns to `pending` and clears the previous success snapshot fields; otherwise it becomes `succeeded`. The update is serialized against intake's row lock. Column-level grants were added for the queue worker and trusted dispatcher. A deterministic regression test simulates an event arriving exactly after the resolver pass and proves a second sync resolves it.
 
 Updated local result: **74 passed, 4 subtests passed**. PostgreSQL R238 migration DDL compilation: passed (25 statements). This remains local-only and does not replace PostgreSQL 16/18/19 runtime/RLS/concurrency validation.
+
+
+## R238 stream adapter integration update
+
+A follow-on patch now wires the Alpaca Paper WebSocket listener to the tenant-bound intake path:
+- Resolve the authenticated Alpaca account ID through the fixed Paper `GET /v2/account` endpoint before opening the database session.
+- Reject HTTP redirects; no credentials are forwarded to a redirected host.
+- The provider account ID is passed out-of-band to `receive_customer_broker_event`; it is never taken from the event payload.
+- The listener defaults to `BROKER_EVENT_MODE=tenant` and refuses the legacy global reconciliation mode.
+- Notifications persist through the existing account-scoped Paper sync queue; the stream remains read-only.
+
+The adapter and stream changes are in `ci/patches/r238-stream-integration.patch` and are tested with mocked provider identity responses (success and redirect rejection).
+
+## Updated clean-reconstruction validation
+
+Both patches were applied in order to a fresh extraction of the R120 complete-source archive. The focused suite was then executed from that clean reconstructed tree:
+
+```
+78 passed, 4 subtests passed in 26.75s
+```
+
+This includes the new tenant stream adapter and fixed-endpoint/no-redirect tests. The core R238 patch and stream adapter patch both apply cleanly to the reconstructed baseline.
+
+A full-suite run was also attempted on the clean tree, but the execution window expired after approximately 19% of tests; it is not counted as a pass and no final full-suite result is claimed.
+
+## GitHub branch and CI status
+
+- Core implementation patch is stored as `ci/patches/r238-implementation.patch.gz.b64`.
+- Stream adapter patch is stored as `ci/patches/r238-stream-integration.patch`.
+- The R120 workflow on the feature branch has an R238 application/validation step and includes the isolated feature branch in its push filter.
+- PR #4 remains draft and unmerged.
+- No GitHub Actions run for the feature branch has been observed; the workflow change is only on the feature branch, not the repository default branch. The available GitHub connector does not expose a workflow-dispatch action.
+- No real PostgreSQL server was available in the local environment. PostgreSQL 16/18/19 migration, RLS runtime, two-account isolation, and 50-way concurrency remain unverified and are release blockers.
+- No deployment, remote migration, Neon access, KMS activation, Paper order, or Live order was performed.
+
+## Current decision
+
+The source patch and tenant-stream integration are prepared and reproducible from the archived baseline; focused local validation passes. Do not merge or activate R238 until a maintainer-run or default-branch-enabled CI job proves the migration and RLS behavior on PostgreSQL 16/18/19, plus two-account isolation and 50-way concurrency.
