@@ -2505,8 +2505,9 @@ jobs:
               policies = {r[0] for r in conn.execute(
                   "SELECT polname FROM pg_policy p JOIN pg_class c ON c.oid=p.polrelid WHERE c.relname='broker_event_quarantine'"
               )}
-              required = {"r238_legacy_operator_quarantine", "r238_customer_quarantine_read"}
+              required = {"r238_legacy_operator_quarantine"}
               assert required <= policies, f"Missing R238 quarantine policies: {required - policies}"
+              assert "r238_customer_quarantine_read" not in policies, "Customer quarantine policy is intentionally absent; customer runtime has no table grant."
               roles = {r[0] for r in conn.execute(
                   "SELECT rolname FROM pg_roles WHERE rolname IN ('trader_customer_paper_control_worker','trader_customer_runtime')"
               )}
