@@ -106,7 +106,7 @@ def test_r211_synthetic_holdout_volume_is_isolated(tmp_path):
 
         # Normal research worker receives no mount at all.
         _docker("create", "--name", worker_name, "--user", "21002:21002",
-                "public.ecr.aws/docker/library/alpine:3.20", "sh", "-ec",
+                image, "-ec",
                 "test \"$(id -u)\" = 21002; test ! -e /holdout/canary.bin; echo UNMOUNTED")
         worker = json.loads(_docker("inspect", worker_name).stdout)[0]
         assert worker.get("Mounts", []) == []
@@ -120,7 +120,7 @@ def test_r211_synthetic_holdout_volume_is_isolated(tmp_path):
         # the separate UID cannot traverse the evaluator-owned 0500 directory.
         _docker("create", "--name", probe_name, "--user", "21002:21002",
                 "--mount", f"type=volume,source={volume},target=/holdout,readonly",
-                "public.ecr.aws/docker/library/alpine:3.20", "sh", "-ec",
+                image, "-ec",
                 "if cat /holdout/canary.bin >/dev/null 2>/tmp/r211-denied; then exit 32; fi; "
                 "grep -qi 'permission denied' /tmp/r211-denied; echo ACCESS_DENIED")
         probe_out = _docker("start", "--attach", probe_name).stdout.strip()
