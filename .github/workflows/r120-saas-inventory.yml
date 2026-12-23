@@ -2501,7 +2501,7 @@ jobs:
           dsn = os.environ["DATABASE_URL"].replace("postgresql+psycopg://", "postgresql://", 1)
           with psycopg.connect(dsn) as conn:
               server_major = int(conn.execute("SHOW server_version_num").fetchone()[0]) // 10000
-              expected_major = int(os.environ.get("EXPECTED_POSTGRES_MAJOR", "0"))
+              expected_major = int(os.environ["POSTGRES_EXPECTED_MAJOR"])
               assert server_major == expected_major, (server_major, expected_major)
               print(f"R238 running on PostgreSQL {server_major}.")
           with psycopg.connect(dsn) as conn:
