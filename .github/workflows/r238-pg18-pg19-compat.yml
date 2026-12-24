@@ -2578,6 +2578,17 @@ jobs:
           test -s "$isolation_patch"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$isolation_patch"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$isolation_patch"
+          python - <<'PY'
+          from pathlib import Path
+
+          test_file = Path("tests/test_r221_customer_paper_control_role_postgres.py")
+          source = test_file.read_text()
+          old = '                        "worker_id": worker_id, "token": token, "expires": now + timedelta(minutes=5)})\n'
+          new = '                        "worker_id": worker_id if account == account_a else f"{worker_id}-other", "token": token, "expires": now + timedelta(minutes=5)})\n'
+          if source.count(old) != 1:
+              raise SystemExit(f"Expected one R238 queue-worker fixture anchor, found {source.count(old)}")
+          test_file.write_text(source.replace(old, new, 1))
+          PY
           cd "$TRADER_PRO_SOURCE"
           python -m py_compile \
             customer_broker_event_intake.py \
