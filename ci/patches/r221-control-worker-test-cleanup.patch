@@ -1,6 +1,15 @@
 diff --git a/tests/test_r221_customer_paper_control_role_postgres.py b/tests/test_r221_customer_paper_control_role_postgres.py
 --- a/tests/test_r221_customer_paper_control_role_postgres.py
 +++ b/tests/test_r221_customer_paper_control_role_postgres.py
+@@ -216,6 +216,10 @@
+                     )
+                     assert row.id == job_a
++                    with admin.begin() as conn:
++                        conn.execute(
++                            text("UPDATE customer_paper_sync_jobs SET lease_expires_at=:expired WHERE id=:job"),
++                            {"expired": now - timedelta(minutes=1), "job": job_a},
++                        )
+                     with pytest.raises(CustomerPaperLeaseLost):
 @@ -174,7 +174,10 @@
          finally:
              login_engine.dispose()
