@@ -2479,62 +2479,94 @@ jobs:
           print("R238 claim worker fence inserted and Python syntax verified.")
           PY
           python -m py_compile "$claim_file"
-          # Bind every post-claim queue operation to the account carried by the
-          # immutable claim result. A worker must not widen RLS to find its own row.
+          # Propagate the account UUID from the immutable claim into every
+          # lease operation. Patch each function independently; duplicate call
+          # snippets elsewhere in the module must not create ambiguous edits.
           python - <<'PY'
           from pathlib import Path
           import os
-          root = Path(os.environ["TRADER_PRO_SOURCE"])
-          queue = root / "customer_paper_sync_queue.py"
-          source = queue.read_text()
-          def once(old, new, label):
-              global source
-              count = source.count(old)
-              if count != 1:
-                  raise SystemExit(f"{label}: expected one anchor, found {count}")
-              source = source.replace(old, new, 1)
+          import re
 
-          once(
+          root = Path(os.environ["TRADER_PRO_SOURCE"])
+          queue_path = root / "customer_paper_sync_queue.py"
+          source = queue_path.read_text()
+
+          def edit_function(text, name, transform):
+              pattern = re.compile(r"^def " + re.escape(name) + r"\(.*?(?=^def |\Z)", re.M | re.S)
+              matches = list(pattern.finditer(text))
+              if len(matches) != 1:
+                  raise SystemExit(f"{name}: expected one function, found {len(matches)}")
+              old = matches[0].group(0)
+              new = transform(old)
+              if new == old:
+                  raise SystemExit(f"{name}: no change made")
+              return text[:matches[0].start()] + new + text[matches[0].end():]
+
+          def add_kwarg(fn, marker, replacement, label):
+              if fn.count(marker) != 1:
+                  raise SystemExit(f"{label}: expected one signature marker")
+              return fn.replace(marker, replacement, 1)
+
+          source = source.replace(
               "def _set_paper_worker_context(db: Session, worker_id: str) -> None:",
               "def _set_paper_worker_context(db: Session, worker_id: str, trading_account_id: uuid.UUID | None = None) -> None:",
-              "worker context signature",
+              1,
           )
-          once(
-              '        db.execute(\n            text("SELECT set_config(\'app.customer_paper_worker_id\', :worker_id, true)"),\n            {"worker_id": worker_id},\n        )',
-              '        if trading_account_id is not None and not isinstance(trading_account_id, uuid.UUID):\n            raise ValueError("Invalid Paper worker account scope")\n        db.execute(\n            text("SELECT set_config(\'app.customer_paper_worker_id\', :worker_id, true)"),\n            {"worker_id": worker_id},\n        )\n        db.execute(\n            text("SELECT set_config(\'app.customer_paper_account_id\', :account_id, true)"),\n            {"account_id": str(trading_account_id) if trading_account_id is not None else ""},\n        )',
-              "worker context account binding",
-          )
-          once(
-              "    lease_token: uuid.UUID,\n    lease_seconds: int = 600,\n    now: datetime | None = None,\n) -> None:\n    worker_id = _validate_worker_id(worker_id)",
-              "    lease_token: uuid.UUID,\n    trading_account_id: uuid.UUID | None = None,\n    lease_seconds: int = 600,\n    now: datetime | None = None,\n) -> None:\n    worker_id = _validate_worker_id(worker_id)",
-              "renew signature",
-          )
-          once("_set_paper_worker_context(db, worker_id)\n    result = db.execute(", "_set_paper_worker_context(db, worker_id, trading_account_id)\n    result = db.execute(", "renew context")
-          once(
-              "    lease_token: uuid.UUID,\n    now: datetime | None = None,\n) -> CustomerPaperSyncJobRecord:",
-              "    lease_token: uuid.UUID,\n    trading_account_id: uuid.UUID | None = None,\n    now: datetime | None = None,\n) -> CustomerPaperSyncJobRecord:",
-              "lease assertion signature",
-          )
-          once(
-              '        db.execute(text("SELECT set_config(\'app.customer_paper_worker_id\', :worker_id, true)"),\n                   {"worker_id": worker_id})',
-              '        if trading_account_id is not None and not isinstance(trading_account_id, uuid.UUID):\n            raise ValueError("Invalid Paper worker account scope")\n        db.execute(text("SELECT set_config(\'app.customer_paper_worker_id\', :worker_id, true)"),\n                   {"worker_id": worker_id})\n        db.execute(text("SELECT set_config(\'app.customer_paper_account_id\', :account_id, true)"),\n                   {"account_id": str(trading_account_id) if trading_account_id is not None else ""})',
-              "lease assertion account binding",
-          )
-          once(
-              "    lease_token: uuid.UUID,\n    captured_at: datetime,",
-              "    lease_token: uuid.UUID,\n    trading_account_id: uuid.UUID | None = None,\n    captured_at: datetime,",
-              "success signature",
-          )
-          once("_set_paper_worker_context(db, worker_id)\n    result = db.execute(", "_set_paper_worker_context(db, worker_id, trading_account_id)\n    result = db.execute(", "success context")
-          once(
-              "    lease_token: uuid.UUID,\n    failure_code: str,",
-              "    lease_token: uuid.UUID,\n    trading_account_id: uuid.UUID | None = None,\n    failure_code: str,",
-              "failure signature",
-          )
-          once("_set_paper_worker_context(db, worker_id)\n    row = db.scalar(", "_set_paper_worker_context(db, worker_id, trading_account_id)\n    row = db.scalar(", "failure context")
-          queue.write_text(source)
-          worker = root / "customer_paper_sync_worker.py"
-          source = worker.read_text()
+          context_old = '''        db.execute(
+                      text("SELECT set_config('app.customer_paper_worker_id', :worker_id, true)"),
+                      {"worker_id": worker_id},
+                  )'''
+          context_new = '''        if trading_account_id is not None and not isinstance(trading_account_id, uuid.UUID):
+                      raise ValueError("Invalid Paper worker account scope")
+                  db.execute(
+                      text("SELECT set_config('app.customer_paper_worker_id', :worker_id, true)"),
+                      {"worker_id": worker_id},
+                  )
+                  db.execute(
+                      text("SELECT set_config('app.customer_paper_account_id', :account_id, true)"),
+                      {"account_id": str(trading_account_id) if trading_account_id is not None else ""},
+                  )'''
+          if source.count(context_old) != 1:
+              raise SystemExit("worker context body anchor mismatch")
+          source = source.replace(context_old, context_new, 1)
+
+          def renew(fn):
+              fn = add_kwarg(fn, "    lease_token: uuid.UUID,\n    lease_seconds:",
+                             "    lease_token: uuid.UUID,\n    trading_account_id: uuid.UUID | None = None,\n    lease_seconds:", "renew signature")
+              return fn.replace("_set_paper_worker_context(db, worker_id)", "_set_paper_worker_context(db, worker_id, trading_account_id)", 1)
+          source = edit_function(source, "renew_customer_paper_sync_lease", renew)
+
+          def assertion(fn):
+              fn = add_kwarg(fn, "    lease_token: uuid.UUID,\n    now:",
+                             "    lease_token: uuid.UUID,\n    trading_account_id: uuid.UUID | None = None,\n    now:", "assert signature")
+              marker = '        db.execute(text("SELECT set_config(\'app.customer_paper_worker_id\', :worker_id, true)"),'
+              if fn.count(marker) != 1:
+                  raise SystemExit("assert worker GUC anchor mismatch")
+              fn = fn.replace(marker,
+                  '        if trading_account_id is not None and not isinstance(trading_account_id, uuid.UUID):\n            raise ValueError("Invalid Paper worker account scope")\n        db.execute(text("SELECT set_config(\'app.customer_paper_worker_id\', :worker_id, true)"),', 1)
+              marker2 = '        db.execute(text("SELECT set_config(\'app.customer_paper_worker_lease_token\', :lease_token, true)"),'
+              if fn.count(marker2) != 1:
+                  raise SystemExit("assert lease GUC anchor mismatch")
+              fn = fn.replace(marker2,
+                  '        db.execute(text("SELECT set_config(\'app.customer_paper_account_id\', :account_id, true)"), {"account_id": str(trading_account_id) if trading_account_id is not None else ""})\n' + marker2, 1)
+              return fn
+          source = edit_function(source, "assert_customer_paper_sync_lease", assertion)
+
+          def success(fn):
+              fn = add_kwarg(fn, "    lease_token: uuid.UUID,\n    captured_at:",
+                             "    lease_token: uuid.UUID,\n    trading_account_id: uuid.UUID | None = None,\n    captured_at:", "success signature")
+              return fn.replace("_set_paper_worker_context(db, worker_id)", "_set_paper_worker_context(db, worker_id, trading_account_id)", 1)
+          source = edit_function(source, "complete_customer_paper_sync_success", success)
+
+          def failure(fn):
+              fn = add_kwarg(fn, "    lease_token: uuid.UUID,\n    failure_code:",
+                             "    lease_token: uuid.UUID,\n    trading_account_id: uuid.UUID | None = None,\n    failure_code:", "failure signature")
+              return fn.replace("_set_paper_worker_context(db, worker_id)", "_set_paper_worker_context(db, worker_id, trading_account_id)", 1)
+          source = edit_function(source, "complete_customer_paper_sync_failure", failure)
+          queue_path.write_text(source)
+
+          worker_path = root / "customer_paper_sync_worker.py"
+          worker = worker_path.read_text()
           replacements = [
               ("lease_token=claim.lease_token, lease_seconds=lease_seconds,",
                "lease_token=claim.lease_token, trading_account_id=claim.trading_account_id, lease_seconds=lease_seconds,"),
@@ -2548,15 +2580,14 @@ jobs:
                "lease_token=claim.lease_token, trading_account_id=claim.trading_account_id, failure_code="),
           ]
           for old, new in replacements:
-              count = source.count(old)
-              if count:
-                  source = source.replace(old, new)
-          if source.count("trading_account_id=claim.trading_account_id") < 5:
-              raise SystemExit("Not all worker lease operations received the claimed account scope")
-          worker.write_text(source)
-          compile(queue.read_text(), str(queue), "exec")
-          compile(source, str(worker), "exec")
-          print("R238 worker lease operations now bind account scope from the verified claim.")
+              count = worker.count(old)
+              if count != 1:
+                  raise SystemExit(f"worker call-site anchor expected once, found {count}: {old[:70]}")
+              worker = worker.replace(old, new, 1)
+          worker_path.write_text(worker)
+          compile(source, str(queue_path), "exec")
+          compile(worker, str(worker_path), "exec")
+          print("R238 account scope propagated through all five worker lease call sites.")
           PY
           python -m py_compile "$claim_file" "$TRADER_PRO_SOURCE/customer_paper_sync_worker.py"
           # Customer runtime deliberately has no quarantine-table grant; remove the dormant SELECT policy from the reconstructed migration.
