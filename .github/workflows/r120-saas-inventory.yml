@@ -6,6 +6,8 @@ on:
       - ci/r120-saas-readiness
       - ci/r227-worker-instance-principals
       - integration/nautilus-engine-boundary
+      - test/r238-customer-account-isolation-browser
+      - fix/r238-account-switch-clear-stale-data
       - feat/broker-event-account-quarantine
     paths:
       - 'ci/patches/**'
@@ -2612,6 +2614,40 @@ jobs:
           # Fail closed if the customer UI no longer guards stale account responses.
           grep -q 'const accountLoadVersion = useRef(0);' "$TRADER_PRO_SOURCE/customer_frontend/src/main.tsx"
           grep -q 'if (requestVersion !== accountLoadVersion.current) return;' "$TRADER_PRO_SOURCE/customer_frontend/src/main.tsx"
+          clear_patch="$GITHUB_WORKSPACE/ci/patches/r238-customer-frontend-clear-stale-account-data.patch"
+          test -s "$clear_patch"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$clear_patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$clear_patch"
+          grep -q 'setPositions(\[\]); setOrders(\[\]); setEquity(\[\]);' "$TRADER_PRO_SOURCE/customer_frontend/src/main.tsx"
+          grep -q 'accountLoadVersion.current += 1;' "$TRADER_PRO_SOURCE/customer_frontend/src/main.tsx"
+          # Compile the exact customer frontend after both R238 UI patches.
+          cd "$TRADER_PRO_SOURCE/customer_frontend"
+          npm run typecheck
+          npm run build
+          test -s dist/index.html
+          cd "$TRADER_PRO_SOURCE"
+      - name: Run real-browser R238 account isolation regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check pytest pytest-asyncio playwright
+          python -m playwright install --with-deps chromium
+          cd "$TRADER_PRO_SOURCE/customer_frontend"
+          # The production index references /customer-assets/assets/*; serve the
+          # same URL layout used by the customer host instead of exposing dist at /.
+          webroot="$RUNNER_TEMP/r238-browser-webroot"
+          mkdir -p "$webroot/customer-assets"
+          cp dist/index.html "$webroot/index.html"
+          ln -s "$PWD/dist/assets" "$webroot/customer-assets/assets"
+          python -m http.server 4173 --directory "$webroot" > "$RUNNER_TEMP/r238-browser-http.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 50); do
+            if curl --fail --silent http://127.0.0.1:4173/ > /dev/null; then break; fi
+            sleep 0.2
+          done
+          curl --fail --silent http://127.0.0.1:4173/ > /dev/null
+          python -m pytest -q "$GITHUB_WORKSPACE/ci/r238-browser/test_r238_customer_account_isolation_browser.py"
           isolation_patch="$GITHUB_WORKSPACE/ci/r238-postgres-isolation-test.patch"
           test -s "$isolation_patch"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$isolation_patch"
