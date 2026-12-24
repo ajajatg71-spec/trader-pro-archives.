@@ -2473,7 +2473,7 @@ jobs:
           if source.count(addition) > 1:
               raise SystemExit(f"R238 claim fence count is {source.count(addition)}, expected at most one")
           if addition not in source:
-              source = source.replace(anchor, anchor + "\\n" + addition, 1)
+              source = source.replace(anchor, anchor + "\n" + addition, 1)
               path.write_text(source)
           compile(source, str(path), "exec")
           print("R238 claim worker fence inserted and Python syntax verified.")
