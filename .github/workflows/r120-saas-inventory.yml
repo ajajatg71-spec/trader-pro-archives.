@@ -2633,7 +2633,13 @@ jobs:
           python -m pip install --disable-pip-version-check pytest pytest-asyncio playwright
           python -m playwright install --with-deps chromium
           cd "$TRADER_PRO_SOURCE/customer_frontend"
-          python -m http.server 4173 --directory dist > "$RUNNER_TEMP/r238-browser-http.log" 2>&1 &
+          # The production index references /customer-assets/assets/*; serve the
+          # same URL layout used by the customer host instead of exposing dist at /.
+          webroot="$RUNNER_TEMP/r238-browser-webroot"
+          mkdir -p "$webroot/customer-assets"
+          cp dist/index.html "$webroot/index.html"
+          ln -s "$PWD/dist/assets" "$webroot/customer-assets/assets"
+          python -m http.server 4173 --directory "$webroot" > "$RUNNER_TEMP/r238-browser-http.log" 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 50); do
