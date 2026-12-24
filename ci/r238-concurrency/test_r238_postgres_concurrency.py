@@ -162,7 +162,6 @@ def test_r238_postgres_event_racing_sync_completion_preserves_followup_sync():
                 job_id=job_id,
                 worker_id=worker,
                 lease_token=lease_token,
-                trading_account_id=account_id,
                 captured_at=datetime.now(timezone.utc),
                 positions_saved=0,
                 orders_seen=1,
