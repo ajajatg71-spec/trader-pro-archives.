@@ -2483,7 +2483,8 @@ jobs:
           # immutable claim result. A worker must not widen RLS to find its own row.
           python - <<'PY'
           from pathlib import Path
-          root = Path("$TRADER_PRO_SOURCE")
+          import os
+          root = Path(os.environ["TRADER_PRO_SOURCE"])
           queue = root / "customer_paper_sync_queue.py"
           source = queue.read_text()
           def once(old, new, label):
