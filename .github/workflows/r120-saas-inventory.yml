@@ -2479,6 +2479,85 @@ jobs:
           print("R238 claim worker fence inserted and Python syntax verified.")
           PY
           python -m py_compile "$claim_file"
+          # Bind every post-claim queue operation to the account carried by the
+          # immutable claim result. A worker must not widen RLS to find its own row.
+          python - <<'PY'
+          from pathlib import Path
+          root = Path("$TRADER_PRO_SOURCE")
+          queue = root / "customer_paper_sync_queue.py"
+          source = queue.read_text()
+          def once(old, new, label):
+              global source
+              count = source.count(old)
+              if count != 1:
+                  raise SystemExit(f"{label}: expected one anchor, found {count}")
+              source = source.replace(old, new, 1)
+
+          once(
+              "def _set_paper_worker_context(db: Session, worker_id: str) -> None:",
+              "def _set_paper_worker_context(db: Session, worker_id: str, trading_account_id: uuid.UUID | None = None) -> None:",
+              "worker context signature",
+          )
+          once(
+              '        db.execute(\n            text("SELECT set_config(\'app.customer_paper_worker_id\', :worker_id, true)"),\n            {"worker_id": worker_id},\n        )',
+              '        if trading_account_id is not None and not isinstance(trading_account_id, uuid.UUID):\n            raise ValueError("Invalid Paper worker account scope")\n        db.execute(\n            text("SELECT set_config(\'app.customer_paper_worker_id\', :worker_id, true)"),\n            {"worker_id": worker_id},\n        )\n        db.execute(\n            text("SELECT set_config(\'app.customer_paper_account_id\', :account_id, true)"),\n            {"account_id": str(trading_account_id) if trading_account_id is not None else ""},\n        )',
+              "worker context account binding",
+          )
+          once(
+              "    lease_token: uuid.UUID,\n    lease_seconds: int = 600,\n    now: datetime | None = None,\n) -> None:\n    worker_id = _validate_worker_id(worker_id)",
+              "    lease_token: uuid.UUID,\n    trading_account_id: uuid.UUID | None = None,\n    lease_seconds: int = 600,\n    now: datetime | None = None,\n) -> None:\n    worker_id = _validate_worker_id(worker_id)",
+              "renew signature",
+          )
+          once("_set_paper_worker_context(db, worker_id)\n    result = db.execute(", "_set_paper_worker_context(db, worker_id, trading_account_id)\n    result = db.execute(", "renew context")
+          once(
+              "    lease_token: uuid.UUID,\n    now: datetime | None = None,\n) -> CustomerPaperSyncJobRecord:",
+              "    lease_token: uuid.UUID,\n    trading_account_id: uuid.UUID | None = None,\n    now: datetime | None = None,\n) -> CustomerPaperSyncJobRecord:",
+              "lease assertion signature",
+          )
+          once(
+              '        db.execute(text("SELECT set_config(\'app.customer_paper_worker_id\', :worker_id, true)"),\n                   {"worker_id": worker_id})',
+              '        if trading_account_id is not None and not isinstance(trading_account_id, uuid.UUID):\n            raise ValueError("Invalid Paper worker account scope")\n        db.execute(text("SELECT set_config(\'app.customer_paper_worker_id\', :worker_id, true)"),\n                   {"worker_id": worker_id})\n        db.execute(text("SELECT set_config(\'app.customer_paper_account_id\', :account_id, true)"),\n                   {"account_id": str(trading_account_id) if trading_account_id is not None else ""})',
+              "lease assertion account binding",
+          )
+          once(
+              "    lease_token: uuid.UUID,\n    captured_at: datetime,",
+              "    lease_token: uuid.UUID,\n    trading_account_id: uuid.UUID | None = None,\n    captured_at: datetime,",
+              "success signature",
+          )
+          once("_set_paper_worker_context(db, worker_id)\n    result = db.execute(", "_set_paper_worker_context(db, worker_id, trading_account_id)\n    result = db.execute(", "success context")
+          once(
+              "    lease_token: uuid.UUID,\n    failure_code: str,",
+              "    lease_token: uuid.UUID,\n    trading_account_id: uuid.UUID | None = None,\n    failure_code: str,",
+              "failure signature",
+          )
+          once("_set_paper_worker_context(db, worker_id)\n    row = db.scalar(", "_set_paper_worker_context(db, worker_id, trading_account_id)\n    row = db.scalar(", "failure context")
+          queue.write_text(source)
+          worker = root / "customer_paper_sync_worker.py"
+          source = worker.read_text()
+          replacements = [
+              ("lease_token=claim.lease_token, lease_seconds=lease_seconds,",
+               "lease_token=claim.lease_token, trading_account_id=claim.trading_account_id, lease_seconds=lease_seconds,"),
+              ("lease_token=claim.lease_token,\n            )",
+               "lease_token=claim.lease_token, trading_account_id=claim.trading_account_id,\n            )"),
+              ("lease_token=claim.lease_token,\n                        failure_code=",
+               "lease_token=claim.lease_token, trading_account_id=claim.trading_account_id,\n                        failure_code="),
+              ("lease_token=claim.lease_token, captured_at=captured_at,",
+               "lease_token=claim.lease_token, trading_account_id=claim.trading_account_id, captured_at=captured_at,"),
+              ("lease_token=claim.lease_token, failure_code=",
+               "lease_token=claim.lease_token, trading_account_id=claim.trading_account_id, failure_code="),
+          ]
+          for old, new in replacements:
+              count = source.count(old)
+              if count:
+                  source = source.replace(old, new)
+          if source.count("trading_account_id=claim.trading_account_id") < 5:
+              raise SystemExit("Not all worker lease operations received the claimed account scope")
+          worker.write_text(source)
+          compile(queue.read_text(), str(queue), "exec")
+          compile(source, str(worker), "exec")
+          print("R238 worker lease operations now bind account scope from the verified claim.")
+          PY
+          python -m py_compile "$claim_file" "$TRADER_PRO_SOURCE/customer_paper_sync_worker.py"
           # Customer runtime deliberately has no quarantine-table grant; remove the dormant SELECT policy from the reconstructed migration.
           migration="$TRADER_PRO_SOURCE/alembic/versions/f238b3e4c901_account_bound_broker_event_quarantine.py"
           sed -i '/CREATE POLICY r238_customer_quarantine_read ON public.broker_event_quarantine/d' "$migration"
