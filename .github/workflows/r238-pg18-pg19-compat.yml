@@ -2578,6 +2578,7 @@ jobs:
           test -s "$isolation_patch"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$isolation_patch"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$isolation_patch"
+          cd "$TRADER_PRO_SOURCE"
           python - <<'PY'
           from pathlib import Path
 
@@ -2589,7 +2590,6 @@ jobs:
               raise SystemExit(f"Expected one R238 queue-worker fixture anchor, found {source.count(old)}")
           test_file.write_text(source.replace(old, new, 1))
           PY
-          cd "$TRADER_PRO_SOURCE"
           python -m py_compile \
             customer_broker_event_intake.py \
             customer_paper_sync_queue.py \
