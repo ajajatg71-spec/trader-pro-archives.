@@ -1480,8 +1480,8 @@ jobs:
             base64 --decode "$encoded" > "$compressed"
             gzip --test "$compressed"
             gzip -dc "$compressed" > "$decoded"
-            patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$decoded"
-            patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$decoded"
+            patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --exclude=tests/test_r221_customer_paper_control_role_postgres.py --input="$decoded"
+            patch --directory="$TRADER_PRO_SOURCE" --strip=1 --exclude=tests/test_r221_customer_paper_control_role_postgres.py --input="$decoded"
           done
           r228_patch="$GITHUB_WORKSPACE/ci/patches/r228-external-sink-hardening.patch"
           test -s "$r228_patch"
