@@ -1373,6 +1373,8 @@ jobs:
           printf "1f4185eb8319ed3cb74fd971b8f5a5ac07ba573315703c4478bc1c8dcdca79a9  %s\n" "$manifest_patch" | sha256sum --check -
           patch --dry-run --strip=1 --input="$manifest_patch"
           patch --strip=1 --input="$manifest_patch"
+          # Pin the fixed Vite 6 line and regenerate the lockfile before clean install.
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save-exact vite@6.4.6
           npm ci
           npm run typecheck
           npm run build
