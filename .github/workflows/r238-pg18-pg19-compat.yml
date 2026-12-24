@@ -1470,8 +1470,41 @@ jobs:
           base64 --decode "$encoded" > "$gzip_file"
           gzip --test "$gzip_file"
           gzip -dc "$gzip_file" > "$patch_file"
-          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --exclude=tests/test_r221_customer_paper_control_role_postgres.py --input="$patch_file"
-          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --exclude=tests/test_r221_customer_paper_control_role_postgres.py --input="$patch_file"
+          filtered_patch="$RUNNER_TEMP/r227-worker-instance-principal.filtered.patch"
+          python - "$patch_file" "$filtered_patch" <<'PY'
+          import pathlib, sys
+          source, destination = map(pathlib.Path, sys.argv[1:])
+          lines = source.read_text().splitlines(keepends=True)
+          chunks, prefix, current = [], [], []
+          for line in lines:
+              if line.startswith("diff --git "):
+                  if current:
+                      chunks.append(current)
+                  elif prefix:
+                      chunks.append(prefix)
+                      prefix = []
+                  current = [line]
+              elif current:
+                  current.append(line)
+              else:
+                  prefix.append(line)
+          if current:
+              chunks.append(current)
+          kept, removed = [], 0
+          for chunk in chunks:
+              header = chunk[0] if chunk else ""
+              if "tests/test_r221_customer_paper_control_role_postgres.py" in header:
+                  removed += 1
+              else:
+                  kept.extend(chunk)
+          if removed != 1:
+              raise SystemExit(f"Expected exactly one R221 test-file diff to exclude; found {removed}")
+          if not any(line.startswith("@@ ") for line in kept):
+              raise SystemExit("Filtered R227 patch has no hunks; refusing empty application")
+          destination.write_text("".join(kept))
+          PY
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$filtered_patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$filtered_patch"
           for patch_name in email-runtime-scope email-role-probe email-rls-probe worker-script-paths postgres-format-bind-casts worker-principal-rotation worker-principal-rotation-test; do
             encoded="$GITHUB_WORKSPACE/ci/patches/r227-$patch_name.patch.gz.b64"
             test -s "$encoded"
