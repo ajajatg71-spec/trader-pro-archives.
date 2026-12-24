@@ -6,6 +6,7 @@ on:
       - ci/r120-saas-readiness
       - ci/r227-worker-instance-principals
       - integration/nautilus-engine-boundary
+      - fix/r224-vite-critical-cve-2026-140097
       - feat/broker-event-account-quarantine
     paths:
       - 'ci/patches/**'
