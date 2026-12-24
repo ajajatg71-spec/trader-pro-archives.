@@ -1480,8 +1480,42 @@ jobs:
             base64 --decode "$encoded" > "$compressed"
             gzip --test "$compressed"
             gzip -dc "$compressed" > "$decoded"
-            patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --exclude=tests/test_r221_customer_paper_control_role_postgres.py --input="$decoded"
-            patch --directory="$TRADER_PRO_SOURCE" --strip=1 --exclude=tests/test_r221_customer_paper_control_role_postgres.py --input="$decoded"
+            filtered="$RUNNER_TEMP/r227-$patch_name.filtered.patch"
+            python - "$decoded" "$filtered" <<'PY'
+          import pathlib, sys
+          source, destination = map(pathlib.Path, sys.argv[1:])
+          lines = source.read_text().splitlines(keepends=True)
+          chunks, prefix, current = [], [], []
+          for line in lines:
+              if line.startswith("diff --git "):
+                  if current:
+                      chunks.append(current)
+                  elif prefix:
+                      chunks.append(prefix)
+                      prefix = []
+                  current = [line]
+              elif current:
+                  current.append(line)
+              else:
+                  prefix.append(line)
+          if current:
+              chunks.append(current)
+          kept, removed = [], 0
+          for chunk in chunks:
+              header = chunk[0] if chunk else ""
+              if "tests/test_r221_customer_paper_control_role_postgres.py" in header:
+                  removed += 1
+              else:
+                  kept.extend(chunk)
+          if removed != 1:
+              raise SystemExit(f"Expected exactly one R221 test-file diff to exclude; found {removed}")
+          if not any(line.startswith("@@ ") for line in kept):
+              raise SystemExit("Filtered R227 patch has no hunks; refusing empty application")
+          destination.write_text("".join(kept))
+          print(f"Filtered exactly {removed} R221 test-file diff from {source.name}")
+          PY
+            patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$filtered"
+            patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$filtered"
           done
           r228_patch="$GITHUB_WORKSPACE/ci/patches/r228-external-sink-hardening.patch"
           test -s "$r228_patch"
