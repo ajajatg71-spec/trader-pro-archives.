@@ -32,7 +32,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          response="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/r120-saas-inventory.yml/runs?branch=${GITHUB_REF_NAME}&status=completed&per_page=20")"
+          response="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/r120-saas-inventory.yml/runs?branch=ci/r120-saas-readiness&status=completed&per_page=20")"
           run_json="$(printf '%s' "$response" | jq -c '[.workflow_runs[] | select(.conclusion == "success")][0] // empty')"
           run_id="$(printf '%s' "$run_json" | jq -r '.id // empty')"
           run_sha="$(printf '%s' "$run_json" | jq -r '.head_sha // empty')"
