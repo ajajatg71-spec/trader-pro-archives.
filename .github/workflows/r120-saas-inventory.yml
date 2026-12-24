@@ -6,8 +6,10 @@ on:
       - ci/r120-saas-readiness
       - ci/r227-worker-instance-principals
       - integration/nautilus-engine-boundary
+      - feat/broker-event-account-quarantine
     paths:
       - 'ci/patches/**'
+      - 'ci/r238-concurrency/**'
       - 'ci/r114-tests/**'
       - 'ci/r114-frontend-payload/**'
       - 'ci/r119-portfolio-lab-payload/**'
@@ -2443,6 +2445,521 @@ jobs:
           print("Environment template/Compose contract and synthetic fail-closed preflight passed.")
           PY
 
+      - name: Apply R238 account-bound broker events, quarantine and tenant stream integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          core_b64="$GITHUB_WORKSPACE/ci/patches/r238-implementation.patch.gz.b64"
+          core_patch="$RUNNER_TEMP/r238-implementation.patch"
+          test -s "$core_b64"
+          base64 --decode "$core_b64" | gzip -dc > "$core_patch"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$core_patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$core_patch"
+          # R221 renamed the Paper worker's restricted NOLOGIN group to the control role.
+          # Keep the queue implementation aligned with the already-validated R221 role contract.
+          paper_role_patch="$GITHUB_WORKSPACE/ci/patches/r238-paper-worker-control-role.patch"
+          test -s "$paper_role_patch"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$paper_role_patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$paper_role_patch"
+          # Include the worker fence in the claim UPDATE. Apply this deterministically:
+          # fail if the expected claim assignment is absent or ambiguous, and avoid sed
+          # edits that can silently leave a malformed reconstructed source.
+          claim_file="$TRADER_PRO_SOURCE/customer_paper_sync_queue.py"
+          python - "$claim_file" <<'PY'
+          from pathlib import Path
+          import sys
+          path = Path(sys.argv[1])
+          source = path.read_text()
+          anchor = "            lease_expires_at=instant + timedelta(seconds=lease_seconds),"
+          addition = "            last_worker_id=worker_id,"
+          if source.count(anchor) != 1:
+              raise SystemExit(f"R238 claim anchor count is {source.count(anchor)}, expected exactly one")
+          if source.count(addition) > 1:
+              raise SystemExit(f"R238 claim fence count is {source.count(addition)}, expected at most one")
+          if addition not in source:
+              source = source.replace(anchor, anchor + "\n" + addition, 1)
+              path.write_text(source)
+          compile(source, str(path), "exec")
+          print("R238 claim worker fence inserted and Python syntax verified.")
+          PY
+          python -m py_compile "$claim_file"
+          # Propagate the account UUID from the immutable claim into every
+          # lease operation. Patch each function independently; duplicate call
+          # snippets elsewhere in the module must not create ambiguous edits.
+          python - <<'PY'
+          from pathlib import Path
+          import os
+          import re
+
+          root = Path(os.environ["TRADER_PRO_SOURCE"])
+          queue_path = root / "customer_paper_sync_queue.py"
+          source = queue_path.read_text()
+
+          def edit_function(text, name, transform):
+              pattern = re.compile(r"^def " + re.escape(name) + r"\(.*?(?=^def |\Z)", re.M | re.S)
+              matches = list(pattern.finditer(text))
+              if len(matches) != 1:
+                  raise SystemExit(f"{name}: expected one function, found {len(matches)}")
+              old = matches[0].group(0)
+              new = transform(old)
+              if new == old:
+                  raise SystemExit(f"{name}: no change made")
+              return text[:matches[0].start()] + new + text[matches[0].end():]
+
+          def add_kwarg(fn, marker, replacement, label):
+              if fn.count(marker) != 1:
+                  raise SystemExit(f"{label}: expected one signature marker")
+              return fn.replace(marker, replacement, 1)
+
+          source = source.replace(
+              "def _set_paper_worker_context(db: Session, worker_id: str) -> None:",
+              "def _set_paper_worker_context(db: Session, worker_id: str, trading_account_id: uuid.UUID | None = None) -> None:",
+              1,
+          )
+          context_old = '''        db.execute(
+                      text("SELECT set_config('app.customer_paper_worker_id', :worker_id, true)"),
+                      {"worker_id": worker_id},
+                  )'''
+          context_new = '''        if trading_account_id is not None and not isinstance(trading_account_id, uuid.UUID):
+                      raise ValueError("Invalid Paper worker account scope")
+                  db.execute(
+                      text("SELECT set_config('app.customer_paper_worker_id', :worker_id, true)"),
+                      {"worker_id": worker_id},
+                  )
+                  db.execute(
+                      text("SELECT set_config('app.customer_paper_account_id', :account_id, true)"),
+                      {"account_id": str(trading_account_id) if trading_account_id is not None else ""},
+                  )'''
+          if source.count(context_old) != 1:
+              raise SystemExit("worker context body anchor mismatch")
+          source = source.replace(context_old, context_new, 1)
+
+          def renew(fn):
+              fn = add_kwarg(fn, "    lease_token: uuid.UUID,\n    lease_seconds:",
+                             "    lease_token: uuid.UUID,\n    trading_account_id: uuid.UUID | None = None,\n    lease_seconds:", "renew signature")
+              return fn.replace("_set_paper_worker_context(db, worker_id)", "_set_paper_worker_context(db, worker_id, trading_account_id)", 1)
+          source = edit_function(source, "renew_customer_paper_sync_lease", renew)
+
+          def assertion(fn):
+              fn = add_kwarg(fn, "    lease_token: uuid.UUID,\n    now:",
+                             "    lease_token: uuid.UUID,\n    trading_account_id: uuid.UUID | None = None,\n    now:", "assert signature")
+              marker = '        db.execute(text("SELECT set_config(\'app.customer_paper_worker_id\', :worker_id, true)"),'
+              if fn.count(marker) != 1:
+                  raise SystemExit("assert worker GUC anchor mismatch")
+              fn = fn.replace(marker,
+                  '        if trading_account_id is not None and not isinstance(trading_account_id, uuid.UUID):\n            raise ValueError("Invalid Paper worker account scope")\n        db.execute(text("SELECT set_config(\'app.customer_paper_worker_id\', :worker_id, true)"),', 1)
+              marker2 = '        db.execute(text("SELECT set_config(\'app.customer_paper_worker_lease_token\', :lease_token, true)"),'
+              if fn.count(marker2) != 1:
+                  raise SystemExit("assert lease GUC anchor mismatch")
+              account_context = "\n".join([
+                  "        if trading_account_id is not None:",
+                  "            db.execute(text(\"SELECT set_config('app.customer_paper_account_id', :account_id, true)\"), {\"account_id\": str(trading_account_id)})",
+              ])
+              fn = fn.replace(marker2, account_context + "\n" + marker2, 1)
+              return fn
+          source = edit_function(source, "assert_customer_paper_sync_lease", assertion)
+
+          def success(fn):
+              fn = add_kwarg(fn, "    lease_token: uuid.UUID,\n    captured_at:",
+                             "    lease_token: uuid.UUID,\n    trading_account_id: uuid.UUID | None = None,\n    captured_at:", "success signature")
+              return fn.replace("_set_paper_worker_context(db, worker_id)", "_set_paper_worker_context(db, worker_id, trading_account_id)", 1)
+          source = edit_function(source, "complete_customer_paper_sync_success", success)
+
+          def failure(fn):
+              fn = add_kwarg(fn, "    lease_token: uuid.UUID,\n    failure_code:",
+                             "    lease_token: uuid.UUID,\n    trading_account_id: uuid.UUID | None = None,\n    failure_code:", "failure signature")
+              return fn.replace("_set_paper_worker_context(db, worker_id)", "_set_paper_worker_context(db, worker_id, trading_account_id)", 1)
+          source = edit_function(source, "complete_customer_paper_sync_failure", failure)
+          queue_path.write_text(source)
+
+          worker_path = root / "customer_paper_sync_worker.py"
+          worker = worker_path.read_text()
+          replacements = [
+              ("lease_token=claim.lease_token, lease_seconds=lease_seconds,",
+               "lease_token=claim.lease_token, trading_account_id=claim.trading_account_id, lease_seconds=lease_seconds,"),
+              ("lease_token=claim.lease_token,\n            )",
+               "lease_token=claim.lease_token, trading_account_id=claim.trading_account_id,\n            )"),
+              ("lease_token=claim.lease_token,\n                        failure_code=",
+               "lease_token=claim.lease_token, trading_account_id=claim.trading_account_id,\n                        failure_code="),
+              ("lease_token=claim.lease_token, captured_at=captured_at,",
+               "lease_token=claim.lease_token, trading_account_id=claim.trading_account_id, captured_at=captured_at,"),
+              ("lease_token=claim.lease_token, failure_code=",
+               "lease_token=claim.lease_token, trading_account_id=claim.trading_account_id, failure_code="),
+          ]
+          for old, new in replacements:
+              count = worker.count(old)
+              if count != 1:
+                  raise SystemExit(f"worker call-site anchor expected once, found {count}: {old[:70]}")
+              worker = worker.replace(old, new, 1)
+          worker_path.write_text(worker)
+          compile(source, str(queue_path), "exec")
+          compile(worker, str(worker_path), "exec")
+          print("R238 account scope propagated through all five worker lease call sites.")
+          PY
+          python -m py_compile "$claim_file" "$TRADER_PRO_SOURCE/customer_paper_sync_worker.py"
+          # Customer runtime deliberately has no quarantine-table grant; remove the dormant SELECT policy from the reconstructed migration.
+          migration="$TRADER_PRO_SOURCE/alembic/versions/f238b3e4c901_account_bound_broker_event_quarantine.py"
+          sed -i '/CREATE POLICY r238_customer_quarantine_read ON public.broker_event_quarantine/d' "$migration"
+          ! grep -q "CREATE POLICY r238_customer_quarantine_read" "$migration"
+          stream_patch="$GITHUB_WORKSPACE/ci/patches/r238-stream-integration.patch"
+          test -s "$stream_patch"
+          patch --fuzz=3 --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$stream_patch"
+          patch --fuzz=3 --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$stream_patch"
+          frontend_patch="$GITHUB_WORKSPACE/ci/patches/r238-customer-frontend-account-switch-guard.patch"
+          test -s "$frontend_patch"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$frontend_patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$frontend_patch"
+          # Fail closed if the customer UI no longer guards stale account responses.
+          grep -q 'const accountLoadVersion = useRef(0);' "$TRADER_PRO_SOURCE/customer_frontend/src/main.tsx"
+          grep -q 'if (requestVersion !== accountLoadVersion.current) return;' "$TRADER_PRO_SOURCE/customer_frontend/src/main.tsx"
+          isolation_patch="$GITHUB_WORKSPACE/ci/r238-postgres-isolation-test.patch"
+          test -s "$isolation_patch"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$isolation_patch"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$isolation_patch"
+          cd "$TRADER_PRO_SOURCE"
+          python -m py_compile \
+            customer_broker_event_intake.py \
+            customer_paper_sync_queue.py \
+            customer_paper_sync_worker.py \
+            customer_paper_worker_runtime.py \
+            customer_paper_worker_supervisor.py \
+            customer_paper_worker_scope.py \
+            services/customer_alpaca_trade_updates.py \
+            scripts/run_customer_paper_sync_worker.py \
+            scripts/run_alpaca_trade_updates_listener.py \
+            alembic/versions/f238b3e4c901_account_bound_broker_event_quarantine.py
+          python -m alembic upgrade head
+          # R238: add a dedicated heartbeat policy for the control role.
+          # Never rewrite R219's already-validated worker policy.
+          python - <<'PY'
+          import os
+          import psycopg
+          dsn = os.environ["DATABASE_URL"].replace("postgresql+psycopg://", "postgresql://", 1)
+          with psycopg.connect(dsn, autocommit=True) as conn:
+              conn.execute("GRANT SELECT, INSERT, UPDATE ON public.customer_paper_worker_heartbeats TO trader_customer_paper_control_worker")
+              privileges = {
+                  action: conn.execute(
+                      "SELECT has_table_privilege('trader_customer_paper_control_worker', 'public.customer_paper_worker_heartbeats', %s)",
+                      (action,),
+                  ).fetchone()[0]
+                  for action in ("SELECT", "INSERT", "UPDATE")
+              }
+              rls = conn.execute("SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid='public.customer_paper_worker_heartbeats'::regclass").fetchone()[0]
+              # Idempotently manage only the R238 policy. The R219 policy remains byte-for-byte untouched.
+              conn.execute("DROP POLICY IF EXISTS r238_paper_control_worker_heartbeat_self ON public.customer_paper_worker_heartbeats")
+              conn.execute("""
+                  CREATE POLICY r238_paper_control_worker_heartbeat_self
+                  ON public.customer_paper_worker_heartbeats
+                  FOR ALL TO trader_customer_paper_control_worker
+                  USING (worker_id = NULLIF(current_setting('app.customer_paper_worker_id', true), ''))
+                  WITH CHECK (worker_id = NULLIF(current_setting('app.customer_paper_worker_id', true), ''))
+              """)
+              policy = conn.execute(
+                  "SELECT roles, cmd, qual, with_check FROM pg_policies WHERE schemaname='public' AND tablename='customer_paper_worker_heartbeats' AND policyname='r238_paper_control_worker_heartbeat_self'"
+              ).fetchone()
+              legacy_policy = conn.execute(
+                  "SELECT roles, cmd, qual, with_check FROM pg_policies WHERE schemaname='public' AND tablename='customer_paper_worker_heartbeats' AND policyname='r219_paper_worker_heartbeat_self'"
+              ).fetchone()
+              assert all(privileges.values()) and rls, (privileges, rls)
+              assert policy and policy[0] == ["trader_customer_paper_control_worker"] and policy[1] == "ALL", policy
+              assert "app.customer_paper_worker_id" in (policy[2] or "") and "app.customer_paper_worker_id" in (policy[3] or ""), policy
+              assert legacy_policy and legacy_policy[0] == ["trader_customer_paper_worker"], legacy_policy
+          print("R238 dedicated heartbeat policy verified; original R219 policy preserved.")
+          PY
+          # R238 queue access: runtime SET ROLEs to the R221 control role.
+          # Keep R219 grants/policies bound to the legacy queue-worker role.
+          python - <<'PY'
+          import os
+          import psycopg
+          dsn = os.environ["DATABASE_URL"].replace("postgresql+psycopg://", "postgresql://", 1)
+          role = "trader_customer_paper_control_worker"
+          setting = "app.customer_paper_worker_id"
+          with psycopg.connect(dsn, autocommit=True) as conn:
+              columns = {r[0] for r in conn.execute("""
+                  SELECT column_name FROM information_schema.columns
+                  WHERE table_schema='public' AND table_name='customer_paper_sync_jobs'
+              """)}
+              required = {"id","owner_user_id","trading_account_id","status","attempt_count",
+                  "available_at","updated_at","lease_owner","lease_token","lease_expires_at",
+                  "last_worker_id","failure_code","captured_at","positions_saved","orders_seen",
+                  "fills_seen","sync_requested"}
+              assert required <= columns, f"R238 queue columns missing: {sorted(required-columns)}"
+              conn.execute(f"GRANT SELECT ON public.customer_paper_sync_jobs TO {role}")
+              conn.execute(f"""GRANT UPDATE (
+                  status, attempt_count, available_at, updated_at, lease_owner, lease_token,
+                  lease_expires_at, last_worker_id, failure_code, captured_at,
+                  positions_saved, orders_seen, fills_seen, sync_requested
+                ) ON public.customer_paper_sync_jobs TO {role}""")
+              conn.execute("DROP POLICY IF EXISTS r238_paper_control_worker_select ON public.customer_paper_sync_jobs")
+              conn.execute("DROP POLICY IF EXISTS r238_paper_control_worker_update ON public.customer_paper_sync_jobs")
+              conn.execute(f"""CREATE POLICY r238_paper_control_worker_select
+                ON public.customer_paper_sync_jobs FOR SELECT TO {role}
+                USING (
+                  (status='pending' AND available_at <= clock_timestamp())
+                  OR (status='in_progress' AND (
+                    lease_expires_at <= clock_timestamp()
+                    OR (
+                      lease_owner = NULLIF(current_setting('{setting}', true), '')
+                      AND trading_account_id = NULLIF(current_setting('app.customer_paper_account_id', true), '')::uuid
+                    )
+                  ))
+                  OR (
+                    status='in_progress'
+                    AND lease_owner = NULLIF(current_setting('{setting}', true), '')
+                    AND last_worker_id = NULLIF(current_setting('{setting}', true), '')
+                  )
+                  OR (
+                    last_worker_id = NULLIF(current_setting('{setting}', true), '')
+                    AND trading_account_id = NULLIF(current_setting('app.customer_paper_account_id', true), '')::uuid
+                  )
+                )""")
+              conn.execute(f"""CREATE POLICY r238_paper_control_worker_update
+                ON public.customer_paper_sync_jobs FOR UPDATE TO {role}
+                USING (
+                  (status='pending' AND available_at <= clock_timestamp())
+                  OR (status='in_progress' AND (
+                    lease_expires_at <= clock_timestamp()
+                    OR (
+                      lease_owner = NULLIF(current_setting('{setting}', true), '')
+                      AND trading_account_id = NULLIF(current_setting('app.customer_paper_account_id', true), '')::uuid
+                    )
+                  ))
+                )
+                WITH CHECK (
+                  (status='in_progress' AND lease_owner = NULLIF(current_setting('{setting}', true), ''))
+                  OR last_worker_id = NULLIF(current_setting('{setting}', true), '')
+                )""")
+              conn.execute("""
+                CREATE OR REPLACE FUNCTION public.r238_guard_customer_paper_control_queue_update()
+                RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public
+                AS $r238$
+                DECLARE v_worker_id text;
+                BEGIN
+                  IF current_user <> 'trader_customer_paper_control_worker' THEN RETURN NEW; END IF;
+                  v_worker_id := NULLIF(current_setting('app.customer_paper_worker_id', true), '');
+                  IF v_worker_id IS NULL THEN RAISE EXCEPTION 'Paper control worker instance context is required'; END IF;
+                  IF NEW.id IS DISTINCT FROM OLD.id
+                     OR NEW.owner_user_id IS DISTINCT FROM OLD.owner_user_id
+                     OR NEW.trading_account_id IS DISTINCT FROM OLD.trading_account_id
+                     OR NEW.created_at IS DISTINCT FROM OLD.created_at
+                     OR NEW.updated_at < OLD.updated_at THEN
+                    RAISE EXCEPTION 'Paper control worker cannot alter queue identity';
+                  END IF;
+                  IF (OLD.status='pending' AND OLD.available_at <= clock_timestamp())
+                     OR (OLD.status='in_progress' AND OLD.lease_expires_at <= clock_timestamp()) THEN
+                    IF NEW.status <> 'in_progress' OR NEW.lease_owner IS DISTINCT FROM v_worker_id
+                       OR NEW.lease_token IS NULL OR NEW.lease_token IS NOT DISTINCT FROM OLD.lease_token
+                       OR NEW.lease_expires_at IS NULL OR NEW.lease_expires_at <= clock_timestamp()
+                       OR NEW.attempt_count <> OLD.attempt_count+1
+                       OR NEW.available_at IS DISTINCT FROM OLD.available_at OR NEW.failure_code IS NOT NULL
+                       OR NEW.captured_at IS DISTINCT FROM OLD.captured_at
+                       OR NEW.positions_saved IS DISTINCT FROM OLD.positions_saved
+                       OR NEW.orders_seen IS DISTINCT FROM OLD.orders_seen
+                       OR NEW.fills_seen IS DISTINCT FROM OLD.fills_seen
+                       OR NEW.sync_requested IS DISTINCT FROM OLD.sync_requested THEN
+                      RAISE EXCEPTION 'Invalid R238 Paper control worker claim transition';
+                    END IF;
+                    NEW.last_worker_id := v_worker_id; RETURN NEW;
+                  END IF;
+                  IF OLD.status='in_progress' AND OLD.lease_owner=v_worker_id
+                     AND OLD.lease_expires_at > clock_timestamp()
+                     AND NEW.status='in_progress' AND NEW.lease_owner=OLD.lease_owner
+                     AND NEW.lease_token=OLD.lease_token THEN
+                    IF NEW.lease_expires_at IS NULL OR NEW.lease_expires_at <= OLD.lease_expires_at
+                       OR NEW.attempt_count <> OLD.attempt_count
+                       OR NEW.available_at IS DISTINCT FROM OLD.available_at
+                       OR NEW.failure_code IS DISTINCT FROM OLD.failure_code
+                       OR NEW.captured_at IS DISTINCT FROM OLD.captured_at
+                       OR NEW.positions_saved IS DISTINCT FROM OLD.positions_saved
+                       OR NEW.orders_seen IS DISTINCT FROM OLD.orders_seen
+                       OR NEW.fills_seen IS DISTINCT FROM OLD.fills_seen
+                       OR NEW.sync_requested IS DISTINCT FROM OLD.sync_requested THEN
+                      RAISE EXCEPTION 'Invalid R238 Paper control worker lease renewal';
+                    END IF;
+                    NEW.last_worker_id := v_worker_id; RETURN NEW;
+                  END IF;
+                  IF OLD.status='in_progress' AND OLD.lease_owner=v_worker_id
+                     AND OLD.lease_expires_at > clock_timestamp() THEN
+                    IF NEW.lease_owner IS NOT NULL OR NEW.lease_token IS NOT NULL
+                       OR NEW.lease_expires_at IS NOT NULL OR NEW.attempt_count <> OLD.attempt_count THEN
+                      RAISE EXCEPTION 'Invalid R238 Paper control worker completion transition';
+                    END IF;
+                    IF OLD.sync_requested THEN
+                      IF NEW.status <> 'pending' OR NEW.sync_requested
+                         OR NEW.failure_code IS NOT NULL OR NEW.available_at > clock_timestamp()
+                         OR NEW.captured_at IS NOT NULL OR NEW.positions_saved IS NOT NULL
+                         OR NEW.orders_seen IS NOT NULL OR NEW.fills_seen IS NOT NULL THEN
+                        RAISE EXCEPTION 'Invalid R238 follow-up sync transition';
+                      END IF;
+                    ELSE
+                      IF NEW.sync_requested OR NEW.status NOT IN ('pending','succeeded','dead_letter')
+                         OR (NEW.status='pending' AND (NEW.failure_code IS NULL
+                           OR NEW.available_at <= clock_timestamp() OR NEW.captured_at IS NOT NULL
+                           OR NEW.positions_saved IS NOT NULL OR NEW.orders_seen IS NOT NULL OR NEW.fills_seen IS NOT NULL))
+                         OR (NEW.status='dead_letter' AND NEW.failure_code IS NULL)
+                         OR (NEW.status='succeeded' AND (NEW.failure_code IS NOT NULL OR NEW.captured_at IS NULL
+                           OR NEW.positions_saved IS NULL OR NEW.orders_seen IS NULL OR NEW.fills_seen IS NULL))
+                         OR (NEW.status <> 'succeeded' AND (NEW.captured_at IS NOT NULL
+                           OR NEW.positions_saved IS NOT NULL OR NEW.orders_seen IS NOT NULL OR NEW.fills_seen IS NOT NULL)) THEN
+                        RAISE EXCEPTION 'Invalid R238 Paper control worker completion transition';
+                      END IF;
+                    END IF;
+                    NEW.last_worker_id := v_worker_id; RETURN NEW;
+                  END IF;
+                  RAISE EXCEPTION 'Paper control worker may only mutate due or currently leased jobs';
+                END
+                $r238$""")
+              conn.execute("DROP TRIGGER IF EXISTS trg_r238_paper_control_queue_transition ON public.customer_paper_sync_jobs")
+              conn.execute("""CREATE TRIGGER trg_r238_paper_control_queue_transition
+                BEFORE UPDATE ON public.customer_paper_sync_jobs FOR EACH ROW
+                EXECUTE FUNCTION public.r238_guard_customer_paper_control_queue_update()""")
+              assert conn.execute("SELECT has_table_privilege(%s,'public.customer_paper_sync_jobs','SELECT')",(role,)).fetchone()[0]
+              assert not conn.execute("SELECT has_table_privilege(%s,'public.customer_paper_sync_jobs','DELETE')",(role,)).fetchone()[0]
+              assert not conn.execute("SELECT has_table_privilege(%s,'public.customer_paper_sync_jobs','INSERT')",(role,)).fetchone()[0]
+              allowed = {"status","attempt_count","available_at","updated_at","lease_owner","lease_token",
+                "lease_expires_at","last_worker_id","failure_code","captured_at","positions_saved",
+                "orders_seen","fills_seen","sync_requested"}
+              actual = {r[0] for r in conn.execute("""
+                SELECT column_name FROM information_schema.column_privileges
+                WHERE table_schema='public' AND table_name='customer_paper_sync_jobs'
+                  AND grantee=%s AND privilege_type='UPDATE'
+              """,(role,))}
+              assert actual == allowed, (actual,allowed)
+              policies = {r[0] for r in conn.execute("""
+                SELECT policyname FROM pg_policies
+                WHERE schemaname='public' AND tablename='customer_paper_sync_jobs'
+              """)}
+              assert {"r219_legacy_operator_compat","r219_paper_worker_select","r219_paper_worker_update",
+                "r238_paper_control_worker_select","r238_paper_control_worker_update"} <= policies, policies
+              legacy = conn.execute("""
+                SELECT roles FROM pg_policies WHERE schemaname='public'
+                  AND tablename='customer_paper_sync_jobs' AND policyname='r219_paper_worker_update'
+              """).fetchone()
+              assert legacy and legacy[0] == ["trader_customer_paper_worker"], legacy
+          print("R238 scoped queue grants, RLS policies and separate lease-fencing trigger verified; R219 policies preserved.")
+          PY
+          heads="$(python -m alembic heads)"
+          test "$(printf '%s\n' "$heads" | grep -c '(head)')" -eq 1
+          # Emit the effective PostgreSQL RLS/role/trigger state before the failing claim test.
+          python - <<'PY'
+          import os, psycopg
+          dsn = os.environ["DATABASE_URL"].replace("postgresql+psycopg://", "postgresql://", 1)
+          with psycopg.connect(dsn) as conn:
+              print("R238_DIAG_SESSION", conn.execute("SELECT session_user, current_user, current_setting('role', true)").fetchone())
+              for row in conn.execute("""
+                  SELECT policyname, permissive, roles, cmd, qual, with_check
+                  FROM pg_policies WHERE schemaname='public' AND tablename='customer_paper_sync_jobs'
+                  ORDER BY policyname
+              """):
+                  print("R238_DIAG_POLICY", row)
+              print("R238_DIAG_ROLE", conn.execute("""
+                  SELECT rolname, rolinherit, rolbypassrls,
+                         CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname='trader_pro') THEN pg_has_role('trader_pro', oid, 'MEMBER') ELSE false END
+                  FROM pg_roles WHERE rolname IN ('trader_pro','trader_customer_paper_worker','trader_customer_paper_control_worker')
+                  ORDER BY rolname
+              """).fetchall())
+              print("R238_DIAG_TRIGGER", conn.execute("""
+                  SELECT t.tgname, t.tgenabled, pg_get_triggerdef(t.oid), p.prosecdef, pg_get_userbyid(p.proowner)
+                  FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid
+                  WHERE t.tgrelid='public.customer_paper_sync_jobs'::regclass AND NOT t.tgisinternal
+                  ORDER BY t.tgname
+              """).fetchall())
+          PY
+          echo "Running dedicated R238 PostgreSQL account A/B and expired-lease isolation proof."
+          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q -vv \
+            tests/test_r221_customer_paper_control_role_postgres.py::test_control_role_is_account_scoped_and_r238_broker_events_are_fenced
+          install -D "$GITHUB_WORKSPACE/ci/r238-concurrency/test_r238_postgres_concurrency.py" \
+            "$TRADER_PRO_SOURCE/tests/test_r238_postgres_concurrency.py"
+          echo "Running R238 PostgreSQL 16 concurrency proof A: 50 independent admissions."
+          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q -vv \
+            tests/test_r238_postgres_concurrency.py::test_r238_postgres_50_concurrent_admissions_are_lossless_and_enqueue_one_sync
+          echo "Running R238 PostgreSQL 16 concurrency proof B: broker event versus sync completion."
+          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q -vv \
+            tests/test_r238_postgres_concurrency.py::test_r238_postgres_event_racing_sync_completion_preserves_followup_sync
+          PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q \
+            tests/test_customer_broker_event_intake.py \
+            tests/test_broker_events.py \
+            tests/test_broker_event_worker.py \
+            tests/test_alpaca_trade_updates.py \
+            tests/test_order_lifecycle.py \
+            tests/test_alpaca_paper_reconciliation_e2e.py \
+            tests/test_customer_paper_sync_worker.py \
+            tests/test_customer_paper_worker_runtime.py \
+            tests/test_customer_paper_worker_entrypoint.py \
+            tests/test_customer_paper_sync_queue.py
+          python - <<'PY'
+          import os
+          import psycopg
+          dsn = os.environ["DATABASE_URL"].replace("postgresql+psycopg://", "postgresql://", 1)
+          with psycopg.connect(dsn) as conn:
+              server_major = int(conn.execute("SHOW server_version_num").fetchone()[0]) // 10000
+              expected_major = int(os.environ["POSTGRES_EXPECTED_MAJOR"])
+              assert server_major == expected_major, (server_major, expected_major)
+              print(f"R238 running on PostgreSQL {server_major}.")
+          with psycopg.connect(dsn) as conn:
+              row = conn.execute("""
+                  SELECT c.relrowsecurity, c.relforcerowsecurity
+                  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                  WHERE n.nspname='public' AND c.relname='broker_event_quarantine'
+              """).fetchone()
+              assert row == (True, True), f"R238 quarantine RLS not enabled/forced: {row}"
+              policies = {r[0] for r in conn.execute(
+                  "SELECT polname FROM pg_policy p JOIN pg_class c ON c.oid=p.polrelid WHERE c.relname='broker_event_quarantine'"
+              )}
+              required = {"r238_legacy_operator_quarantine"}
+              assert required <= policies, f"Missing R238 quarantine policies: {required - policies}"
+              assert "r238_customer_quarantine_read" not in policies, "Customer quarantine policy is intentionally absent; customer runtime has no table grant."
+              roles = {r[0] for r in conn.execute(
+                  "SELECT rolname FROM pg_roles WHERE rolname IN ('trader_customer_paper_control_worker','trader_customer_runtime')"
+              )}
+              missing_roles = {"trader_customer_paper_control_worker", "trader_customer_runtime"} - roles
+              assert not missing_roles, f"Missing worker/customer roles: {missing_roles}"
+              worker_flags = conn.execute("""
+                  SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolbypassrls
+                  FROM pg_roles WHERE rolname='trader_customer_paper_control_worker'
+              """).fetchone()
+              assert worker_flags == (False, False, False, False, False, False), worker_flags
+              r238_policies = {r[0] for r in conn.execute(
+                  "SELECT polname FROM pg_policy p JOIN pg_class c ON c.oid=p.polrelid WHERE c.relname IN ('broker_event_inbox','broker_event_quarantine')"
+              )}
+              expected_policies = {
+                  "r238_paper_control_event_select", "r238_paper_control_event_update",
+                  "r238_paper_control_quarantine_select", "r238_paper_control_quarantine_insert",
+              }
+              assert expected_policies <= r238_policies, expected_policies - r238_policies
+          # Explicit least-privilege checks for the new quarantine table.
+          with psycopg.connect(dsn) as conn:
+              customer_privs = {
+                  p: conn.execute("SELECT has_table_privilege('trader_customer_runtime', 'public.broker_event_quarantine', %s)", (p,)).fetchone()[0]
+                  for p in ("SELECT", "INSERT", "UPDATE", "DELETE")
+              }
+              assert not any(customer_privs.values()), f"Customer runtime unexpectedly has quarantine grants: {customer_privs}"
+              worker_privs = {
+                  p: conn.execute("SELECT has_table_privilege('trader_customer_paper_control_worker', 'public.broker_event_quarantine', %s)", (p,)).fetchone()[0]
+                  for p in ("SELECT", "INSERT", "UPDATE", "DELETE")
+              }
+              assert worker_privs == {"SELECT": True, "INSERT": True, "UPDATE": False, "DELETE": False}, worker_privs
+              seq_usage = conn.execute("SELECT has_sequence_privilege('trader_customer_paper_control_worker', 'public.broker_event_quarantine_id_seq', 'USAGE')").fetchone()[0]
+              assert seq_usage is True, "Control worker cannot allocate quarantine IDs"
+          print("R238 quarantine grants verified: customer runtime denied; control worker SELECT/INSERT only.")
+          print("R238 PostgreSQL migration, single Alembic head, quarantine FORCE RLS and policies verified.")
+          PY
+      - name: Export R238 source for deterministic security-test authoring
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r238-source-review-${{ matrix.postgres_version }}
+          path: |
+            ${{ env.TRADER_PRO_SOURCE }}/customer_broker_event_intake.py
+            ${{ env.TRADER_PRO_SOURCE }}/customer_paper_sync_queue.py
+            ${{ env.TRADER_PRO_SOURCE }}/customer_paper_sync_worker.py
+            ${{ env.TRADER_PRO_SOURCE }}/customer_paper_worker_runtime.py
+            ${{ env.TRADER_PRO_SOURCE }}/customer_paper_worker_supervisor.py
+            ${{ env.TRADER_PRO_SOURCE }}/customer_paper_worker_scope.py
+            ${{ env.TRADER_PRO_SOURCE }}/tests/test_customer_broker_event_intake.py
+            ${{ env.TRADER_PRO_SOURCE }}/tests/test_customer_paper_sync_worker.py
+            ${{ env.TRADER_PRO_SOURCE }}/tests/test_customer_paper_worker_runtime.py
+          if-no-files-found: error
       - name: Package sanitized reconstructed source for isolated security review
         shell: bash
         run: |
