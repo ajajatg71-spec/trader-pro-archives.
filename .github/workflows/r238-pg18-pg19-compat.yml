@@ -1249,13 +1249,13 @@ jobs:
           from pathlib import Path
           path = Path(sys.argv[2])
           source = path.read_text(encoding="utf-8")
-          anchor = "                    assert row.id == job_a\\n"
+          anchor = "                    assert row.id == job_a\n"
           block = (
-              "                    with admin.begin() as conn:\\n"
-              "                        conn.execute(\\n"
-              "                            text(\\"UPDATE customer_paper_sync_jobs SET lease_expires_at=:expired WHERE id=:job\\"),\\n"
-              "                            {\\"expired\\": now - timedelta(minutes=1), \\"job\\": job_a},\\n"
-              "                        )\\n"
+              "                    with admin.begin() as conn:\n"
+              "                        conn.execute(\n"
+              "                            text(\"UPDATE customer_paper_sync_jobs SET lease_expires_at=:expired WHERE id=:job\"),\n"
+              "                            {\"expired\": now - timedelta(minutes=1), \"job\": job_a},\n"
+              "                        )\n"
           )
           if source.count(anchor) != 1:
               raise SystemExit(f"R221 fencing anchor must occur exactly once; found {source.count(anchor)}")
