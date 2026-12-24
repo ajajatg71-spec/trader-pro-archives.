@@ -2612,6 +2612,12 @@ jobs:
           # Fail closed if the customer UI no longer guards stale account responses.
           grep -q 'const accountLoadVersion = useRef(0);' "$TRADER_PRO_SOURCE/customer_frontend/src/main.tsx"
           grep -q 'if (requestVersion !== accountLoadVersion.current) return;' "$TRADER_PRO_SOURCE/customer_frontend/src/main.tsx"
+          # R238 changes the customer frontend after its initial R215 build; validate the patched source itself.
+          cd "$TRADER_PRO_SOURCE/customer_frontend"
+          npm run typecheck
+          npm run build
+          test -s dist/index.html
+          cd "$TRADER_PRO_SOURCE"
           isolation_patch="$GITHUB_WORKSPACE/ci/r238-postgres-isolation-test.patch"
           test -s "$isolation_patch"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$isolation_patch"
