@@ -2547,11 +2547,11 @@ jobs:
               marker2 = '        db.execute(text("SELECT set_config(\'app.customer_paper_worker_lease_token\', :lease_token, true)"),'
               if fn.count(marker2) != 1:
                   raise SystemExit("assert lease GUC anchor mismatch")
-              account_context = "\\n".join([
+              account_context = "\n".join([
                   "        if trading_account_id is not None:",
                   "            db.execute(text(\"SELECT set_config('app.customer_paper_account_id', :account_id, true)\"), {\"account_id\": str(trading_account_id)})",
               ])
-              fn = fn.replace(marker2, account_context + "\\n" + marker2, 1)
+              fn = fn.replace(marker2, account_context + "\n" + marker2, 1)
               return fn
           source = edit_function(source, "assert_customer_paper_sync_lease", assertion)
 
