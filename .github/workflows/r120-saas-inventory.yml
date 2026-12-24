@@ -2457,6 +2457,27 @@ jobs:
           test -s "$paper_role_patch"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$paper_role_patch"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$paper_role_patch"
+          # R238: write the worker fence column in the claim UPDATE itself.
+          # The BEFORE UPDATE trigger independently validates the transition and
+          # overwrites this with the authenticated worker context; this also makes
+          # restrictive legacy RLS WITH CHECK predicates see the fence value.
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("customer_paper_sync_queue.py")
+          source = p.read_text()
+          old = """            lease_expires_at=instant + timedelta(seconds=lease_seconds),
+            failure_code=None,
+            updated_at=instant,
+"""
+          new = """            lease_expires_at=instant + timedelta(seconds=lease_seconds),
+            last_worker_id=worker_id,
+            failure_code=None,
+            updated_at=instant,
+"""
+          assert source.count(old) == 1, "R238 claim UPDATE anchor must match exactly once"
+          p.write_text(source.replace(old, new, 1))
+          PY
+          python -m py_compile "$TRADER_PRO_SOURCE/customer_paper_sync_queue.py"
           # Customer runtime deliberately has no quarantine-table grant; remove the dormant SELECT policy from the reconstructed migration.
           migration="$TRADER_PRO_SOURCE/alembic/versions/f238b3e4c901_account_bound_broker_event_quarantine.py"
           sed -i '/CREATE POLICY r238_customer_quarantine_read ON public.broker_event_quarantine/d' "$migration"
