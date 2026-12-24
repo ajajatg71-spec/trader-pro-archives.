@@ -67,7 +67,7 @@ jobs:
             experimental: false
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:${{ matrix.postgres_version }}
+        image: docker.io/library/postgres:${{ matrix.postgres_version }}
         env:
           POSTGRES_DB: traderpro
           POSTGRES_USER: postgres
