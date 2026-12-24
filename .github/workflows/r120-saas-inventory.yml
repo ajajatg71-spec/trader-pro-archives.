@@ -2583,9 +2583,15 @@ jobs:
                   (status='pending' AND available_at <= clock_timestamp())
                   OR (status='in_progress' AND (
                     lease_expires_at <= clock_timestamp()
-                    OR lease_owner = NULLIF(current_setting('{setting}', true), '')
+                    OR (
+                      lease_owner = NULLIF(current_setting('{setting}', true), '')
+                      AND trading_account_id = NULLIF(current_setting('app.customer_paper_account_id', true), '')::uuid
+                    )
                   ))
-                  OR last_worker_id = NULLIF(current_setting('{setting}', true), '')
+                  OR (
+                    last_worker_id = NULLIF(current_setting('{setting}', true), '')
+                    AND trading_account_id = NULLIF(current_setting('app.customer_paper_account_id', true), '')::uuid
+                  )
                 )""")
               conn.execute(f"""CREATE POLICY r238_paper_control_worker_update
                 ON public.customer_paper_sync_jobs FOR UPDATE TO {role}
@@ -2593,7 +2599,10 @@ jobs:
                   (status='pending' AND available_at <= clock_timestamp())
                   OR (status='in_progress' AND (
                     lease_expires_at <= clock_timestamp()
-                    OR lease_owner = NULLIF(current_setting('{setting}', true), '')
+                    OR (
+                      lease_owner = NULLIF(current_setting('{setting}', true), '')
+                      AND trading_account_id = NULLIF(current_setting('app.customer_paper_account_id', true), '')::uuid
+                    )
                   ))
                 )
                 WITH CHECK (last_worker_id = NULLIF(current_setting('{setting}', true), ''))""")
