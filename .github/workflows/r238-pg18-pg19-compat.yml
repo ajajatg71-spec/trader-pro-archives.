@@ -1,4 +1,4 @@
-name: Trader Pro R238 PostgreSQL 18/19 compatibility
+name: Trader Pro R238 PostgreSQL 16/18/19 compatibility
 
 on:
   push:
@@ -61,6 +61,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - postgres_version: '16'
+            experimental: false
           - postgres_version: '18'
             experimental: false
           - postgres_version: '19'
