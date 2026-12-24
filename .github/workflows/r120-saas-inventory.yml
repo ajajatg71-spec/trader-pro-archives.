@@ -1377,6 +1377,19 @@ jobs:
           # Pin the fixed Vite 6 line and regenerate the lockfile before clean install.
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save-exact vite@6.4.6
           npm ci
+          npm audit --json > "$RUNNER_TEMP/r224-npm-audit.json" || audit_status=$?
+          python - "$RUNNER_TEMP/r224-npm-audit.json" <<'PY'
+          import json, sys
+          report = json.load(open(sys.argv[1], encoding="utf-8"))
+          counts = report.get("metadata", {}).get("vulnerabilities", {})
+          print("R224 npm audit vulnerability counts:", json.dumps(counts, sort_keys=True))
+          for name, item in sorted(report.get("vulnerabilities", {}).items()):
+              if item.get("severity") == "critical":
+                  advisories = item.get("via", [])
+                  print("CRITICAL:", name, "range=", item.get("range"), "via=", json.dumps(advisories, sort_keys=True))
+          if counts.get("critical", 0):
+              raise SystemExit("Critical npm vulnerabilities remain; failing closed.")
+          PY
           npm run typecheck
           npm run build
           cd "$TRADER_PRO_SOURCE"
