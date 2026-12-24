@@ -2580,7 +2580,10 @@ jobs:
                     )
                   ))
                 )
-                WITH CHECK (last_worker_id = NULLIF(current_setting('{setting}', true), ''))""")
+                WITH CHECK (
+                  (status='in_progress' AND lease_owner = NULLIF(current_setting('{setting}', true), ''))
+                  OR last_worker_id = NULLIF(current_setting('{setting}', true), '')
+                )""")
               conn.execute("""
                 CREATE OR REPLACE FUNCTION public.r238_guard_customer_paper_control_queue_update()
                 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public
