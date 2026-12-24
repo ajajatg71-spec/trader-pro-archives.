@@ -1,21 +1,19 @@
 --- a/customer_frontend/src/main.tsx
 +++ b/customer_frontend/src/main.tsx
-@@ -140,6 +140,10 @@
+@@ -147,6 +147,8 @@
    }, []);
  
    useEffect(() => {
-+    // Never keep the previous account's snapshot visible while the next
-+    // account is loading. The request-version fence below handles late replies.
++    // Never keep the previous account snapshot visible while the next account loads.
 +    setPositions([]); setOrders([]); setEquity([]);
      if (!user || !accountId) {
        setPositions([]); setOrders([]); setEquity([]);
        return;
-@@ -177,6 +181,10 @@
+@@ -180,6 +182,9 @@
  
    const logout = async () => {
      setBusy(true); setError('');
-+    // Invalidate in-flight account requests before waiting for the logout
-+    // network round-trip, so late responses cannot repopulate the dashboard.
++    // Invalidate pending account requests before waiting for the logout network call.
 +    accountLoadVersion.current += 1;
 +    setPositions([]); setOrders([]); setEquity([]);
      try { await customerApi.logout(); }
