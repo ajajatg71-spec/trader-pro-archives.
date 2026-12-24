@@ -1480,42 +1480,8 @@ jobs:
             base64 --decode "$encoded" > "$compressed"
             gzip --test "$compressed"
             gzip -dc "$compressed" > "$decoded"
-            filtered="$RUNNER_TEMP/r227-$patch_name.filtered.patch"
-            python - "$decoded" "$filtered" <<'PY'
-          import pathlib, sys
-          source, destination = map(pathlib.Path, sys.argv[1:])
-          lines = source.read_text().splitlines(keepends=True)
-          chunks, prefix, current = [], [], []
-          for line in lines:
-              if line.startswith("diff --git "):
-                  if current:
-                      chunks.append(current)
-                  elif prefix:
-                      chunks.append(prefix)
-                      prefix = []
-                  current = [line]
-              elif current:
-                  current.append(line)
-              else:
-                  prefix.append(line)
-          if current:
-              chunks.append(current)
-          kept, removed = [], 0
-          for chunk in chunks:
-              header = chunk[0] if chunk else ""
-              if "tests/test_r221_customer_paper_control_role_postgres.py" in header:
-                  removed += 1
-              else:
-                  kept.extend(chunk)
-          if removed != 1:
-              raise SystemExit(f"Expected exactly one R221 test-file diff to exclude; found {removed}")
-          if not any(line.startswith("@@ ") for line in kept):
-              raise SystemExit("Filtered R227 patch has no hunks; refusing empty application")
-          destination.write_text("".join(kept))
-          print(f"Filtered exactly {removed} R221 test-file diff from {source.name}")
-          PY
-            patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$filtered"
-            patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$filtered"
+            patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$decoded"
+            patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$decoded"
           done
           r228_patch="$GITHUB_WORKSPACE/ci/patches/r228-external-sink-hardening.patch"
           test -s "$r228_patch"
@@ -1525,49 +1491,85 @@ jobs:
           # R228 allowlisted implementation rather than relying on fragile hunks.
           install -D "$GITHUB_WORKSPACE/ci/patches/r228-posthog-telemetry.py" "$TRADER_PRO_SOURCE/services/posthog_telemetry.py"
           cd "$TRADER_PRO_SOURCE"
-          # R227 keeps the authenticated worker identity independent from caller-controlled GUCs.
-          # R221 account visibility still requires its worker context GUC. Prove a forged
-          # value fails closed, then restore only the authenticated identity for the positive
-          # account-scoped check.
+          # Apply the R227 identity changes directly to the R221 test. Its earlier lease-expiry
+          # insertion makes the original patch hunk unstable, so each source anchor is checked.
           python - <<'PY'
           from pathlib import Path
 
           test_file = Path("tests/test_r221_customer_paper_control_role_postgres.py")
-          lines = test_file.read_text().splitlines()
-          candidates = []
-          for i, line in enumerate(lines):
-              if "forged-worker-id" not in line or "app.customer_paper_worker_id" not in line:
-                  continue
-              if i + 4 >= len(lines):
-                  continue
-              if "current_customer_worker_id()" not in lines[i + 1] or "== worker_id" not in lines[i + 1]:
-                  continue
-              if "customer_paper_worker_job_id" not in lines[i + 2]:
-                  continue
-              if "customer_paper_worker_lease_token" not in lines[i + 3]:
-                  continue
-              j = i + 4
-              while j < len(lines) and not lines[j].strip():
-                  j += 1
-              if j < len(lines) and "SELECT id FROM trading_accounts" in lines[j] and "== [account_a]" in lines[j]:
-                  candidates.append((i, j))
-          if len(candidates) != 1:
-              raise SystemExit(f"Expected one exact R221 worker identity block; found {len(candidates)}")
-          start, end = candidates[0]
-          indent = lines[start][:len(lines[start]) - len(lines[start].lstrip())]
-          lines[start:end + 1] = [
-              lines[start],
-              lines[start + 1],
-              lines[start + 2],
-              lines[start + 3],
-              "",
-              indent + "# A forged context must fail closed even with a valid job and lease token.",
-              indent + 'assert conn.execute(text("SELECT id FROM trading_accounts")).scalars().all() == []',
-              indent + "# Restore the session-authenticated worker identity for the positive scope check.",
-              indent + 'conn.execute(text("SELECT set_config(\'app.customer_paper_worker_id\', :id, true)"), {"id": str(worker_id)})',
-              indent + 'assert conn.execute(text("SELECT id FROM trading_accounts")).scalars().all() == [account_a]',
-          ]
-          test_file.write_text("\n".join(lines) + "\n")
+          source = [test_file.read_text()]
+
+          def replace_once(old, new):
+              count = source[0].count(old)
+              if count != 1:
+                  raise SystemExit(f"Expected one R227 test anchor, found {count}: {old[:100]!r}")
+              source[0] = source[0].replace(old, new, 1)
+
+          replace_once(
+              "from customer_paper_sync_queue import CustomerPaperLeaseLost, assert_customer_paper_sync_lease\n",
+              "from customer_paper_sync_queue import CustomerPaperLeaseLost, assert_customer_paper_sync_lease\n"
+              "from customer_worker_principal import worker_database_role_name\n",
+          )
+          replace_once(
+              '    login = "trader_customer_paper_control_ci_login"\n',
+              '    worker_id = f"r221-ci-worker-{uuid.uuid4().hex[:12]}"\n'
+              '    login = worker_database_role_name("paper_control", worker_id)\n',
+          )
+          replace_once(
+              '            conn.execute(text("""\n'
+              '                INSERT INTO users (id, email_normalized, password_hash, status, email_verified_at)\n',
+              '            conn.execute(text("""\n'
+              '                INSERT INTO public.customer_worker_principals\n'
+              '                  (worker_id, db_role_name, worker_kind, enabled)\n'
+              "                VALUES (:worker_id, :role_name, 'paper_control', true)\n"
+              '            """), {"worker_id": worker_id, "role_name": login})\n'
+              '            conn.execute(text("""\n'
+              '                INSERT INTO users (id, email_normalized, password_hash, status, email_verified_at)\n',
+          )
+          replace_once(
+              "                    VALUES (:id, :owner, :account, 'in_progress', 1, :now,\n"
+              "                            :now, :now, 'r221-ci-worker', :token, :expires)\n",
+              "                    VALUES (:id, :owner, :account, 'in_progress', 1, :now,\n"
+              "                            :now, :now, :worker_id, :token, :expires)\n",
+          )
+          replace_once(
+              '                """), {"id": job, "owner": owner, "account": account, "now": now,\n'
+              '                        "token": token, "expires": now + timedelta(minutes=5)})\n',
+              '                """), {"id": job, "owner": owner, "account": account, "now": now,\n'
+              '                        "worker_id": worker_id, "token": token, "expires": now + timedelta(minutes=5)})\n',
+          )
+          replace_once(
+              "            conn.execute(text(\"SELECT set_config('app.customer_paper_worker_id', :id, true)\"), {\"id\": \"r221-ci-worker\"})\n",
+              '            # A forged worker-id GUC must not change the authenticated identity.\n'
+              "            conn.execute(text(\"SELECT set_config('app.customer_paper_worker_id', :id, true)\"), {\"id\": \"forged-worker-id\"})\n"
+              '            assert conn.scalar(text("SELECT public.current_customer_worker_id()")) == worker_id\n',
+          )
+          replace_once(
+              "            conn.execute(text(\"SELECT set_config('app.customer_paper_worker_job_id', :id, true)\"), {\"id\": str(job_a)})\n"
+              "            conn.execute(text(\"SELECT set_config('app.customer_paper_worker_lease_token', :id, true)\"), {\"id\": str(token_a)})\n"
+              '\n'
+              '            assert conn.execute(text("SELECT id FROM trading_accounts")).scalars().all() == [account_a]\n',
+              "            conn.execute(text(\"SELECT set_config('app.customer_paper_worker_job_id', :id, true)\"), {\"id\": str(job_a)})\n"
+              "            conn.execute(text(\"SELECT set_config('app.customer_paper_worker_lease_token', :id, true)\"), {\"id\": str(token_a)})\n"
+              '\n'
+              '            assert conn.execute(text("SELECT id FROM trading_accounts")).scalars().all() == []\n'
+              "            conn.execute(text(\"SELECT set_config('app.customer_paper_worker_id', :id, true)\"), {\"id\": worker_id})\n"
+              '            assert conn.execute(text("SELECT id FROM trading_accounts")).scalars().all() == [account_a]\n',
+          )
+          replace_once(
+              'session, job_id=job_a, worker_id="r221-ci-worker", lease_token=token_a,',
+              'session, job_id=job_a, worker_id=worker_id, lease_token=token_a,',
+          )
+          replace_once(
+              'session, job_id=job_b, worker_id="r221-ci-worker", lease_token=token_b,',
+              'session, job_id=job_b, worker_id=worker_id, lease_token=token_b,',
+          )
+          replace_once(
+              '            conn.execute(text("DELETE FROM customer_paper_sync_jobs WHERE id IN (:a, :b)"), {"a": job_a, "b": job_b})\n',
+              '            conn.execute(text("DELETE FROM customer_paper_sync_jobs WHERE id IN (:a, :b)"), {"a": job_a, "b": job_b})\n'
+              '            conn.execute(text("DELETE FROM customer_worker_principals WHERE worker_id=:worker_id"), {"worker_id": worker_id})\n',
+          )
+          test_file.write_text(source[0])
           PY
           python -m py_compile \
             customer_worker_principal.py \
