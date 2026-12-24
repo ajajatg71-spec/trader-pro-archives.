@@ -2548,7 +2548,7 @@ jobs:
               if fn.count(marker2) != 1:
                   raise SystemExit("assert lease GUC anchor mismatch")
               fn = fn.replace(marker2,
-                  '        db.execute(text("SELECT set_config(\'app.customer_paper_account_id\', :account_id, true)"), {"account_id": str(trading_account_id) if trading_account_id is not None else ""})\n' + marker2, 1)
+                  '        if trading_account_id is not None:\\n            db.execute(text("SELECT set_config(\\'app.customer_paper_account_id\\', :account_id, true)"), {"account_id": str(trading_account_id)})\\n' + marker2, 1)
               return fn
           source = edit_function(source, "assert_customer_paper_sync_lease", assertion)
 
