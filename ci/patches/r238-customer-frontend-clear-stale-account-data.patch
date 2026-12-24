@@ -1,0 +1,23 @@
+--- a/customer_frontend/src/main.tsx
++++ b/customer_frontend/src/main.tsx
+@@ -140,6 +140,10 @@
+   }, []);
+ 
+   useEffect(() => {
++    // Never keep the previous account's snapshot visible while the next
++    // account is loading. The request-version fence below handles late replies.
++    setPositions([]); setOrders([]); setEquity([]);
+     if (!user || !accountId) {
+       setPositions([]); setOrders([]); setEquity([]);
+       return;
+@@ -177,6 +181,10 @@
+ 
+   const logout = async () => {
+     setBusy(true); setError('');
++    // Invalidate in-flight account requests before waiting for the logout
++    // network round-trip, so late responses cannot repopulate the dashboard.
++    accountLoadVersion.current += 1;
++    setPositions([]); setOrders([]); setEquity([]);
+     try { await customerApi.logout(); }
+     catch (e) { setError(e instanceof Error ? e.message : 'Déconnexion impossible'); }
+     finally {
