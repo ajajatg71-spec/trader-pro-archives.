@@ -65,6 +65,10 @@ jobs:
         include:
           - postgres_version: '16'
             experimental: false
+          - postgres_version: '18'
+            experimental: false
+          - postgres_version: '19'
+            experimental: true
     services:
       postgres:
         image: public.ecr.aws/docker/library/postgres:${{ matrix.postgres_version }}
