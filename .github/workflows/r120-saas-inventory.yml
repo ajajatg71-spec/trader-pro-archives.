@@ -2702,6 +2702,31 @@ jobs:
           PY
           heads="$(python -m alembic heads)"
           test "$(printf '%s\n' "$heads" | grep -c '(head)')" -eq 1
+          # Emit the effective PostgreSQL RLS/role/trigger state before the failing claim test.
+          python - <<'PY'
+          import os, psycopg
+          dsn = os.environ["DATABASE_URL"].replace("postgresql+psycopg://", "postgresql://", 1)
+          with psycopg.connect(dsn) as conn:
+              print("R238_DIAG_SESSION", conn.execute("SELECT session_user, current_user, current_setting('role', true)").fetchone())
+              for row in conn.execute("""
+                  SELECT policyname, permissive, roles, cmd, qual, with_check
+                  FROM pg_policies WHERE schemaname='public' AND tablename='customer_paper_sync_jobs'
+                  ORDER BY policyname
+              """):
+                  print("R238_DIAG_POLICY", row)
+              print("R238_DIAG_ROLE", conn.execute("""
+                  SELECT rolname, rolinherit, rolbypassrls,
+                         pg_has_role('trader_pro', oid, 'MEMBER')
+                  FROM pg_roles WHERE rolname IN ('trader_pro','trader_customer_paper_worker','trader_customer_paper_control_worker')
+                  ORDER BY rolname
+              """).fetchall())
+              print("R238_DIAG_TRIGGER", conn.execute("""
+                  SELECT t.tgname, t.tgenabled, pg_get_triggerdef(t.oid), p.prosecdef, pg_get_userbyid(p.proowner)
+                  FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid
+                  WHERE t.tgrelid='public.customer_paper_sync_jobs'::regclass AND NOT t.tgisinternal
+                  ORDER BY t.tgname
+              """).fetchall())
+          PY
           echo "Running dedicated R238 PostgreSQL account A/B and expired-lease isolation proof."
           PYTHONPATH="$TRADER_PRO_SOURCE" python -m pytest -q -vv \
             tests/test_r221_customer_paper_control_role_postgres.py::test_control_role_is_account_scoped_and_r238_broker_events_are_fenced
