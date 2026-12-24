@@ -1257,11 +1257,11 @@ jobs:
           i = matches[0]
           indent = lines[i][:len(lines[i]) - len(lines[i].lstrip())]
           block = (
-              indent + "with admin.begin() as conn:\\n"
-              + indent + "    conn.execute(\\n"
-              + indent + "        text(\\"UPDATE customer_paper_sync_jobs SET lease_expires_at=:expired WHERE id=:job\\"),\\n"
-              + indent + "        {\\"expired\\": now - timedelta(minutes=1), \\"job\\": job_a},\\n"
-              + indent + "    )\\n"
+              indent + "with admin.begin() as conn:\n"
+              + indent + "    conn.execute(\n"
+              + indent + "        text(\"UPDATE customer_paper_sync_jobs SET lease_expires_at=:expired WHERE id=:job\"),\n"
+              + indent + "        {\"expired\": now - timedelta(minutes=1), \"job\": job_a},\n"
+              + indent + "    )\n"
           )
           if "UPDATE customer_paper_sync_jobs SET lease_expires_at=:expired WHERE id=:job" in source:
               raise SystemExit("R221 lease-expiry block already exists; refusing duplicate insertion")
