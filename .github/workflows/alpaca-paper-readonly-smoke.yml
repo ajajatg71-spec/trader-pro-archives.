@@ -12,7 +12,7 @@ permissions:
 jobs:
   alpaca-paper-readonly:
     name: Verify Trader Pro Alpaca Paper connectivity without trading
-    if: github.ref == 'refs/heads/ci/r120-saas-readiness'
+    if: github.ref == 'refs/heads/ci/r120-saas-readiness' || github.ref == 'refs/heads/ci/r120-saas-readiness-smoke'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -63,10 +63,9 @@ jobs:
             --name trader-pro-r120-complete-source-pg18 --dir "$artifact_dir"
           test -s "$artifact_dir/r120-complete-source.tar.gz"
           test -s "$artifact_dir/r120-complete-source.tar.gz.sha256"
-          (
-            cd "$artifact_dir"
-            sha256sum --check r120-complete-source.tar.gz.sha256
-          )
+          expected="$(awk '{print $1}' "$artifact_dir/r120-complete-source.tar.gz.sha256")"
+          actual="$(sha256sum "$artifact_dir/r120-complete-source.tar.gz" | awk '{print $1}')"
+          test "$actual" = "$expected"
           tar -xzf "$artifact_dir/r120-complete-source.tar.gz" -C "$source_dir"
           test -s "$source_dir/scripts/verify_alpaca_paper_readonly.py"
           test -s "$source_dir/requirements.txt"
