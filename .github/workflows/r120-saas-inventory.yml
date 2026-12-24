@@ -2731,7 +2731,7 @@ jobs:
                   print("R238_DIAG_POLICY", row)
               print("R238_DIAG_ROLE", conn.execute("""
                   SELECT rolname, rolinherit, rolbypassrls,
-                         pg_has_role('trader_pro', oid, 'MEMBER')
+                         CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname='trader_pro') THEN pg_has_role('trader_pro', oid, 'MEMBER') ELSE false END
                   FROM pg_roles WHERE rolname IN ('trader_pro','trader_customer_paper_worker','trader_customer_paper_control_worker')
                   ORDER BY rolname
               """).fetchall())
