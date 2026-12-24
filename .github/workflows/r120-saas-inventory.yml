@@ -2457,12 +2457,27 @@ jobs:
           test -s "$paper_role_patch"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$paper_role_patch"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$paper_role_patch"
-          # Include the worker fence in the claim UPDATE; the database trigger still validates
-          # and overwrites it from the transaction-bound worker identity.
+          # Include the worker fence in the claim UPDATE. Apply this deterministically:
+          # fail if the expected claim assignment is absent or ambiguous, and avoid sed
+          # edits that can silently leave a malformed reconstructed source.
           claim_file="$TRADER_PRO_SOURCE/customer_paper_sync_queue.py"
-          test "$(grep -c 'lease_expires_at=instant + timedelta(seconds=lease_seconds),' "$claim_file")" -eq 1
-          sed -i '/lease_expires_at=instant + timedelta(seconds=lease_seconds),/a\            last_worker_id=worker_id,' "$claim_file"
-          test "$(grep -c 'last_worker_id=worker_id,' "$claim_file")" -eq 1
+          python - "$claim_file" <<'PY'
+          from pathlib import Path
+          import sys
+          path = Path(sys.argv[1])
+          source = path.read_text()
+          anchor = "            lease_expires_at=instant + timedelta(seconds=lease_seconds),"
+          addition = "            last_worker_id=worker_id,"
+          if source.count(anchor) != 1:
+              raise SystemExit(f"R238 claim anchor count is {source.count(anchor)}, expected exactly one")
+          if source.count(addition) > 1:
+              raise SystemExit(f"R238 claim fence count is {source.count(addition)}, expected at most one")
+          if addition not in source:
+              source = source.replace(anchor, anchor + "\\n" + addition, 1)
+              path.write_text(source)
+          compile(source, str(path), "exec")
+          print("R238 claim worker fence inserted and Python syntax verified.")
+          PY
           python -m py_compile "$claim_file"
           # Customer runtime deliberately has no quarantine-table grant; remove the dormant SELECT policy from the reconstructed migration.
           migration="$TRADER_PRO_SOURCE/alembic/versions/f238b3e4c901_account_bound_broker_event_quarantine.py"
