@@ -1249,19 +1249,24 @@ jobs:
           from pathlib import Path
           path = Path(sys.argv[2])
           source = path.read_text(encoding="utf-8")
-          anchor = "                    assert row.id == job_a\n"
+          matches = [i for i, line in enumerate(source.splitlines(keepends=True)) if line.strip() == "assert row.id == job_a"]
+          if len(matches) != 1:
+              excerpt = "".join(source.splitlines(keepends=True)[max(0, matches[0]-4):matches[0]+5]) if matches else source[-1600:]
+              raise SystemExit(f"R221 fencing anchor must occur exactly once; found {len(matches)}; context:\\n{excerpt}")
+          lines = source.splitlines(keepends=True)
+          i = matches[0]
+          indent = lines[i][:len(lines[i]) - len(lines[i].lstrip())]
           block = (
-              "                    with admin.begin() as conn:\n"
-              "                        conn.execute(\n"
-              "                            text(\"UPDATE customer_paper_sync_jobs SET lease_expires_at=:expired WHERE id=:job\"),\n"
-              "                            {\"expired\": now - timedelta(minutes=1), \"job\": job_a},\n"
-              "                        )\n"
+              indent + "with admin.begin() as conn:\\n"
+              + indent + "    conn.execute(\\n"
+              + indent + "        text(\\"UPDATE customer_paper_sync_jobs SET lease_expires_at=:expired WHERE id=:job\\"),\\n"
+              + indent + "        {\\"expired\\": now - timedelta(minutes=1), \\"job\\": job_a},\\n"
+              + indent + "    )\\n"
           )
-          if source.count(anchor) != 1:
-              raise SystemExit(f"R221 fencing anchor must occur exactly once; found {source.count(anchor)}")
-          if block.strip() in source:
+          if "UPDATE customer_paper_sync_jobs SET lease_expires_at=:expired WHERE id=:job" in source:
               raise SystemExit("R221 lease-expiry block already exists; refusing duplicate insertion")
-          path.write_text(source.replace(anchor, anchor + block, 1), encoding="utf-8")
+          lines.insert(i + 1, block)
+          path.write_text("".join(lines), encoding="utf-8")
           PY
           echo "R221 generated test source, lines 165-200:"
           nl -ba "$TRADER_PRO_SOURCE/tests/test_r221_customer_paper_control_role_postgres.py" | sed -n "165,200p"
