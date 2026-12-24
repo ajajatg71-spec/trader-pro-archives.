@@ -2586,6 +2586,11 @@ jobs:
                     )
                   ))
                   OR (
+                    status='in_progress'
+                    AND lease_owner = NULLIF(current_setting('{setting}', true), '')
+                    AND last_worker_id = NULLIF(current_setting('{setting}', true), '')
+                  )
+                  OR (
                     last_worker_id = NULLIF(current_setting('{setting}', true), '')
                     AND trading_account_id = NULLIF(current_setting('app.customer_paper_account_id', true), '')::uuid
                   )
