@@ -12,7 +12,7 @@ diff --git a/tests/test_r221_customer_paper_control_role_postgres.py b/tests/tes
              conn.execute(text("DELETE FROM fills WHERE trading_account_id IN (:a, :b)"), {"a": account_a, "b": account_b})
              conn.execute(text("DELETE FROM orders WHERE id IN (:a, :b)"), {"a": order_a, "b": order_b})
              conn.execute(text("DELETE FROM broker_credentials WHERE trading_account_id IN (:a, :b)"), {"a": account_a, "b": account_b})
-@@ -216,3 +219,7 @@
+@@ -216,3 +219,8 @@
                      )
                      assert row.id == job_a
 +                    with admin.begin() as conn:
