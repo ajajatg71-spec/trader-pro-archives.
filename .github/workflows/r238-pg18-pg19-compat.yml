@@ -1234,8 +1234,35 @@ jobs:
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
           cleanup_patch="$GITHUB_WORKSPACE/ci/patches/r221-control-worker-test-cleanup.patch"
           test -s "$cleanup_patch"
-          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$cleanup_patch"
-          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$cleanup_patch"
+          # Apply only the deterministic cleanup hunk; the lease-expiry assertion
+          # is inserted by an exact, uniqueness-checked source anchor below.
+          python - "$cleanup_patch" "$TRADER_PRO_SOURCE/tests/test_r221_customer_paper_control_role_postgres.py" <<'PY'
+          import subprocess, sys
+          subprocess.run(
+              ["patch", "--dry-run", f"--directory={sys.argv[2].rsplit('/tests/', 1)[0]}", "--strip=1", f"--input={sys.argv[1]}"],
+              check=True,
+          )
+          subprocess.run(
+              ["patch", f"--directory={sys.argv[2].rsplit('/tests/', 1)[0]}", "--strip=1", f"--input={sys.argv[1]}"],
+              check=True,
+          )
+          from pathlib import Path
+          path = Path(sys.argv[2])
+          source = path.read_text(encoding="utf-8")
+          anchor = "                    assert row.id == job_a\\n"
+          block = (
+              "                    with admin.begin() as conn:\\n"
+              "                        conn.execute(\\n"
+              "                            text(\\"UPDATE customer_paper_sync_jobs SET lease_expires_at=:expired WHERE id=:job\\"),\\n"
+              "                            {\\"expired\\": now - timedelta(minutes=1), \\"job\\": job_a},\\n"
+              "                        )\\n"
+          )
+          if source.count(anchor) != 1:
+              raise SystemExit(f"R221 fencing anchor must occur exactly once; found {source.count(anchor)}")
+          if block.strip() in source:
+              raise SystemExit("R221 lease-expiry block already exists; refusing duplicate insertion")
+          path.write_text(source.replace(anchor, anchor + block, 1), encoding="utf-8")
+          PY
           echo "R221 generated test source, lines 165-200:"
           nl -ba "$TRADER_PRO_SOURCE/tests/test_r221_customer_paper_control_role_postgres.py" | sed -n "165,200p"
           cd "$TRADER_PRO_SOURCE"
