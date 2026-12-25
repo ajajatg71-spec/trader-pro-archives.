@@ -6,6 +6,7 @@ on:
       - ci/r120-saas-readiness
       - ci/r227-worker-instance-principals
       - integration/nautilus-engine-boundary
+      - security/r239-python-dependency-audit
       - feat/broker-event-account-quarantine
     paths:
       - 'ci/patches/**'
