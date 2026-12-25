@@ -88,7 +88,7 @@ diff -ruN r241_original/services/orders.py r241/services/orders.py
 diff -ruN r241_original/services/reconciliation.py r241/services/reconciliation.py
 --- r241_original/services/reconciliation.py	2026-12-25 00:43:41.000000000 +0000
 +++ r241/services/reconciliation.py	2026-12-25 20:45:15.627208790 +0000
-@@ -469,8 +469,41 @@
+@@ -469,8 +469,49 @@
          except OrderRepositoryError as exc:
              raise ReconciliationError("Preuve durable de réconciliation non persistée") from exc
          report["reconciliation_evidence"] = proof
@@ -232,7 +232,7 @@ diff -ruN r241_original/tests/test_orders_router.py r241/tests/test_orders_route
 diff -ruN r241_original/tests/test_reconciliation.py r241/tests/test_reconciliation.py
 --- r241_original/tests/test_reconciliation.py	2026-12-25 00:43:41.000000000 +0000
 +++ r241/tests/test_reconciliation.py	2026-12-25 20:43:48.743413025 +0000
-@@ -57,6 +57,18 @@
+@@ -57,6 +57,38 @@
              self.assertTrue(all(run.status == "succeeded" for run in runs))
              self.assertEqual(first["reconciliation_evidence"]["status"], "succeeded")
  
