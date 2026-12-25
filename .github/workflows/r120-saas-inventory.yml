@@ -6,6 +6,9 @@ on:
       - ci/r120-saas-readiness
       - ci/r227-worker-instance-principals
       - integration/nautilus-engine-boundary
+      - security/r239-python-dependency-audit
+      - security/r240-python-audit-evidence
+      - security/r241-audit-after-final-python-deps
       - feat/broker-event-account-quarantine
     paths:
       - 'ci/patches/**'
@@ -1382,6 +1385,48 @@ jobs:
           mkdir -p "$RUNNER_TEMP/r224-posthog-frontend"
           cp frontend/package.json frontend/package-lock.json "$RUNNER_TEMP/r224-posthog-frontend/"
           echo "R224 installs the optional PostHog SDKs through package managers, keeps capture disabled by default, sends only personless allowlisted service lifecycle events, and disables autocapture/session replay/GeoIP. No project token or broker/user data is configured." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: R242 upgrade reconstructed cryptography dependency
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch_file="$GITHUB_WORKSPACE/ci/patches/r242-cryptography-51.0.1-security.patch"
+          test -s "$patch_file"
+          grep -Fxq 'cryptography==46.0.4' "$TRADER_PRO_SOURCE/requirements.txt"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          grep -Fxq 'cryptography==51.0.1' "$TRADER_PRO_SOURCE/requirements.txt"
+          ! grep -Fxq 'cryptography==46.0.4' "$TRADER_PRO_SOURCE/requirements.txt"
+          test "$(grep -Fc 'cryptography==51.0.1' "$TRADER_PRO_SOURCE/requirements.txt")" -eq 1
+          echo "R242 reconstructed runtime dependency pinned to cryptography 51.0.1." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: R241 audit final resolved Python dependencies after all runtime patches
+        if: matrix.postgres_version == '16'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # R224 and all earlier runtime patches have now updated requirements.txt.
+          python -m pip install -r "$TRADER_PRO_SOURCE/requirements-dev.txt"
+          python -m pip freeze --all > "$RUNNER_TEMP/r239-python-resolved-requirements.txt"
+          python -m pip install --disable-pip-version-check pip-audit
+          pip-audit --strict --format=json --output "$RUNNER_TEMP/r239-python-audit.json" -r "$TRADER_PRO_SOURCE/requirements-dev.txt"
+          test -s "$RUNNER_TEMP/r239-python-resolved-requirements.txt"
+          test -s "$RUNNER_TEMP/r239-python-audit.json"
+          python - "$RUNNER_TEMP/r239-python-audit.json" <<'PY'
+          import json, sys
+          report = json.load(open(sys.argv[1], encoding="utf-8"))
+          dependencies = report.get("dependencies", [])
+          vulnerabilities = [
+              (item.get("name"), item.get("version"), vuln.get("id"))
+              for item in dependencies for vuln in item.get("vulns", [])
+          ]
+          print(f"R241 audited dependencies: {len(dependencies)}")
+          print(f"R241 vulnerabilities: {len(vulnerabilities)}")
+          if vulnerabilities:
+              print(json.dumps(vulnerabilities, indent=2))
+              raise SystemExit("Vulnerabilities remain in final resolved Python dependency set.")
+          PY
+          echo "R241 audited the final Python requirements after R224 runtime dependency changes." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Preserve R224 frontend dependency manifests
         if: always()
@@ -3046,6 +3091,8 @@ jobs:
             ${{ runner.temp }}/r120-source-review.tar.gz.sha256
             ${{ runner.temp }}/r120-complete-source.tar.gz
             ${{ runner.temp }}/r120-complete-source.tar.gz.sha256
+            ${{ runner.temp }}/r239-python-resolved-requirements.txt
+            ${{ runner.temp }}/r239-python-audit.json
           if-no-files-found: warn
           retention-days: 14
 
