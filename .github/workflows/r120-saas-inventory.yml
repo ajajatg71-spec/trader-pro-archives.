@@ -7,6 +7,7 @@ on:
       - ci/r227-worker-instance-principals
       - integration/nautilus-engine-boundary
       - security/r239-python-dependency-audit
+      - security/r240-python-audit-evidence
       - feat/broker-event-account-quarantine
     paths:
       - 'ci/patches/**'
@@ -437,7 +438,10 @@ jobs:
           python -m pip install -r "$TRADER_PRO_SOURCE/requirements-dev.txt"
           if [[ "${{ matrix.postgres_version }}" == "16" ]]; then
             python -m pip install --disable-pip-version-check pip-audit
-            pip-audit --strict -r "$TRADER_PRO_SOURCE/requirements-dev.txt"
+            python -m pip freeze --all > "$RUNNER_TEMP/r239-python-resolved-requirements.txt"
+            pip-audit --strict --format=json --output "$RUNNER_TEMP/r239-python-audit.json" -r "$TRADER_PRO_SOURCE/requirements-dev.txt"
+            test -s "$RUNNER_TEMP/r239-python-resolved-requirements.txt"
+            test -s "$RUNNER_TEMP/r239-python-audit.json"
           fi
           # The customer host is deliberately validated in isolated mode; legacy
           # application routes must never be treated as part of the customer API.
@@ -3051,6 +3055,8 @@ jobs:
             ${{ runner.temp }}/r120-source-review.tar.gz.sha256
             ${{ runner.temp }}/r120-complete-source.tar.gz
             ${{ runner.temp }}/r120-complete-source.tar.gz.sha256
+            ${{ runner.temp }}/r239-python-resolved-requirements.txt
+            ${{ runner.temp }}/r239-python-audit.json
           if-no-files-found: warn
           retention-days: 14
 
