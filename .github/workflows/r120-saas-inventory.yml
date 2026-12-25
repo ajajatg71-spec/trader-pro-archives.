@@ -8,6 +8,7 @@ on:
       - integration/nautilus-engine-boundary
       - security/r239-python-dependency-audit
       - security/r240-python-audit-evidence
+      - security/r241-audit-after-final-python-deps
       - feat/broker-event-account-quarantine
     paths:
       - 'ci/patches/**'
