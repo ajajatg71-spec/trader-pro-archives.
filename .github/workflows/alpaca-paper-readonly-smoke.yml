@@ -63,10 +63,13 @@ jobs:
             --name trader-pro-r120-complete-source-pg18 --dir "$artifact_dir"
           test -s "$artifact_dir/r120-complete-source.tar.gz"
           test -s "$artifact_dir/r120-complete-source.tar.gz.sha256"
-          (
-            cd "$artifact_dir"
-            sha256sum --check r120-complete-source.tar.gz.sha256
-          )
+          # The R120 artifact records an absolute runner-temp path in
+          # its checksum sidecar. Normalize only the filename, preserving
+          # the recorded SHA-256, before checking the downloaded bytes.
+          expected_sha="$(awk 'NR == 1 {print $1}' "$artifact_dir/r120-complete-source.tar.gz.sha256")"
+          [[ "$expected_sha" =~ ^[[:xdigit:]]{64}$ ]]
+          printf '%s  r120-complete-source.tar.gz\n' "$expected_sha" \
+            | (cd "$artifact_dir" && sha256sum --check --status)
           tar -xzf "$artifact_dir/r120-complete-source.tar.gz" -C "$source_dir"
           test -s "$source_dir/scripts/verify_alpaca_paper_readonly.py"
           test -s "$source_dir/requirements.txt"
