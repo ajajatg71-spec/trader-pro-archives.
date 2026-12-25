@@ -1386,6 +1386,20 @@ jobs:
           cp frontend/package.json frontend/package-lock.json "$RUNNER_TEMP/r224-posthog-frontend/"
           echo "R224 installs the optional PostHog SDKs through package managers, keeps capture disabled by default, sends only personless allowlisted service lifecycle events, and disables autocapture/session replay/GeoIP. No project token or broker/user data is configured." >> "$GITHUB_STEP_SUMMARY"
 
+      - name: R242 upgrade reconstructed cryptography dependency
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch_file="$GITHUB_WORKSPACE/ci/patches/r242-cryptography-51.0.1-security.patch"
+          test -s "$patch_file"
+          grep -Fxq 'cryptography==46.0.4' "$TRADER_PRO_SOURCE/requirements.txt"
+          patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
+          grep -Fxq 'cryptography==51.0.1' "$TRADER_PRO_SOURCE/requirements.txt"
+          ! grep -Fxq 'cryptography==46.0.4' "$TRADER_PRO_SOURCE/requirements.txt"
+          python -m py_compile "$TRADER_PRO_SOURCE/services/google_cloud_kms.py"
+          echo "R242 reconstructed runtime dependency pinned to cryptography 51.0.1." >> "$GITHUB_STEP_SUMMARY"
+
       - name: R241 audit final resolved Python dependencies after all runtime patches
         if: matrix.postgres_version == '16'
         shell: bash
