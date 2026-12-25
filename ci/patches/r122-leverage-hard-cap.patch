@@ -1,0 +1,63 @@
+--- a/core.py
++++ b/core.py
+@@ -1,5 +1,7 @@
+ """Logique pure : budget (copycat), rééquilibrage, contrôle du risque."""
+ 
++import math
++
+ def size(targets, budget, buffer, cap):
+     """Répartit le budget selon les poids, plafonne chaque titre, redistribue l'excédent."""
+     w = {t: float(x) for t, x in targets}
+@@ -51,7 +53,17 @@
+     if side == "buy" and amt > eq * L.get("max_order_pct", 25) / 100 + .05: return "Ordre trop gros pour le portefeuille"
+     if side == "buy":
+         if sym not in cur and len(cur) >= L.get("max_positions", 12): return "Nombre maximal de positions atteint"
+-        if (sum(cur.values()) + amt) / eq * 100 > L.get("max_gross", 90) + .01: return "Exposition totale trop élevée"
++        raw_max_gross = L.get("max_gross", 90)
++        if isinstance(raw_max_gross, bool):
++            return "Limite d'exposition brute invalide : effet de levier interdit"
++        try:
++            max_gross = float(raw_max_gross)
++        except (TypeError, ValueError, OverflowError):
++            return "Limite d'exposition brute invalide : effet de levier interdit"
++        if not math.isfinite(max_gross) or not 0 <= max_gross <= 100:
++            return "Limite d'exposition brute invalide : effet de levier interdit"
++        if (sum(cur.values()) + amt) / eq * 100 > max_gross + .01:
++            return "Exposition totale trop élevée"
+         if daily_loss(acct) < -L.get("max_daily_loss", 3.0): return "Perte journalière max atteinte"
+         if (cur.get(sym, 0) + amt) / eq * 100 > L["max_pos"] + .01: return "Position trop grosse"
+         if cash - amt < eq * L["min_cash"] / 100 - .05: return "Cash sous le coussin"
+--- a/services/institutional_risk.py
++++ b/services/institutional_risk.py
+@@ -27,8 +27,10 @@
+ 
+ 
+ def _limit(limits: Mapping[str, Any], key: str, default: float) -> float:
+-    value = limits.get(key, default)
+-    return _number(value, f"limite {key}", minimum=0.0)
++    value = _number(limits.get(key, default), f"limite {key}", minimum=0.0)
++    if key == "max_gross" and value > 100.0:
++        raise RiskInputError("limite max_gross: l'effet de levier est interdit (maximum 100 %)")
++    return value
+ 
+ 
+ class InstitutionalRiskEngine:
+--- a/services/orders.py
++++ b/services/orders.py
+@@ -184,10 +184,13 @@
+             if not math.isfinite(equity) or equity <= 0 or not math.isfinite(cash) or cash < 0:
+                 raise ValueError("compte invalide")
+             limits = self.state["limits"]
+-            max_gross = float(limits.get("max_gross", 100.0))
++            raw_max_gross = limits.get("max_gross", 100.0)
++            if isinstance(raw_max_gross, bool):
++                raise ValueError("limite brute booléenne invalide")
++            max_gross = float(raw_max_gross)
+             min_cash = float(limits.get("min_cash", 0.0))
+-            if not math.isfinite(max_gross) or not 0 <= max_gross <= 1000:
+-                raise ValueError("limite brute invalide")
++            if not math.isfinite(max_gross) or not 0 <= max_gross <= 100:
++                raise ValueError("limite brute invalide : effet de levier interdit")
+             if not math.isfinite(min_cash) or not 0 <= min_cash <= 100:
+                 raise ValueError("réserve minimale invalide")
+             gross = math.fsum(float(position["market_value"]) for position in positions)

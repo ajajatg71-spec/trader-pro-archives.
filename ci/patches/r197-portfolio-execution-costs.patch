@@ -1,0 +1,132 @@
+--- a/research_v1/backtesting/portfolio_backtest.py
++++ b/research_v1/backtesting/portfolio_backtest.py
+@@ -15,6 +15,7 @@
+ from research_v1.strategies.catalog import make
+ from research_v1.strategies.types import Context, SymbolData, Intent
+ from research_v1.backtesting.portfolio_state import PortfolioState
++from research_v1.backtesting.execution_costs import quote_execution, validate_execution_cost_model
+ from research_v1.adapter import UNIVERSE_STRATEGIES
+ 
+ 
+@@ -184,13 +185,15 @@
+ 
+ def simulate_portfolio(kind, bars_by_symbol, *, params=None, fundamentals=None, benchmarks=None,
+                        initial_cash=100_000.0, fee=0.0005, slip=0.0005, warmup=60,
+-                       include_asset_weights=True, state=None, start_index=0, end_index=None):
++                       include_asset_weights=True, state=None, start_index=0, end_index=None,
++                       execution_cost_model=None):
+     """Simule une stratégie d'univers sur un portefeuille long-only.
+ 
+     Les intentions sont émises à la clôture puis exécutées à l'ouverture suivante.
+     Les positions sont marquées au marché à chaque clôture. Les ventes passent
+     avant les achats; les achats sont réduits si le cash disponible est insuffisant.
+     """
++    cost_model = validate_execution_cost_model(execution_cost_model)
+     if kind not in UNIVERSE_STRATEGIES:
+         raise ValueError("Stratégie d'univers inconnue")
+     if not isinstance(include_asset_weights, bool):
+@@ -238,6 +241,9 @@
+     closed_trades, fills = [], []
+     segment_fees = 0.0
+     segment_slippage = 0.0
++    segment_spread = 0.0
++    segment_market_impact = 0.0
++    segment_commission_minimum = 0.0
+     previous_equity = portfolio_state.last_equity if portfolio_state.last_equity is not None else cash
+ 
+     for t in range(start_index, end_index):
+@@ -257,23 +263,37 @@
+                 qty = pos["qty"]
+             if qty <= 0:
+                 continue
+-            gross_proceeds = qty * px
+-            trade_fee = gross_proceeds * fee
+-            trade_slippage = qty * max(0.0, open_prices[s] - px)
++            if cost_model is not None:
++                quote = quote_execution(side="sell", reference_price=open_prices[s], quantity=qty,
++                    volume=float(bars[s][t].v), fee_rate=fee, base_slippage=slip, model=cost_model)
++                px, gross_proceeds, trade_fee = quote["fill_price"], quote["notional"], quote["commission"]
++                spread_cost, impact_cost = quote["spread_cost"], quote["market_impact_cost"]
++                trade_slippage = spread_cost + impact_cost + quote["base_slippage_cost"]
++                segment_spread += spread_cost
++                segment_market_impact += impact_cost
++                segment_commission_minimum += max(0.0, trade_fee - gross_proceeds * fee)
++            else:
++                gross_proceeds = qty * px
++                trade_fee = gross_proceeds * fee
++                trade_slippage = qty * max(0.0, open_prices[s] - px)
++                spread_cost = impact_cost = 0.0
+             proceeds = gross_proceeds - trade_fee
+             segment_fees += trade_fee
+             segment_slippage += trade_slippage
+             cash += proceeds
+             # avg already includes the buy-side fee because qty is net of that fee.
+             # Compare net sale proceeds per share with this all-in entry basis once.
++            net_exit_per_share = (gross_proceeds - trade_fee) / qty
+             closed_trades.append({"symbol": s, "entry_price": pos["avg"], "exit_price": px,
+-                                  "qty": qty, "return_pct": round((px * (1-fee) / pos["avg"] - 1) * 100, 4),
++                                  "qty": qty, "return_pct": round((net_exit_per_share / pos["avg"] - 1) * 100, 4),
+                                   "exit_index": t})
+             pos["qty"] -= qty
+             if pos["qty"] <= 1e-10:
+                 positions.pop(s, None)
+             fills.append({"index": t, "symbol": s, "side": "sell", "qty": qty, "price": px,
+-                          "notional": gross_proceeds, "fees": trade_fee, "slippage_cost": trade_slippage})
++                          "notional": gross_proceeds, "fees": trade_fee, "slippage_cost": trade_slippage,
++                          "spread_cost": spread_cost, "market_impact_cost": impact_cost,
++                          "participation_rate": quote["participation_rate"] if cost_model is not None else None})
+         # Calculate equity at execution prices before allocating entries.
+         equity_at_open = cash + sum(p["qty"] * open_prices[s] for s, p in positions.items())
+         for intent in buys:
+@@ -287,15 +307,36 @@
+                 spend = min(cash, max(0.0, float(intent.notional)))
+             if spend <= 1e-8:
+                 continue
+-            trade_fee = spend * fee
+-            qty = (spend - trade_fee) / px
+-            trade_slippage = qty * max(0.0, px - open_prices[s])
++            if cost_model is not None:
++                estimated_qty = spend / max(open_prices[s], 1e-12)
++                quote = quote_execution(side="buy", reference_price=open_prices[s], quantity=estimated_qty,
++                    volume=float(bars[s][t].v), fee_rate=fee, base_slippage=slip, model=cost_model)
++                trade_fee = quote["commission"]
++                qty = (spend - trade_fee) / quote["fill_price"]
++                if qty <= 0:
++                    continue
++                quote = quote_execution(side="buy", reference_price=open_prices[s], quantity=qty,
++                    volume=float(bars[s][t].v), fee_rate=fee, base_slippage=slip, model=cost_model)
++                px, trade_fee = quote["fill_price"], quote["commission"]
++                qty = (spend - trade_fee) / px
++                spread_cost, impact_cost = quote["spread_cost"], quote["market_impact_cost"]
++                trade_slippage = spread_cost + impact_cost + quote["base_slippage_cost"]
++                segment_spread += spread_cost
++                segment_market_impact += impact_cost
++                segment_commission_minimum += max(0.0, trade_fee - (qty * px) * fee)
++            else:
++                trade_fee = spend * fee
++                qty = (spend - trade_fee) / px
++                trade_slippage = qty * max(0.0, px - open_prices[s])
++                spread_cost = impact_cost = 0.0
+             segment_fees += trade_fee
+             segment_slippage += trade_slippage
+             cash -= spend
+             positions[s] = {"qty": qty, "avg": spend / qty, "held_since": bars[s][t].ts}
+             fills.append({"index": t, "symbol": s, "side": "buy", "qty": qty, "price": px,
+-                          "notional": spend, "fees": trade_fee, "slippage_cost": trade_slippage})
++                          "notional": spend, "fees": trade_fee, "slippage_cost": trade_slippage,
++                          "spread_cost": spread_cost, "market_impact_cost": impact_cost,
++                          "participation_rate": quote["participation_rate"] if cost_model is not None else None})
+         pending = []
+ 
+         # Mark to market at close.
+@@ -358,7 +399,11 @@
+               "portfolio_state": portfolio_state.to_dict(),
+               "costs": {"fees": round(segment_fees, 8), "slippage": round(segment_slippage, 8),
+                         "cumulative_fees": round(portfolio_state.cumulative_fees, 8),
+-                        "cumulative_slippage": round(portfolio_state.cumulative_slippage, 8)},
++                        "cumulative_slippage": round(portfolio_state.cumulative_slippage, 8),
++                        "spread": round(segment_spread, 8),
++                        "market_impact": round(segment_market_impact, 8),
++                        "minimum_commission_adjustment": round(segment_commission_minimum, 8),
++                        "execution_cost_model": cost_model},
+               "broker_access": False, "orders_created": 0}

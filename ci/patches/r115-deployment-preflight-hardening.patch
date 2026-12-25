@@ -1,0 +1,106 @@
+--- a/scripts/deployment_preflight.py
++++ b/scripts/deployment_preflight.py
+@@ -6,7 +6,7 @@
+ import os
+ import sys
+ import ipaddress
+-from urllib.parse import urlparse
++from urllib.parse import urlparse, unquote
+ 
+ PAPER_URL = "https://paper-api.alpaca.markets"
+ 
+@@ -15,8 +15,8 @@
+     if not value:
+         return False
+     try:
+-        base64.b32decode(value.upper() + "=" * ((8 - len(value) % 8) % 8), casefold=True)
+-        return True
++        decoded = base64.b32decode(value.upper() + "=" * ((8 - len(value) % 8) % 8), casefold=True)
++        return len(decoded) >= 20
+     except Exception:
+         return False
+ 
+@@ -41,16 +41,32 @@
+         errors.append("APP_PASSWORD doit contenir au moins 12 caractères.")
+     totp = env.get("TOTP_SECRET", "")
+     if not _valid_base32(totp):
+-        errors.append("TOTP_SECRET doit être un secret Base32 valide.")
++        errors.append("TOTP_SECRET doit être un secret Base32 valide d’au moins 160 bits (20 octets).")
+     db_url = env.get("DATABASE_URL", "").strip()
+-    if not db_url.startswith(("postgresql://", "postgresql+psycopg://")):
++    parsed_db = urlparse(db_url)
++    if not db_url.startswith(("postgresql://", "postgresql+psycopg://")) or not parsed_db.hostname:
+         errors.append("DATABASE_URL doit pointer vers PostgreSQL via psycopg.")
++    else:
++        # Compose starts PostgreSQL with POSTGRES_* values; fail closed if the
++        # application DSN would authenticate against a different database role/db.
++        expected_db = env.get("POSTGRES_DB", "").strip()
++        expected_user = env.get("POSTGRES_USER", "").strip()
++        expected_password = env.get("POSTGRES_PASSWORD", "")
++        if not expected_db or not expected_user or not expected_password:
++            errors.append("POSTGRES_DB, POSTGRES_USER et POSTGRES_PASSWORD doivent être définis.")
++        else:
++            if unquote(parsed_db.username or "") != expected_user:
++                errors.append("L'utilisateur de DATABASE_URL doit correspondre à POSTGRES_USER.")
++            if unquote(parsed_db.password or "") != expected_password:
++                errors.append("Le mot de passe de DATABASE_URL doit correspondre à POSTGRES_PASSWORD.")
++            if (parsed_db.path or "").lstrip("/") != expected_db:
++                errors.append("La base de DATABASE_URL doit correspondre à POSTGRES_DB.")
+     operator_password = env.get("TRADER_OPERATOR_PASSWORD", "")
+     if len(operator_password) < 20:
+         errors.append("TRADER_OPERATOR_PASSWORD doit contenir au moins 20 caractères.")
+     operator_totp = env.get("TRADER_OPERATOR_TOTP_SECRET", "")
+     if not _valid_base32(operator_totp):
+-        errors.append("TRADER_OPERATOR_TOTP_SECRET doit être un secret Base32 valide.")
++        errors.append("TRADER_OPERATOR_TOTP_SECRET doit être un secret Base32 valide d’au moins 160 bits (20 octets).")
+     secrets = [value for value in (app_password, totp, operator_password, operator_totp) if value]
+     if len(secrets) != len(set(secrets)):
+         errors.append("Les mots de passe et secrets TOTP doivent tous être distincts.")
+--- a/tests/test_deployment_preflight.py
++++ b/tests/test_deployment_preflight.py
+@@ -11,10 +11,13 @@
+         "APCA_API_KEY_ID": "paper-key-id",
+         "APCA_API_SECRET_KEY": "paper-secret-key",
+         "APP_PASSWORD": "a-strong-app-password",
+-        "TOTP_SECRET": "JBSWY3DPEHPK3PXP",
++        "TOTP_SECRET": "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
++        "POSTGRES_DB": "trader",
++        "POSTGRES_USER": "user",
++        "POSTGRES_PASSWORD": "pass",
+         "DATABASE_URL": "postgresql+psycopg://user:pass@db.example/trader",
+         "TRADER_OPERATOR_PASSWORD": "a-different-operator-password-2026",
+-        "TRADER_OPERATOR_TOTP_SECRET": "KRUGS4ZANFZSAYJA",
++        "TRADER_OPERATOR_TOTP_SECRET": "KRUGS4ZANFZSAYJAKRUGS4ZANFZSAYJA",
+         "TRUSTED_PROXY_IPS": "10.0.0.10/32",
+         "SEC_USER_AGENT": "TraderPro contact ops@example.com",
+     }
+@@ -95,3 +98,28 @@
+     dockerignore = (ROOT / ".dockerignore").read_text(encoding="utf-8")
+     for entry in (".env", ".env.*", "state.json", "history.jsonl", "backups/", "*.db"):
+         assert entry in dockerignore
++
++
++def test_database_url_credentials_and_database_match_postgres_environment():
++    for key, value, expected in (
++        ("POSTGRES_PASSWORD", "different", "mot de passe"),
++        ("POSTGRES_USER", "other", "utilisateur"),
++        ("POSTGRES_DB", "other", "base de DATABASE_URL"),
++    ):
++        env = valid_env()
++        env[key] = value
++        assert any(expected in error for error in validate_environment(env))
++
++
++def test_database_url_accepts_url_encoded_postgres_password():
++    env = valid_env()
++    env["POSTGRES_PASSWORD"] = "p@ss:word/with?reserved"
++    env["DATABASE_URL"] = "postgresql+psycopg://user:p%40ss%3Aword%2Fwith%3Freserved@db.example/trader"
++    assert validate_environment(env) == []
++
++
++def test_totp_secrets_require_at_least_160_bits():
++    env = valid_env()
++    env["TOTP_SECRET"] = "JBSWY3DPEHPK3PXP"
++    errors = validate_environment(env)
++    assert any("160 bits" in error for error in errors)
++

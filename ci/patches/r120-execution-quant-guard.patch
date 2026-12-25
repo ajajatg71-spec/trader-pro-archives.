@@ -1,0 +1,215 @@
+--- a/services/reconciliation.py
++++ b/services/reconciliation.py
+@@ -93,8 +93,8 @@
+                 if not stamp:
+                     raise ValueError("horodatage d'exécution absent")
+                 parsed_stamp = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+-                if parsed_stamp.tzinfo is None:
+-                    parsed_stamp = parsed_stamp.replace(tzinfo=timezone.utc)
++                if parsed_stamp.tzinfo is None or parsed_stamp.utcoffset() is None:
++                    raise ValueError("horodatage d'exécution sans fuseau horaire")
+             except (InvalidOperation, TypeError, ValueError, OverflowError) as exc:
+                 raise ReconciliationError("Historique des exécutions contient des données invalides") from exc
+ 
+@@ -332,9 +332,8 @@
+                 # would fabricate execution chronology in the immutable ledger.
+                 if not stamp:
+                     raise ValueError("horodatage d'exécution absent")
+-                if executed_at is not None and executed_at.tzinfo is None:
+-                    from datetime import timezone
+-                    executed_at = executed_at.replace(tzinfo=timezone.utc)
++                if executed_at is None or executed_at.tzinfo is None or executed_at.utcoffset() is None:
++                    raise ValueError("horodatage d'exécution sans fuseau horaire")
+                 created = self.repository.record_fill(
+                     broker_fill_id=str(fill_id), client_order_id=client_id,
+                     symbol=str(symbol), quantity=Decimal(str(qty)), price=Decimal(str(price)),
+--- a/tests/test_reconciliation.py
++++ b/tests/test_reconciliation.py
+@@ -427,6 +427,21 @@
+         self.assertEqual(report["orders_matched"], 1)
+         self.assertEqual(strategy_repo.restore_pending(), {})
+ 
++    def test_fill_with_naive_timestamp_aborts_before_any_database_write(self):
++        self.broker.remote_orders = [{"id": "bid-naive-time", "client_order_id": "cid-1",
++            "symbol": "AAPL", "side": "buy", "status": "filled", "qty": "1", "filled_qty": "1"}]
++        self.broker.remote_fills = [{"id": "fill-naive-time", "order_id": "bid-naive-time",
++            "symbol": "AAPL", "side": "buy", "qty": "1", "price": "100",
++            "time": "2026-11-11T02:00:00"}]
++        with self.assertRaisesRegex(ReconciliationError, "Historique des exécutions contient des données invalides"):
++            self.service.run()
++        with self.sessions() as session:
++            self.assertEqual(session.scalar(select(func.count()).select_from(AccountSnapshotRecord)), 0)
++            self.assertEqual(session.scalar(select(func.count()).select_from(PositionSnapshotRecord)), 0)
++            self.assertEqual(session.scalar(select(func.count()).select_from(FillRecord)), 0)
++            row = session.scalar(select(OrderRecord).where(OrderRecord.client_order_id == "cid-1"))
++            self.assertEqual(row.status, "submitting")
++
+     def test_fill_without_execution_timestamp_aborts_before_any_database_write(self):
+         self.broker.remote_orders = [{"id": "bid-no-time", "client_order_id": "cid-1",
+             "symbol": "AAPL", "side": "buy", "status": "filled", "qty": "1", "filled_qty": "1"}]
+--- a/db/order_repository.py
++++ b/db/order_repository.py
+@@ -419,6 +419,10 @@
+                 or not all(value.is_finite() for value in (qty_value, price_value, fee_value))
+                 or qty_value <= 0 or price_value <= 0 or fee_value < 0):
+             raise OrderRepositoryError("Exécution (fill) invalide")
++        if (not isinstance(executed_at, datetime) or executed_at.tzinfo is None
++                or executed_at.utcoffset() is None):
++            raise OrderRepositoryError("Horodatage d'exécution explicite avec fuseau obligatoire")
++        stamp = executed_at.astimezone(timezone.utc)
+         qty_db = qty_value.quantize(Decimal("0.0000000001"))
+         price_db = price_value.quantize(Decimal("0.00000001"))
+         fee_db = fee_value.quantize(Decimal("0.00000001"))
+@@ -437,12 +441,21 @@
+                     # to their declared scale on persistence. Comparing the raw
+                     # Decimal(str(float)) to the reloaded value would make an
+                     # identical replay look like a conflicting fill.
++                    stored_stamp = existing.executed_at
++                    # SQLite drops tzinfo for timezone=True columns; these values
++                    # were normalized to UTC before insert, so restore UTC only at
++                    # this storage boundary for idempotent replay comparison.
++                    if stored_stamp.tzinfo is None or stored_stamp.utcoffset() is None:
++                        stored_stamp = stored_stamp.replace(tzinfo=timezone.utc)
++                    else:
++                        stored_stamp = stored_stamp.astimezone(timezone.utc)
+                     same_fill = (
+                         existing.order_id == order.id
+                         and existing.symbol == symbol
+                         and existing.quantity == qty_db
+                         and existing.price == price_db
+                         and existing.fee == fee_db
++                        and stored_stamp == stamp
+                     )
+                     if same_fill:
+                         return False
+@@ -451,9 +464,6 @@
+                     raise OrderRepositoryError("Le symbole du fill ne correspond pas à l'ordre")
+                 if order.symbol.upper() != symbol:
+                     raise OrderRepositoryError("Le symbole du fill ne correspond pas à l'ordre")
+-                stamp = executed_at or datetime.now(timezone.utc)
+-                if stamp.tzinfo is None:
+-                    stamp = stamp.replace(tzinfo=timezone.utc)
+                 session.add(FillRecord(broker_fill_id=broker_fill_id, order_id=order.id, symbol=symbol,
+                     quantity=qty_db, price=price_db, fee=fee_db, executed_at=stamp))
+                 session.add(AuditEventRecord(event_type="fill_recorded", message=f"Fill {broker_fill_id} {symbol}",
+--- a/tests/test_order_repository.py
++++ b/tests/test_order_repository.py
+@@ -400,7 +400,8 @@
+     def test_decimal_fractional_fill_is_preserved_without_float_conversion(self):
+         self.repo.stage_order(client_order_id="c-decimal", symbol="AAPL", side="buy", notional=100)
+         self.repo.record_fill(broker_fill_id="f-decimal", client_order_id="c-decimal", symbol="AAPL",
+-            quantity=Decimal("0.1234567891"), price=Decimal("123.45678901"), fee=Decimal("0.00000001"))
++            quantity=Decimal("0.1234567891"), price=Decimal("123.45678901"), fee=Decimal("0.00000001"),
++            executed_at=datetime(2026, 11, 11, 2, 0, tzinfo=timezone.utc))
+         with self.sessions() as session:
+             fill = session.scalar(select(FillRecord).where(FillRecord.broker_fill_id == "f-decimal"))
+             self.assertEqual(fill.quantity, Decimal("0.1234567891"))
+@@ -409,14 +410,38 @@
+ 
+     def test_reused_fill_id_with_different_data_is_rejected(self):
+         self.repo.stage_order(client_order_id="c-4", symbol="AAPL", side="buy", notional=100)
+-        self.repo.record_fill(broker_fill_id="f-4", client_order_id="c-4", symbol="AAPL", quantity=1, price=100)
++        stamp = datetime(2026, 11, 11, 2, 0, tzinfo=timezone.utc)
++        self.repo.record_fill(broker_fill_id="f-4", client_order_id="c-4", symbol="AAPL",
++                              quantity=1, price=100, executed_at=stamp)
+         with self.assertRaises(OrderRepositoryError):
+-            self.repo.record_fill(broker_fill_id="f-4", client_order_id="c-4", symbol="AAPL", quantity=2, price=100)
++            self.repo.record_fill(broker_fill_id="f-4", client_order_id="c-4", symbol="AAPL",
++                                  quantity=2, price=100, executed_at=stamp)
+ 
+     def test_fill_symbol_must_match_order(self):
+         self.repo.stage_order(client_order_id="c-5", symbol="AAPL", side="buy", notional=100)
+         with self.assertRaises(OrderRepositoryError):
+-            self.repo.record_fill(broker_fill_id="f-5", client_order_id="c-5", symbol="MSFT", quantity=1, price=100)
++            self.repo.record_fill(broker_fill_id="f-5", client_order_id="c-5", symbol="MSFT", quantity=1, price=100,
++                                  executed_at=datetime.now(timezone.utc))
++
++    def test_fill_requires_explicit_timezone_aware_execution_time(self):
++        self.repo.stage_order(client_order_id="c-time-1", symbol="AAPL", side="buy", notional=100)
++        base = dict(broker_fill_id="f-time-1", client_order_id="c-time-1", symbol="AAPL",
++                    quantity=1, price=100)
++        for stamp in (None, datetime(2026, 11, 11, 2, 0)):
++            with self.subTest(stamp=stamp), self.assertRaises(OrderRepositoryError):
++                self.repo.record_fill(**base, executed_at=stamp)
++        with self.sessions() as session:
++            self.assertEqual(session.scalar(select(func.count()).select_from(FillRecord)), 0)
++
++    def test_fill_replay_rejects_changed_execution_timestamp(self):
++        self.repo.stage_order(client_order_id="c-time-2", symbol="AAPL", side="buy", notional=100)
++        stamp = datetime(2026, 11, 11, 2, 0, tzinfo=timezone.utc)
++        args = dict(broker_fill_id="f-time-2", client_order_id="c-time-2", symbol="AAPL",
++                    quantity=1, price=100, fee=0, executed_at=stamp)
++        self.assertTrue(self.repo.record_fill(**args))
++        self.assertFalse(self.repo.record_fill(**args))
++        with self.assertRaises(OrderRepositoryError):
++            self.repo.record_fill(**{**args, "executed_at": stamp.replace(second=1)})
+ 
+     def test_fill_without_order_and_invalid_values_fail(self):
+         with self.assertRaises(OrderRepositoryError):
+--- a/services/quant_sizing.py
++++ b/services/quant_sizing.py
+@@ -10,6 +10,8 @@
+ 
+ 
+ def _finite_positive(value: float, name: str) -> float:
++    if isinstance(value, bool):
++        raise ValueError(f"{name} doit être un nombre fini strictement positif")
+     try:
+         result = float(value)
+     except (TypeError, ValueError, OverflowError) as exc:
+@@ -33,7 +35,10 @@
+     trs: list[float] = []
+     for i in range(1, len(closes)):
+         try:
+-            h, low, prev_c = float(highs[i]), float(lows[i]), float(closes[i - 1])
++            raw_values = (highs[i], lows[i], closes[i - 1])
++            if any(isinstance(value, bool) for value in raw_values):
++                return None
++            h, low, prev_c = (float(value) for value in raw_values)
+         except (TypeError, ValueError, OverflowError):
+             return None
+         if not all(math.isfinite(x) for x in (h, low, prev_c)) or h < low or low <= 0 or prev_c <= 0:
+@@ -106,6 +111,10 @@
+     adv_usd: float | None = None, volatility_pct: float = 22.0,
+ ) -> dict[str, float]:
+     """Estimate spread + square-root impact; not a broker quote or guarantee."""
++    if any(isinstance(value, bool) for value in (notional, spread_pct, volatility_pct)):
++        raise ValueError("Entrée TCA booléenne invalide")
++    if adv_usd is not None and isinstance(adv_usd, bool):
++        raise ValueError("ADV invalide")
+     notional = float(notional)
+     spread_pct = float(spread_pct)
+     volatility_pct = float(volatility_pct)
+--- a/tests/test_quant_sizing.py
++++ b/tests/test_quant_sizing.py
+@@ -46,3 +46,30 @@
+         estimate_pretrade_tca(notional=1000, spread_pct=float("nan"))
+     with pytest.raises(ValueError):
+         estimate_pretrade_tca(notional=1000, adv_usd=0)
++
++def test_position_sizing_rejects_boolean_numeric_inputs():
++    invalid_calls = (
++        {"equity": True, "price": 100},
++        {"equity": 10000, "price": True},
++        {"equity": 10000, "price": 100, "risk_budget_pct": True},
++        {"equity": 10000, "price": 100, "atr_stop_multiplier": True},
++        {"equity": 10000, "price": 100, "max_position_pct": True},
++        {"equity": 10000, "price": 100, "atr": True},
++        {"equity": 10000, "price": 100, "annualized_vol_pct": True},
++    )
++    for kwargs in invalid_calls:
++        with pytest.raises(ValueError):
++            volatility_targeted_notional(**kwargs)
++
++
++def test_atr_and_tca_reject_boolean_numeric_inputs():
++    assert compute_atr([2, True], [1, 1], [1, 1], 1) is None
++    invalid_calls = (
++        {"notional": True},
++        {"notional": 1000, "spread_pct": True},
++        {"notional": 1000, "volatility_pct": True},
++        {"notional": 1000, "adv_usd": True},
++    )
++    for kwargs in invalid_calls:
++        with pytest.raises(ValueError):
++            estimate_pretrade_tca(**kwargs)

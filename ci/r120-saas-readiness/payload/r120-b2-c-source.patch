@@ -1,0 +1,91 @@
+--- a/db/models.py
++++ b/db/models.py
+@@ -252,10 +252,11 @@
+ 
+ 
+ class HypothesisFamilyRecord(Base):
+-    """Immutable preregistered research family and its one-time locked results."""
++    """Immutable research family with private per-owner identity."""
+     __tablename__ = "research_hypothesis_families"
+-    family_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+-    owner_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
++    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
++    family_id: Mapped[str] = mapped_column(String(64), nullable=False)
++    owner_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"))
+     study: Mapped[str] = mapped_column(String(120), nullable=False)
+     protocol_version: Mapped[str] = mapped_column(String(64), nullable=False)
+     manifest: Mapped[dict] = mapped_column(JSON, nullable=False)
+@@ -270,6 +271,18 @@
+     __table_args__ = (
+         CheckConstraint("status IN ('PRE_REGISTERED','RESULTS_LOCKED')", name="ck_research_hypothesis_status"),
+         CheckConstraint("selection_authorized = false", name="ck_research_hypothesis_no_auto_selection"),
++        Index(
++            "uq_research_hypothesis_families_owner_family",
++            "owner_user_id", "family_id", unique=True,
++            postgresql_where=text("owner_user_id IS NOT NULL"),
++            sqlite_where=text("owner_user_id IS NOT NULL"),
++        ),
++        Index(
++            "uq_research_hypothesis_families_legacy_family",
++            "family_id", unique=True,
++            postgresql_where=text("owner_user_id IS NULL"),
++            sqlite_where=text("owner_user_id IS NULL"),
++        ),
+     )
+ 
+ 
+--- a/db/hypothesis_registry.py
++++ b/db/hypothesis_registry.py
+@@ -31,19 +31,26 @@
+                     "hypotheses": sorted({x.strip() for x in hypotheses}),
+                     "protocol_version": protocol_version.strip(), "metadata": metadata or {}}
+         with self.session_factory() as session:
+-            existing = session.get(HypothesisFamilyRecord, family_id)
++            existing = session.execute(select(HypothesisFamilyRecord).where(
++                HypothesisFamilyRecord.owner_user_id.is_(None),
++                HypothesisFamilyRecord.family_id == family_id,
++            )).scalar_one_or_none()
+             if existing:
+                 if existing.manifest != manifest:
+                     raise HypothesisRegistryError("Manifeste différent pour cet identifiant")
+                 return self._serialize(existing)
+-            record = HypothesisFamilyRecord(family_id=family_id, study=study.strip(), protocol_version=protocol_version.strip(),
++            record = HypothesisFamilyRecord(id=uuid.uuid4(), owner_user_id=None,
++                family_id=family_id, study=study.strip(), protocol_version=protocol_version.strip(),
+                 manifest=manifest, expected_ids=manifest["hypotheses"], status="PRE_REGISTERED", selection_authorized=False)
+             session.add(record)
+             try:
+                 session.commit()
+             except IntegrityError:
+                 session.rollback()
+-                existing = session.get(HypothesisFamilyRecord, family_id)
++                existing = session.execute(select(HypothesisFamilyRecord).where(
++                    HypothesisFamilyRecord.owner_user_id.is_(None),
++                    HypothesisFamilyRecord.family_id == family_id,
++                )).scalar_one_or_none()
+                 if not existing or existing.manifest != manifest:
+                     raise HypothesisRegistryError("Conflit de pré-enregistrement")
+                 record = existing
+@@ -51,7 +58,10 @@
+ 
+     def _record_execution_results(self, family_id, p_values, provenance):
+         with self.session_factory() as session:
+-            record = session.get(HypothesisFamilyRecord, family_id)
++            record = session.execute(select(HypothesisFamilyRecord).where(
++                HypothesisFamilyRecord.owner_user_id.is_(None),
++                HypothesisFamilyRecord.family_id == family_id,
++            )).scalar_one_or_none()
+             if record is None:
+                 raise HypothesisRegistryError("Famille inconnue")
+             normalized = {str(k): float(v) for k, v in p_values.items()}
+@@ -98,7 +108,9 @@
+ 
+     def list_families(self, limit=50):
+         with self.session_factory() as session:
+-            records = session.scalars(select(HypothesisFamilyRecord).order_by(HypothesisFamilyRecord.created_at.desc()).limit(limit)).all()
++            records = session.scalars(select(HypothesisFamilyRecord).where(
++                HypothesisFamilyRecord.owner_user_id.is_(None),
++            ).order_by(HypothesisFamilyRecord.created_at.desc()).limit(limit)).all()
+             return [self._serialize(item) for item in records]
+ 
+     @staticmethod

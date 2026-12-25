@@ -1,0 +1,44 @@
+--- a/tenant_repositories.py
++++ b/tenant_repositories.py
+@@ -46,6 +46,8 @@
+     principal: Any,
+     requested_account_id: uuid.UUID | str,
+     for_update: bool = True,
++    required_broker: str | None = None,
++    required_environment: str | None = None,
+ ) -> AccountContext:
+     """Resolve an active account owned by the authenticated session principal.
+ 
+@@ -64,6 +66,13 @@
+         TradingAccountRecord.owner_user_id == user_id,
+         TradingAccountRecord.status == "active",
+     )
++    # Public customer routes can narrow an otherwise valid owned account to
++    # the exact supported product boundary (Alpaca Paper). Legacy/operator
++    # callers omit these optional predicates and retain their prior behavior.
++    if required_broker is not None:
++        statement = statement.where(TradingAccountRecord.broker == required_broker)
++    if required_environment is not None:
++        statement = statement.where(TradingAccountRecord.environment == required_environment)
+     if for_update:
+         statement = statement.with_for_update()
+     row = db.execute(statement).scalar_one_or_none()
+--- a/routers/customer_api_v1.py
++++ b/routers/customer_api_v1.py
+@@ -194,6 +194,8 @@
+                 principal=principal,
+                 requested_account_id=account_id,
+                 for_update=False,
++                required_broker="alpaca",
++                required_environment="paper",
+             )
+             # Account context is set only after the owner + active-state lookup.
+             set_customer_rls_context(
+@@ -260,6 +262,7 @@
+                 TradingAccountRecord.id == context.trading_account_id,
+                 TradingAccountRecord.owner_user_id == context.user_id,
+                 TradingAccountRecord.status == "active",
++                TradingAccountRecord.broker == "alpaca",
+                 TradingAccountRecord.environment == "paper",
+             )
+         )

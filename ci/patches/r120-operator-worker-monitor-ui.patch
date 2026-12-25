@@ -1,0 +1,269 @@
+--- /dev/null
++++ b/frontend/src/OperatorWorkerMonitor.tsx
+@@ -0,0 +1,200 @@
++import { useState, type FormEvent } from 'react';
++import { Activity, AlertTriangle, CheckCircle2, Clock3, LockKeyhole, RefreshCw, ShieldCheck } from 'lucide-react';
++
++type WorkerRecord = {
++  worker_id: string;
++  worker_name: string;
++  status: string;
++  last_heartbeat_at: string;
++  heartbeat_age_seconds: number;
++  stale: boolean;
++  last_batch_claimed: number;
++  last_batch_sent: number;
++  last_batch_retry: number;
++  last_batch_dead_letter: number;
++  last_batch_lease_lost: number;
++  last_error_code: string | null;
++};
++type WorkerSnapshot = {
++  worker_count: number;
++  stale_worker_count: number;
++  stale_after_seconds: number;
++  workers: WorkerRecord[];
++};
++type OutboxSnapshot = {
++  pending_count: number;
++  in_progress_count: number;
++  sent_count: number;
++  dead_letter_count: number;
++  due_pending_count: number;
++  expired_lease_count: number;
++  oldest_due_pending_age_seconds: number;
++  pending_sla_seconds: number;
++  pending_over_sla: boolean;
++  alert_codes: string[];
++};
++type OperatorSnapshot = { workers: WorkerSnapshot; email_outbox: OutboxSnapshot };
++
++const integer = (value: number | undefined) => new Intl.NumberFormat('fr-FR').format(value ?? 0);
++const ageLabel = (seconds: number | undefined) => {
++  if (seconds === undefined || !Number.isFinite(seconds) || seconds < 0) return '—';
++  if (seconds < 60) return `${Math.floor(seconds)}s`;
++  const wholeSeconds = Math.floor(seconds);
++  const minutes = Math.floor(wholeSeconds / 60);
++  return `${minutes} min ${wholeSeconds % 60}s`;
++};
++
++const alertLabels: Record<string, string> = {
++  pending_backlog_sla_breached: 'Délai SLA de la file dépassé',
++  expired_worker_lease: 'Un bail de worker a expiré',
++  dead_letter_present: 'Des messages sont en dead-letter',
++};
++
++export function OperatorWorkerMonitor() {
++  const [password, setPassword] = useState('');
++  const [totp, setTotp] = useState('');
++  const [snapshot, setSnapshot] = useState<OperatorSnapshot | null>(null);
++  const [error, setError] = useState('');
++  const [loading, setLoading] = useState(false);
++  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
++
++  const loadSnapshot = async (event: FormEvent<HTMLFormElement>) => {
++    event.preventDefault();
++    setError('');
++    if (!password || !/^\\d{6}$/.test(totp)) {
++      setError('Saisir le mot de passe opérateur et un code TOTP à 6 chiffres.');
++      return;
++    }
++    if (window.location.protocol !== 'https:') {
++      setPassword('');
++      setTotp('');
++      setError('Ouvrir Trader Pro en HTTPS avant de transmettre les identifiants opérateur.');
++      return;
++    }
++    setLoading(true);
++    const basicToken = btoa(String.fromCharCode(...new TextEncoder().encode(`operator:${password}`)));
++    try {
++      const response = await fetch('/api/operator/workers', {
++        method: 'GET',
++        headers: {
++          Authorization: `Basic ${basicToken}`,
++          'X-Operator-TOTP': totp,
++          'X-Trader': '1',
++        },
++        credentials: 'same-origin',
++        cache: 'no-store',
++      });
++      if (!response.ok) {
++        if (response.status === 400) throw new Error('Connexion HTTPS requise.');
++        if (response.status === 401) throw new Error('Authentification opérateur invalide.');
++        if (response.status === 429) throw new Error('Trop de tentatives. Réessayer plus tard.');
++        if (response.status === 503) throw new Error('Supervision indisponible ou non configurée.');
++        throw new Error('Impossible de charger la supervision.');
++      }
++      const result = await response.json() as OperatorSnapshot;
++      if (!result?.workers || !result?.email_outbox || !Array.isArray(result.workers.workers)) {
++        throw new Error('Réponse de supervision invalide.');
++      }
++      setSnapshot(result);
++      setUpdatedAt(new Date().toLocaleString('fr-FR'));
++    } catch (reason) {
++      setSnapshot(null);
++      setUpdatedAt(null);
++      setError(reason instanceof Error ? reason.message : 'Service de supervision indisponible.');
++    } finally {
++      setPassword('');
++      setTotp('');
++      setLoading(false);
++    }
++  };
++
++  const lock = () => {
++    setSnapshot(null);
++    setUpdatedAt(null);
++    setError('');
++    setPassword('');
++    setTotp('');
++  };
++
++  return (
++    <section className="panel operator-monitor" aria-labelledby="operator-monitor-title">
++      <div className="panel-heading">
++        <div>
++          <h2 id="operator-monitor-title">Supervision des workers</h2>
++          <p>Contrôle opérateur séparé · lecture seule · aucune donnée destinataire</p>
++        </div>
++        <span className="data-badge"><ShieldCheck size={14}/>OPERATOR ONLY</span>
++      </div>
++
++      {!snapshot && (
++        <form className="operator-auth-form" onSubmit={loadSnapshot}>
++          <p className="operator-security-note"><LockKeyhole size={15}/> Les identifiants sont utilisés uniquement pour cette requête HTTPS et ne sont pas mémorisés.</p>
++          <label>
++            Mot de passe opérateur
++            <input type="password" value={password} onChange={event => setPassword(event.target.value)} autoComplete="current-password" required/>
++          </label>
++          <label>
++            Code TOTP
++            <input type="text" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={totp} onChange={event => setTotp(event.target.value.replace(/\\D/g, '').slice(0, 6))} autoComplete="one-time-code" required/>
++          </label>
++          <button className="primary-btn" type="submit" disabled={loading || !password || totp.length !== 6}>
++            {loading ? <><RefreshCw size={13} className="spin"/> Chargement…</> : <><Activity size={13}/> Charger la supervision</>}
++          </button>
++        </form>
++      )}
++
++      {error && <div className="operator-error" role="alert"><AlertTriangle size={14}/>{error}</div>}
++
++      {snapshot && (
++        <div aria-live="polite">
++          <div className="operator-monitor-toolbar">
++            <span className="operator-updated">Mis à jour : {updatedAt}</span>
++            <button type="button" className="secondary-btn" onClick={lock}><LockKeyhole size={13}/> Verrouiller</button>
++          </div>
++          <div className="operator-summary-grid">
++            <div className="operator-stat"><span>Workers connus</span><strong>{integer(snapshot.workers.worker_count)}</strong></div>
++            <div className="operator-stat"><span>Workers obsolètes</span><strong className={snapshot.workers.stale_worker_count ? 'warning' : 'positive'}>{integer(snapshot.workers.stale_worker_count)}</strong></div>
++            <div className="operator-stat"><span>Emails en attente</span><strong>{integer(snapshot.email_outbox.pending_count)}</strong></div>
++            <div className="operator-stat"><span>En cours</span><strong>{integer(snapshot.email_outbox.in_progress_count)}</strong></div>
++            <div className="operator-stat"><span>Dead-letter</span><strong className={snapshot.email_outbox.dead_letter_count ? 'warning' : ''}>{integer(snapshot.email_outbox.dead_letter_count)}</strong></div>
++            <div className="operator-stat"><span>Leases expirés</span><strong className={snapshot.email_outbox.expired_lease_count ? 'warning' : 'positive'}>{integer(snapshot.email_outbox.expired_lease_count)}</strong></div>
++          </div>
++          {snapshot.email_outbox.alert_codes.length > 0 ? (
++            <div className="operator-error" role="status">
++              <AlertTriangle size={14}/>
++              <span>{snapshot.email_outbox.alert_codes.map(code => alertLabels[code] ?? 'Alerte de file détectée').join(' · ')}</span>
++            </div>
++          ) : (
++            <p className="operator-security-note"><CheckCircle2 size={14}/> Aucune alerte de file email signalée.</p>
++          )}
++          <div className="operator-monitor-subhead">État des processus</div>
++          {snapshot.workers.workers.length === 0 ? (
++            <p className="operator-empty">Aucun heartbeat worker enregistré.</p>
++          ) : snapshot.workers.workers.map(worker => (
++            <article className="operator-worker-row" key={`${worker.worker_name}:${worker.worker_id}`}>
++              <div className="operator-worker-title">
++                <div><b>{worker.worker_name}</b><small>{worker.worker_id}</small></div>
++                <span className={`status-tag ${worker.stale ? 'tag-warning' : 'tag-good'}`}>{worker.stale ? 'STALE' : worker.status.toUpperCase()}</span>
++              </div>
++              <div className="operator-worker-metrics">
++                <span><Clock3 size={12}/> {ageLabel(worker.heartbeat_age_seconds)}</span>
++                <span>Claim {integer(worker.last_batch_claimed)}</span>
++                <span>Envoyés {integer(worker.last_batch_sent)}</span>
++                <span>Retry {integer(worker.last_batch_retry)}</span>
++                <span>Perdus {integer(worker.last_batch_lease_lost)}</span>
++                {worker.last_error_code && <span className="warning">{worker.last_error_code}</span>}
++              </div>
++            </article>
++          ))}
++          <div className="operator-monitor-subhead">File email</div>
++          <div className="operator-outbox-grid">
++            <div><span>Messages dus</span><b>{integer(snapshot.email_outbox.due_pending_count)}</b></div>
++            <div><span>Envoyés</span><b>{integer(snapshot.email_outbox.sent_count)}</b></div>
++            <div><span>Âge du plus ancien</span><b>{ageLabel(snapshot.email_outbox.oldest_due_pending_age_seconds)}</b></div>
++          </div>
++          <p className="operator-security-note"><CheckCircle2 size={14}/> Snapshot agrégé en lecture seule. Actualiser exige une nouvelle authentification opérateur.</p>
++        </div>
++      )}
++    </section>
++  );
++}
+--- a/frontend/src/main.tsx
++++ b/frontend/src/main.tsx
+@@ -10,6 +10,7 @@
+ import { api, type AccountState, type RiskSnapshot } from './api';
+ import './style.css';
+ import { ResearchRegistry } from './ResearchRegistry';
++import { OperatorWorkerMonitor } from './OperatorWorkerMonitor';
+ 
+ type Section = 'overview' | 'markets' | 'portfolio' | 'strategies' | 'risk' | 'execution' | 'backtesting' | 'health';
+ type InstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }> };
+@@ -439,6 +440,7 @@
+     <div className="dashboard-grid"><Panel title="Broker & session" subtitle="Informations d’état non sensibles"><div className="health-grid"><HealthItem label="Provider" value={health?.provider || '—'}/><HealthItem label="Paper explicitement confirmé" value={health?.paper_confirmed ? 'Oui' : 'Non'} good={health?.paper_confirmed}/><HealthItem label="Connexion" value={health?.connection_health || '—'} good={health?.broker_ok}/><HealthItem label="TOTP activé" value={health?.totp ? 'Oui' : 'Non'}/><HealthItem label="Pause opérationnelle" value={health?.paused ? 'Activée' : 'Non'} good={health?.paused === false}/><HealthItem label="Mode" value={health?.mode || '—'}/></div></Panel>
+     <Panel title="Base de données" subtitle="Diagnostic de persistance et accessibilité"><div className="health-grid"><HealthItem label="Configurée" value={database?.configured ? 'Oui' : 'Non'}/><HealthItem label="Accessible" value={database?.reachable ? 'Oui' : 'Non'} good={database?.reachable}/><HealthItem label="Mode" value={database?.mode || '—'}/><HealthItem label="Tables" value={database?.tables !== undefined ? String(database.tables) : '—'}/></div>{database?.note && <p className="footnote">{database.note}</p>}</Panel>
+     <Panel title="Chaîne de données de marché" subtitle="Compteurs et dernier fournisseur sélectionné" className="span-two"><div className="health-grid"><HealthItem label="Fournisseurs configurés" value={String(providers?.configured_provider_count ?? '—')}/><HealthItem label="Dernière source sélectionnée" value={providers?.last_selected_source || '—'}/><HealthItem label="Dernière sélection" value={providers?.last_selection_at ? new Date(providers.last_selection_at).toLocaleString('fr-FR') : '—'}/></div>{providers?.note && <p className="footnote">{providers.note}</p>}</Panel></div>
++    <OperatorWorkerMonitor/>
+     <div className="disclaimer-bar"><AlertTriangle size={15}/>Un statut non confirmé n’est pas interprété comme un succès. Les tests de CI ne remplacent pas une vérification du runtime de l’application.</div>
+   </>;
+ }
+--- a/frontend/src/style.css
++++ b/frontend/src/style.css
+@@ -17,3 +17,7 @@
+ .install-dialog ol{padding-left:22px;color:#a8b8ca;font-size:12px;line-height:1.9}
+ .install-dialog p{margin:14px 0;color:#8296ab;font-size:10px;line-height:1.6}
+ @media(max-width:650px){.install-button{padding:7px 8px;font-size:8px;gap:4px}.install-button svg{width:12px;height:12px}.topbar-actions{gap:5px}}
++
++
++/* R180 operator-only worker monitoring */
++.operator-monitor{margin:0 0 14px}.operator-auth-form{display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,.55fr) auto;align-items:end;gap:10px}.operator-auth-form label{display:grid;gap:6px;color:#879bb1;font-size:9px}.operator-auth-form input{width:100%;min-width:0;padding:10px;border:1px solid #2a4057;border-radius:6px;background:#0a1420;color:#e7eef8;font:inherit}.operator-auth-form input:focus{outline:2px solid #477fc4;outline-offset:1px}.operator-security-note{display:flex;align-items:center;gap:7px;margin:0 0 10px;color:#8296ab;font-size:9px;line-height:1.5}.operator-security-note svg{flex:0 0 auto;color:#79bfe1}.operator-auth-form .operator-security-note{grid-column:1/-1}.operator-error{display:flex;align-items:center;gap:8px;margin-top:12px;padding:10px;border:1px solid #78404a;border-radius:6px;background:#40252b;color:#ffb2b9;font-size:10px}.operator-monitor-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}.operator-updated{color:#8195ab;font-family:'DM Mono',monospace;font-size:9px}.operator-summary-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}.operator-stat{display:grid;gap:8px;padding:10px;border:1px solid #24384d;border-radius:6px;background:#0c1724}.operator-stat span,.operator-outbox-grid span{color:#8195ab;font-size:9px}.operator-stat strong{color:#eaf1fa;font-family:'DM Mono',monospace;font-size:17px;font-weight:500}.operator-stat strong.positive{color:var(--green)}.operator-stat strong.warning,.warning{color:var(--amber)}.operator-monitor-subhead{margin:16px 0 7px;color:#aabbd0;font-size:10px;font-weight:650}.operator-worker-row{padding:10px 11px;margin-top:7px;border:1px solid #24384d;border-radius:6px;background:#0c1724}.operator-worker-title{display:flex;align-items:center;justify-content:space-between;gap:12px}.operator-worker-title b{display:block;color:#dce7f3;font-size:10px}.operator-worker-title small{display:block;margin-top:4px;color:#71869b;font-family:'DM Mono',monospace;font-size:8px}.operator-worker-metrics{display:flex;flex-wrap:wrap;gap:12px;margin-top:9px;color:#879bb1;font-family:'DM Mono',monospace;font-size:8px}.operator-worker-metrics span{display:inline-flex;align-items:center;gap:4px}.operator-outbox-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.operator-outbox-grid>div{display:flex;justify-content:space-between;gap:10px;padding:10px;border:1px solid #24384d;border-radius:6px;background:#0c1724}.operator-outbox-grid b{color:#dce7f3;font-family:'DM Mono',monospace;font-size:10px}.operator-empty{color:#8296ab;font-size:10px}@media(max-width:850px){.operator-summary-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.operator-auth-form{grid-template-columns:1fr 1fr}.operator-auth-form button{grid-column:1/-1;justify-self:start}}@media(max-width:520px){.operator-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.operator-auth-form{grid-template-columns:1fr}.operator-auth-form button{grid-column:auto}.operator-outbox-grid{grid-template-columns:1fr}.operator-worker-title{align-items:flex-start;flex-direction:column}}
+--- a/tests/test_frontend_contract.py
++++ b/tests/test_frontend_contract.py
+@@ -148,3 +148,35 @@
+     refresh = compact.split("constrefreshCore=useCallback(async()=>", 1)[1].split("},[]);", 1)[0]
+     assert refresh.index("if(!navigator.onLine){") < refresh.index("api<AccountState>('/api/state')")
+     assert "setAccount(null);setRisk(null);setOrders([]);setHealth(null)" in refresh
++
++
++def test_operator_worker_monitor_uses_ephemeral_operator_auth_and_no_browser_storage():
++    source = read("frontend/src/OperatorWorkerMonitor.tsx")
++    compact = "".join(source.split())
++    assert "Authorization:`Basic${basicToken}`" in compact
++    assert "'X-Operator-TOTP':totp" in compact
++    assert "'X-Trader':'1'" in compact
++    assert "credentials:'same-origin'" in compact
++    assert "cache:'no-store'" in compact
++    assert "window.location.protocol!=='https:'" in compact
++    assert "setPassword('');setTotp('')" in compact
++    assert "localStorage" not in source
++    assert "sessionStorage" not in source
++    assert "console.log" not in source
++
++
++def test_operator_worker_monitor_is_mounted_only_in_system_health_workspace():
++    source = read("frontend/src/main.tsx")
++    assert "import { OperatorWorkerMonitor } from './OperatorWorkerMonitor'" in source
++    assert "<OperatorWorkerMonitor/>" in "".join(source.split())
++
++
++def test_operator_worker_monitor_matches_outbox_health_response_contract():
++    frontend = read("frontend/src/OperatorWorkerMonitor.tsx")
++    for field in (
++        "pending_count", "in_progress_count", "sent_count", "dead_letter_count",
++        "due_pending_count", "expired_lease_count", "oldest_due_pending_age_seconds",
++        "pending_sla_seconds", "pending_over_sla", "alert_codes",
++        "pending_backlog_sla_breached", "expired_worker_lease", "dead_letter_present",
++    ):
++        assert field in frontend

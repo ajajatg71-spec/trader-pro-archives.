@@ -1,0 +1,179 @@
+name: Trader Pro R99 then R113 PostgreSQL validation
+
+run-name: Trader Pro PostgreSQL ${{ (github.event_name == 'push' || inputs.apply_r113_overlay) && 'R113 overlay' || 'R99 baseline' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply_r113_overlay:
+        description: "false = run R99 baseline first; true = run R113 only after R99 succeeds"
+        required: true
+        default: false
+        type: boolean
+  push:
+    branches:
+      - ci/postgres-r113-validation
+    paths:
+      - ci/R113-CI-READY
+
+permissions:
+  contents: read
+
+jobs:
+  postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: trader_pro
+          POSTGRES_PASSWORD: ci_only_password
+          POSTGRES_DB: trader_pro_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U trader_pro -d trader_pro_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      APPLY_R113_OVERLAY: ${{ github.event_name == 'push' || inputs.apply_r113_overlay }}
+      TRADER_PRO_TEST_DATABASE_URL: postgresql+psycopg://trader_pro:ci_only_password@127.0.0.1:5432/trader_pro_test
+      TRADER_PRO_TEST_DATABASE_DISPOSABLE: "YES"
+      TRADER_PRO_RESTORE_DATABASE_URL: postgresql+psycopg://trader_pro:ci_only_password@127.0.0.1:5432/trader_pro_restore
+      PGPASSWORD: ci_only_password
+    steps:
+      - name: Checkout isolated validation branch
+        uses: actions/checkout@v4
+        with:
+          ref: ci/postgres-r113-validation
+
+      - name: Verify R99 baseline and prepare R113 overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline="$GITHUB_WORKSPACE/Trader-Pro-2.0-R99-neon-cloud-preflight-2026-11-26.zip"
+          test -f "$baseline"
+          echo "0c7fd14d173db29080786a8397ef736584ab9792d273a4ff677ddc6844a3740d  $baseline" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/trader-pro-source"
+          unzip -q "$baseline" -d "$RUNNER_TEMP/trader-pro-source"
+          if [[ "$APPLY_R113_OVERLAY" == "true" ]]; then
+            cat "$GITHUB_WORKSPACE"/ci/overlay-r113-chunks/part-*.b64 | base64 --decode > "$RUNNER_TEMP/r113-overlay.tar.xz"
+            echo "fe40bf6be7c81faca3d0eecf5fecf0de6cdc2eae0c6d7651074182c38992c77f  $RUNNER_TEMP/r113-overlay.tar.xz" | sha256sum -c -
+            xz -t "$RUNNER_TEMP/r113-overlay.tar.xz"
+            tar -xJf "$RUNNER_TEMP/r113-overlay.tar.xz" -C "$RUNNER_TEMP/trader-pro-source"
+            echo "R113 overlay applied"
+          else
+            echo "R99 baseline validation selected"
+          fi
+          patch_file="$GITHUB_WORKSPACE/ci/patches/postgres-integration-state-fixes.patch"
+          test -s "$patch_file"
+          patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$patch_file"
+          patch --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$patch_file"
+          restore_patch="$GITHUB_WORKSPACE/ci/patches/postgres-restore-schema-determinism.patch"
+          test -s "$restore_patch"
+          patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$restore_patch"
+          patch --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$restore_patch"
+          diagnostics_patch="$GITHUB_WORKSPACE/ci/patches/postgres-restore-schema-diagnostics.patch"
+          test -s "$diagnostics_patch"
+          patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$diagnostics_patch"
+          patch --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$diagnostics_patch"
+          canonicalization_patch="$GITHUB_WORKSPACE/ci/patches/postgres-restore-check-constraint-canonicalization.patch"
+          test -s "$canonicalization_patch"
+          patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$canonicalization_patch"
+          patch --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$canonicalization_patch"
+          test -f "$RUNNER_TEMP/trader-pro-source/alembic.ini"
+          test -f "$RUNNER_TEMP/trader-pro-source/scripts/verify_postgres.sh"
+          test -f "$RUNNER_TEMP/trader-pro-source/tests/test_postgres_integration.py"
+          echo "TRADER_PRO_SOURCE=$RUNNER_TEMP/trader-pro-source" >> "$GITHUB_ENV"
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install project and test dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -r "$TRADER_PRO_SOURCE/requirements-dev.txt"
+
+      - name: Install PostgreSQL 16 client tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-16
+          psql --version
+          pg_dump --version
+          pg_restore --version
+          pg_dump --version | grep -Eq ' 16[.]'
+          pg_restore --version | grep -Eq ' 16[.]'
+
+      - name: Wait for PostgreSQL and create restore database
+        shell: bash
+        run: |
+          set -euo pipefail
+          ready=false
+          for attempt in {1..30}; do
+            if pg_isready -h 127.0.0.1 -p 5432 -U trader_pro -d trader_pro_test; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = true
+          createdb --host=127.0.0.1 --port=5432 --username=trader_pro trader_pro_restore
+
+      - name: Run Alembic, PostgreSQL integration, backup, restore and content verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$TRADER_PRO_SOURCE"
+          bash scripts/verify_postgres.sh 2>&1 | tee "$GITHUB_WORKSPACE/postgres-r113-validation.log"
+
+      - name: Run complete Python regression suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$TRADER_PRO_SOURCE"
+          python -m pytest -q
+          python -m unittest discover -q
+          python -m compileall -q .
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Generate frontend lockfile, install dependencies and validate React/PWA
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$TRADER_PRO_SOURCE/frontend"
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          test -s package-lock.json
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run typecheck
+          npm run build
+          cp package-lock.json "$GITHUB_WORKSPACE/frontend-package-lock.json"
+
+      - name: Build runtime Docker image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --tag trader-pro:r113-validation "$TRADER_PRO_SOURCE"
+
+      - name: Upload PostgreSQL and frontend validation artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trader-pro-r113-full-validation
+          path: |
+            postgres-r113-validation.log
+            postgres-backup.log
+            frontend-package-lock.json
+          if-no-files-found: warn
+          retention-days: 14

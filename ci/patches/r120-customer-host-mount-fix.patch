@@ -1,0 +1,10 @@
+--- a/app.py
++++ b/app.py
+@@ -881,1 +881,1 @@
+-if DB_SESSION_FACTORY is not None:
++if DB_SESSION_FACTORY is not None and customer_host_auth_enabled(os.environ):
+@@ -893,1 +893,3 @@
+-if CUSTOMER_LIFECYCLE_ENABLED:
++if CUSTOMER_LIFECYCLE_ENABLED and os.getenv("TRADER_CUSTOMER_HOST_MODE", "").strip().lower() != "isolated":
++    raise RuntimeError("Customer lifecycle requires TRADER_CUSTOMER_HOST_MODE=isolated")
++if CUSTOMER_LIFECYCLE_ENABLED:

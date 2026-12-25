@@ -1,0 +1,184 @@
+--- a/services/risk.py
++++ b/services/risk.py
+@@ -2,7 +2,7 @@
+ from __future__ import annotations
+ 
+ from typing import Any, Callable
+-from datetime import timezone
++from datetime import datetime, timezone
+ import time
+ 
+ import core
+@@ -71,6 +71,13 @@
+                         "timestamp_alignment": "not_available_simulation_or_legacy",
+                     }
+                 else:
++                    if any(
++                        not isinstance(stamp, datetime) or stamp.tzinfo is None
++                        or stamp.utcoffset() is None
++                        for stamp in spy_history.timestamps
++                    ):
++                        return {**out, "error": "horodatages benchmark sans fuseau horaire",
++                                "alignment": "unverified"}
+                     spy_stamps = tuple(
+                         stamp.astimezone(timezone.utc) for stamp in spy_history.timestamps
+                     )
+@@ -85,6 +92,13 @@
+                     for symbol in values:
+                         history = self._market_history_reader(symbol)
+                         bars = list(history.closes)
++                        if any(
++                            not isinstance(stamp, datetime) or stamp.tzinfo is None
++                            or stamp.utcoffset() is None
++                            for stamp in history.timestamps
++                        ):
++                            misaligned_symbols.append(symbol)
++                            continue
+                         stamps = tuple(
+                             stamp.astimezone(timezone.utc) for stamp in history.timestamps
+                         )
+@@ -189,7 +203,16 @@
+         # If market data are unavailable, clear it so stale values cannot pass.
+         if isinstance(state, dict):
+             if market_risk:
+-                state["market_risk"] = {**market_risk, "as_of": time.time()}
++                coverage = adv.get("risk_data_coverage", {})
++                alignment = (
++                    coverage.get("timestamp_alignment")
++                    if isinstance(coverage, dict) else None
++                )
++                state["market_risk"] = {
++                    **market_risk,
++                    "timestamp_alignment": alignment or "unavailable",
++                    "as_of": time.time(),
++                }
+             else:
+                 state.pop("market_risk", None)
+         try:
+--- a/services/institutional_risk.py
++++ b/services/institutional_risk.py
+@@ -57,6 +57,18 @@
+     @staticmethod
+     def _market_risk_breaches(limits: Mapping[str, Any], market_risk: Mapping[str, Any] | None) -> list[str]:
+         breaches: list[str] = []
++        market_limit_keys = (
++            "max_var95_pct", "max_cvar95_pct", "max_stress_loss_pct",
++            "max_avg_correlation", "min_effective_n",
++        )
++        alignment_required = any(key in limits for key in market_limit_keys)
++        if alignment_required and (
++            not isinstance(market_risk, Mapping)
++            or market_risk.get("timestamp_alignment") != "verified_exact_session_timestamps"
++        ):
++            breaches.append(
++                "Alignement temporel des données de marché non certifié : contrôle bloqué"
++            )
+         for key, metric, label in (
+             ("max_var95_pct", "var95_pct", "VaR 95 %"),
+             ("max_cvar95_pct", "cvar95_pct", "CVaR 95 %"),
+@@ -353,6 +365,8 @@
+                 cap = _limit(limits, key, 0.0)
+                 if not isinstance(market_risk, Mapping) or metric not in market_risk:
+                     return f"Mesure {label} indisponible : ordre bloqué"
++                if market_risk.get("timestamp_alignment") != "verified_exact_session_timestamps":
++                    return "Alignement temporel des données de marché non certifié : ordre bloqué"
+                 as_of = market_risk.get("as_of")
+                 try:
+                     timestamp = _number(as_of, "horodatage du risque", minimum=0.0)
+                     max_age = _limit(limits, "market_risk_max_age_seconds", 900.0)
+                     if timestamp > time.time() + 5.0 or time.time() - timestamp > max_age:
+                         return f"Mesure {label} périmée : ordre bloqué"
+                     observed = _number(market_risk[metric], metric,
+                                        minimum=-1.0 if key == "max_avg_correlation" else 0.0)
+--- a/tests/test_risk_service.py
++++ b/tests/test_risk_service.py
+@@ -78,6 +78,40 @@
+         self.assertNotEqual(result["institutional"]["status"], "UNAVAILABLE")
+         self.assertIn("as_of", self.state["market_risk"])
+ 
++    def test_market_risk_snapshot_preserves_exact_timestamp_alignment_provenance(self):
++        stamps = tuple(datetime(2025, 1, 2, tzinfo=timezone.utc) + timedelta(days=i)
++                       for i in range(240))
++        closes = tuple(100.0 + ((i % 7) - 3) * 0.35 + i * 0.03 for i in range(240))
++        def reader(symbol):
++            return DailyBars(symbol=symbol, closes=closes, volumes=(1000.0,) * 240,
++                             fetched_at=datetime.now(timezone.utc), source="test",
++                             timestamps=stamps)
++        result = self.make_service(history_reader=reader).snapshot()
++        self.assertNotEqual(result["institutional"]["status"], "UNAVAILABLE")
++        self.assertEqual(self.state["market_risk"]["timestamp_alignment"],
++                         "verified_exact_session_timestamps")
++
++    def test_timestamped_reader_rejects_naive_market_timestamps(self):
++        aware = tuple(datetime(2025, 1, 2, tzinfo=timezone.utc) + timedelta(days=i)
++                      for i in range(240))
++        naive = tuple(datetime(2025, 1, 2) + timedelta(days=i) for i in range(240))
++        closes = tuple(100.0 + ((i % 7) - 3) * 0.35 + i * 0.03 for i in range(240))
++        def reader(symbol):
++            stamps = naive if symbol == "ABC" else aware
++            return DailyBars(symbol=symbol, closes=closes, volumes=(1000.0,) * 240,
++                             fetched_at=datetime.now(timezone.utc), source="test",
++                             timestamps=stamps)
++        result = self.make_service(history_reader=reader).snapshot()
++        self.assertEqual(result["adv"]["error"], "séances de marché désalignées")
++        self.assertEqual(result["adv"]["misaligned_symbols"], ["ABC"])
++        self.assertNotIn("market_risk", self.state)
++
++    def test_market_risk_snapshot_labels_legacy_alignment_as_unverified(self):
++        closes = [100.0 + ((i % 7) - 3) * 0.35 + i * 0.03 for i in range(240)]
++        result = self.make_service(lambda symbol: closes).snapshot()
++        self.assertEqual(self.state["market_risk"]["timestamp_alignment"],
++                         "not_verifiable_with_legacy_close_reader")
++
+     def test_zero_equity_does_not_divide_by_zero(self):
+         self.account = {"equity": 0.0, "last_equity": 0.0, "cash": 0.0}
+         self.positions = []
+--- a/tests/test_institutional_risk.py
++++ b/tests/test_institutional_risk.py
+@@ -120,16 +120,35 @@
+ 
+     def test_var_gate_blocks_stale_snapshot(self):
+         state = {**self.state, "limits": {**self.state["limits"], "max_var95_pct": 2.0},
+-                 "market_risk": {"var95_pct": 1.0, "as_of": 1.0}}
++                 "market_risk": {"var95_pct": 1.0, "as_of": 1.0, "timestamp_alignment": "verified_exact_session_timestamps"}}
+         reason = self.engine.pre_trade_check(
+             symbol="NVDA", side="buy", notional=500, account=self.account,
+             positions=self.positions, state=state)
+         self.assertEqual(reason, "Mesure VaR 95 % périmée : ordre bloqué")
+ 
++    def test_var_gate_rejects_unverified_timestamp_alignment(self):
++        state = {**self.state, "limits": {**self.state["limits"], "max_var95_pct": 2.0},
++                 "market_risk": {"var95_pct": 1.0, "as_of": time.time(),
++                                 "timestamp_alignment": "not_verifiable_with_legacy_close_reader"}}
++        reason = self.engine.pre_trade_check(
++            symbol="NVDA", side="buy", notional=500, account=self.account,
++            positions=self.positions, state=state)
++        self.assertEqual(reason,
++                         "Alignement temporel des données de marché non certifié : ordre bloqué")
++
++    def test_var_gate_rejects_missing_timestamp_alignment(self):
++        state = {**self.state, "limits": {**self.state["limits"], "max_var95_pct": 2.0},
++                 "market_risk": {"var95_pct": 1.0, "as_of": time.time()}}
++        reason = self.engine.pre_trade_check(
++            symbol="NVDA", side="buy", notional=500, account=self.account,
++            positions=self.positions, state=state)
++        self.assertEqual(reason,
++                         "Alignement temporel des données de marché non certifié : ordre bloqué")
++
+     def test_var_gate_accepts_fresh_snapshot_within_limit(self):
+         import time
+         state = {**self.state, "limits": {**self.state["limits"], "max_var95_pct": 2.0},
+-                 "market_risk": {"var95_pct": 1.0, "as_of": time.time()}}
++                 "market_risk": {"var95_pct": 1.0, "as_of": time.time(), "timestamp_alignment": "verified_exact_session_timestamps"}}
+         reason = self.engine.pre_trade_check(
+             symbol="NVDA", side="buy", notional=500, account=self.account,
+             positions=self.positions, state=state)
+@@ -182,7 +201,7 @@
+     def test_correlation_gate_requires_fresh_market_snapshot(self):
+         import time
+         state = {**self.state, "limits": {**self.state["limits"], "max_avg_correlation": 0.8},
+-                 "market_risk": {"avg_corr": 0.4, "as_of": time.time() - 3600}}
++                 "market_risk": {"avg_corr": 0.4, "as_of": time.time() - 3600, "timestamp_alignment": "verified_exact_session_timestamps"}}
+         reason = self.engine.pre_trade_check(
+             symbol="NVDA", side="buy", notional=500, account=self.account,
+             positions=self.positions, state=state)

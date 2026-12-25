@@ -1,0 +1,169 @@
+name: Trader Pro R114 PostgreSQL 18 compatibility
+
+on:
+  push:
+    branches:
+      - ci/r114-institutional-ui
+    paths:
+      - '.github/workflows/postgres-r114-compatibility.yml'
+      - 'ci/patches/r114-backend.patch'
+      - 'ci/patches/r115-operator-auth-atomic-throttle.patch'
+      - 'ci/patches/r115-deployment-preflight-hardening.patch'
+      - 'ci/patches/r116-persisted-user-login-throttle.patch.gz'
+      - 'ci/patches/r116-env-example-hardening.patch'
+      - 'ci/patches/r117-user-totp-replay-protection.patch.gz'
+      - 'ci/r114-tests/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres18:
+    name: PostgreSQL 18 migration, integration and backup/restore
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: trader_pro
+          POSTGRES_PASSWORD: ci_only_password
+          POSTGRES_DB: trader_pro_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U trader_pro -d trader_pro_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      TRADER_PRO_TEST_DATABASE_URL: postgresql+psycopg://trader_pro:ci_only_password@127.0.0.1:5432/trader_pro_test
+      TRADER_PRO_TEST_DATABASE_DISPOSABLE: "YES"
+      TRADER_PRO_RESTORE_DATABASE_URL: postgresql+psycopg://trader_pro:ci_only_password@127.0.0.1:5432/trader_pro_restore
+      PGPASSWORD: ci_only_password
+
+    steps:
+      - name: Checkout isolated R114 branch
+        uses: actions/checkout@v4
+        with:
+          ref: ci/r114-institutional-ui
+
+      - name: Reconstruct R113 source and apply R114 backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline="$GITHUB_WORKSPACE/Trader-Pro-2.0-R99-neon-cloud-preflight-2026-11-26.zip"
+          test -s "$baseline"
+          echo "0c7fd14d173db29080786a8397ef736584ab9792d273a4ff677ddc6844a3740d  $baseline" | sha256sum --check -
+          mkdir -p "$RUNNER_TEMP/trader-pro-source"
+          unzip -q "$baseline" -d "$RUNNER_TEMP/trader-pro-source"
+
+          cat "$GITHUB_WORKSPACE"/ci/overlay-r113-chunks/part-*.b64 | base64 --decode > "$RUNNER_TEMP/r113-overlay.tar.xz"
+          echo "fe40bf6be7c81faca3d0eecf5fecf0de6cdc2eae0c6d7651074182c38992c77f  $RUNNER_TEMP/r113-overlay.tar.xz" | sha256sum --check -
+          xz --test "$RUNNER_TEMP/r113-overlay.tar.xz"
+          tar -xJf "$RUNNER_TEMP/r113-overlay.tar.xz" -C "$RUNNER_TEMP/trader-pro-source"
+
+          for patch_file in \
+            ci/patches/postgres-integration-state-fixes.patch \
+            ci/patches/postgres-restore-schema-determinism.patch \
+            ci/patches/postgres-restore-schema-diagnostics.patch \
+            ci/patches/postgres-restore-check-constraint-canonicalization.patch \
+            ci/patches/r114-backend.patch \
+            ci/patches/r115-operator-auth-atomic-throttle.patch \
+            ci/patches/r115-deployment-preflight-hardening.patch
+          do
+            test -s "$GITHUB_WORKSPACE/$patch_file"
+            patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$GITHUB_WORKSPACE/$patch_file"
+            patch --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$GITHUB_WORKSPACE/$patch_file"
+          done
+
+          r116_patch="$GITHUB_WORKSPACE/ci/patches/r116-persisted-user-login-throttle.patch.gz"
+          test -s "$r116_patch"
+          gzip -dc "$r116_patch" | patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1
+          gzip -dc "$r116_patch" | patch --directory="$RUNNER_TEMP/trader-pro-source" --strip=1
+          r116_env_patch="$GITHUB_WORKSPACE/ci/patches/r116-env-example-hardening.patch"
+          test -s "$r116_env_patch"
+          patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$r116_env_patch"
+          patch --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$r116_env_patch"
+          r117_patch_b64="$GITHUB_WORKSPACE/ci/patches/r117-user-totp-replay-protection.patch.gz"
+          test -s "$r117_patch_b64"
+          r117_patch_gz="$RUNNER_TEMP/r117-user-totp-replay.patch.gz"
+          base64 --decode "$r117_patch_b64" > "$r117_patch_gz"
+          gzip -dc "$r117_patch_gz" | patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1
+          gzip -dc "$r117_patch_gz" | patch --directory="$RUNNER_TEMP/trader-pro-source" --strip=1
+
+          test -f "$RUNNER_TEMP/trader-pro-source/alembic.ini"
+          test -f "$RUNNER_TEMP/trader-pro-source/scripts/verify_postgres.sh"
+          test -f "$RUNNER_TEMP/trader-pro-source/tests/test_postgres_integration.py"
+          echo "TRADER_PRO_SOURCE=$RUNNER_TEMP/trader-pro-source" >> "$GITHUB_ENV"
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install project and test dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -r "$TRADER_PRO_SOURCE/requirements-dev.txt"
+
+      - name: Install PostgreSQL 18 client from official PGDG repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ca-certificates curl gnupg
+          sudo install -d /usr/share/postgresql-common/pgdg
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor --yes -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-18
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+          export PATH="/usr/lib/postgresql/18/bin:$PATH"
+          psql --version
+          pg_dump --version
+          pg_restore --version
+          pg_dump --version | grep -Eq ' 18[.]'
+          pg_restore --version | grep -Eq ' 18[.]'
+
+      - name: Wait for PostgreSQL 18 and create restore database
+        shell: bash
+        run: |
+          set -euo pipefail
+          ready=false
+          for attempt in {1..30}; do
+            if pg_isready -h 127.0.0.1 -p 5432 -U trader_pro -d trader_pro_test; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = true
+          createdb --host=127.0.0.1 --port=5432 --username=trader_pro trader_pro_restore
+          psql --host=127.0.0.1 --port=5432 --username=trader_pro --dbname=trader_pro_test --tuples-only --no-align --command='SHOW server_version;' | grep '^18[.]'
+
+      - name: Run Alembic, PostgreSQL 18 integration, backup, restore and content verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$TRADER_PRO_SOURCE"
+          bash scripts/verify_postgres.sh 2>&1 | tee "$GITHUB_WORKSPACE/postgres-r114-pg18-validation.log"
+
+      - name: Run R114 OHLCV endpoint tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$TRADER_PRO_SOURCE"
+          python -m pytest -q tests/test_market_data_ohlcv_endpoint.py
+
+      - name: Upload PostgreSQL 18 validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trader-pro-r114-postgresql-18-validation
+          path: postgres-r114-pg18-validation.log
+          if-no-files-found: warn
+          retention-days: 14

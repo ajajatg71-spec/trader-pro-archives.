@@ -1,0 +1,95 @@
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+import pytest
+import research_v1.backtesting.continuous_strategy_bridge as bridge
+
+class FakeEngine:
+    def __init__(self):
+        self.ledger=SimpleNamespace(base_currency="USD")
+        self._state={"active_symbols":["AAA","BBB"],"positions":{},"cash_by_currency":{"USD":1000}}
+        self._cursor=-1; self._pending=[]; self.fills=[]; self.sessions=[]
+    @property
+    def state(self): return self._state
+    def checkpoint(self): return {"last_index":self._cursor,"pending_intents":list(self._pending)}
+    def open_session(self,**kwargs): self.sessions.append(kwargs)
+    def mark(self,prices,**kwargs):
+        return {"equity":self._state["cash_by_currency"]["USD"]+sum(self._state["positions"].get(s,{}).get("qty",0)*p for s,p in prices.items())}
+    def execute_fill(self,fill,**kwargs):
+        self.fills.append(fill); s=fill["symbol"]
+        if fill["side"]=="buy":
+            self._state["cash_by_currency"]["USD"]-=fill["qty"]*fill["price"]+fill["fees"]
+            self._state["positions"][s]={"qty":fill["qty"],"avg":fill["price"],"currency":"USD","held_since":fill["timestamp"]}
+        else:
+            self._state["cash_by_currency"]["USD"]+=fill["qty"]*fill["price"]-fill["fees"]
+            self._state["positions"].pop(s,None)
+        return True
+    def seal_decision(self,intents,*,last_index): self._pending=list(intents); self._cursor=last_index; return True
+
+class DummyStrategy:
+    params={"position_pct":0.5}; universe=[]
+    def evaluate(self,ctx):
+        if not ctx.positions:
+            return [SimpleNamespace(strategy="dummy",symbol="AAA",side="buy",kind="entry",reason="test",weight=.5,confidence=1,evidence=[],notional=None)]
+        return []
+
+def bar(ts,close): return SimpleNamespace(ts=ts.isoformat(),o=close,h=close+1,l=close-1,c=close,v=100000)
+
+def test_strategy_bridge_routes_close_decision_to_next_open_fill(monkeypatch):
+    monkeypatch.setattr(bridge,"make",lambda *args:DummyStrategy())
+    start=datetime(2025,1,2,16,tzinfo=timezone.utc)
+    bars={"AAA":[bar(start+timedelta(days=i),100+i) for i in range(4)],
+          "BBB":[bar(start+timedelta(days=i),50+i) for i in range(4)]}
+    engine=FakeEngine()
+    result=bridge.simulate_continuous_strategy("dummy",bars,engine=engine,warmup=1,fee=0,slippage=0)
+    assert result["mode"]=="RESEARCH_CONTINUOUS_LEDGER"
+    assert engine.fills[0]["timestamp"]==(start+timedelta(days=2)).isoformat()
+    assert engine.fills[0]["price"]==102
+    assert engine.fills[0]["symbol"]=="AAA"
+    assert engine.sessions[0]["session_date"]==start.date()
+    assert result["portfolio_state"]["last_index"]==3
+    assert result["broker_access"] is False and result["orders_created"]==0
+
+def test_bridge_rejects_unsynchronized_or_naive_bars():
+    start=datetime(2025,1,2,16,tzinfo=timezone.utc)
+    bars={"AAA":[bar(start,100),bar(start+timedelta(days=1),101),bar(start+timedelta(days=2),102)],
+          "BBB":[bar(start,50),bar(start+timedelta(days=2),51),bar(start+timedelta(days=3),52)]}
+    with pytest.raises(ValueError,match="identical timestamps"): bridge._validate_bars(bars,1)
+    naive={"AAA":[bar(start.replace(tzinfo=None),100),bar((start+timedelta(days=1)).replace(tzinfo=None),101),bar((start+timedelta(days=2)).replace(tzinfo=None),102)],
+           "BBB":[bar(start.replace(tzinfo=None),50),bar((start+timedelta(days=1)).replace(tzinfo=None),51),bar((start+timedelta(days=2)).replace(tzinfo=None),52)]}
+    with pytest.raises(ValueError,match="timezone"): bridge._validate_bars(naive,1)
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"fee": float("nan")},
+    {"fee": float("inf")},
+    {"fee": True},
+    {"slippage": float("nan")},
+    {"slippage": float("-inf")},
+    {"slippage": False},
+])
+def test_bridge_rejects_non_finite_or_boolean_cost_parameters(monkeypatch, kwargs):
+    monkeypatch.setattr(bridge, "make", lambda *args: DummyStrategy())
+    start = datetime(2025, 1, 2, 16, tzinfo=timezone.utc)
+    bars = {"AAA": [bar(start + timedelta(days=i), 100+i) for i in range(4)],
+            "BBB": [bar(start + timedelta(days=i), 50+i) for i in range(4)]}
+    with pytest.raises(ValueError, match="fee|slippage"):
+        bridge.simulate_continuous_strategy("dummy", bars, engine=FakeEngine(), warmup=1, **kwargs)
+
+
+@pytest.mark.parametrize("end_index", [True, False, 2.5, "3"])
+def test_bridge_rejects_non_integer_end_index(monkeypatch, end_index):
+    monkeypatch.setattr(bridge, "make", lambda *args: DummyStrategy())
+    start = datetime(2025, 1, 2, 16, tzinfo=timezone.utc)
+    bars = {"AAA": [bar(start + timedelta(days=i), 100+i) for i in range(4)],
+            "BBB": [bar(start + timedelta(days=i), 50+i) for i in range(4)]}
+    with pytest.raises(ValueError, match="end_index"):
+        bridge.simulate_continuous_strategy("dummy", bars, engine=FakeEngine(), warmup=1, end_index=end_index)
+
+
+def test_bridge_rejects_multiple_bars_in_one_ledger_session_date():
+    start = datetime(2025, 1, 2, 14, tzinfo=timezone.utc)
+    times = [start, start.replace(hour=16), start + timedelta(days=1)]
+    bars = {"AAA": [bar(times[0], 100), bar(times[1], 101), bar(times[2], 102)],
+            "BBB": [bar(times[0], 50), bar(times[1], 51), bar(times[2], 52)]}
+    with pytest.raises(ValueError, match="one bar per symbol per session date"):
+        bridge._validate_bars(bars, 1)

@@ -1,0 +1,120 @@
+--- a/services/market_data.py
++++ b/services/market_data.py
+@@ -27,17 +27,29 @@
+     def __init__(self, providers, *, monotonic_clock=time.monotonic,
+                  utc_clock=lambda: datetime.now(timezone.utc),
+                  failure_threshold: int = 3, cooldown_seconds: float = 30.0):
+-        self.providers = tuple(providers)
+-        if not self.providers:
++        raw_providers = tuple(providers)
++        if not raw_providers:
+             raise ValueError("Au moins un fournisseur de données est requis")
+-        names = [name for name, reader in self.providers]
+-        if any(not str(name).strip() or not callable(reader) for name, reader in self.providers):
+-            raise ValueError("Chaque fournisseur doit avoir un nom et une fonction")
++        normalized_providers = []
++        for entry in raw_providers:
++            if not isinstance(entry, (tuple, list)) or len(entry) != 2:
++                raise ValueError("Chaque fournisseur doit être un couple nom/fonction")
++            raw_name, reader = entry
++            if raw_name is None or not callable(reader):
++                raise ValueError("Chaque fournisseur doit avoir un nom et une fonction")
++            name = str(raw_name).strip()
++            if not name:
++                raise ValueError("Chaque fournisseur doit avoir un nom et une fonction")
++            normalized_providers.append((name, reader))
++        names = [name for name, _ in normalized_providers]
+         if len(set(names)) != len(names):
+-            raise ValueError("Les noms de fournisseurs doivent être uniques")
+-        if not isinstance(failure_threshold, int) or failure_threshold < 1:
++            raise ValueError("Les noms de fournisseurs doivent être uniques après normalisation")
++        self.providers = tuple(normalized_providers)
++        if (isinstance(failure_threshold, bool)
++                or not isinstance(failure_threshold, int) or failure_threshold < 1):
+             raise ValueError("failure_threshold doit être un entier positif")
+-        if not math.isfinite(float(cooldown_seconds)) or cooldown_seconds <= 0:
++        if (isinstance(cooldown_seconds, bool)
++                or not math.isfinite(float(cooldown_seconds)) or float(cooldown_seconds) <= 0):
+             raise ValueError("cooldown_seconds doit être positif")
+         self._failure_threshold = failure_threshold
+         self._cooldown_seconds = float(cooldown_seconds)
+@@ -99,6 +110,8 @@
+                     timestamps, closes, volumes = payload
+                 if not isinstance(closes, (list, tuple)) or not isinstance(volumes, (list, tuple)) or len(closes) < 2 or len(closes) != len(volumes):
+                     raise ValueError("historique vide ou désaligné")
++                if any(isinstance(value, bool) for value in (*closes, *volumes)):
++                    raise ValueError("valeurs booléennes interdites dans les cours ou volumes")
+                 numeric_closes = [float(value) for value in closes]
+                 numeric_volumes = [float(value) for value in volumes]
+                 if any(not math.isfinite(value) or value <= 0 for value in numeric_closes):
+@@ -113,6 +126,10 @@
+                         raise ValueError("horodatage sans fuseau")
+                     if any(left >= right for left, right in zip(parsed, parsed[1:])):
+                         raise ValueError("horodatages désordonnés")
++                adjustment_mode = getattr(reader, "adjustment_mode", "unknown")
++                allowed_adjustments = {"unknown", "raw", "split", "dividend", "all"}
++                if not isinstance(adjustment_mode, str) or adjustment_mode not in allowed_adjustments:
++                    raise ValueError("provenance d'ajustement fournisseur invalide")
+                 elapsed_ms = max(0.0, (self._monotonic() - started) * 1000.0)
+                 with self._health_lock:
+                     stats = self._health[name]
+@@ -126,9 +143,6 @@
+                     self._half_open_inflight.discard(name)
+                     self._last_selected_source = name
+                     self._last_selection_at = stats["last_success_at"]
+-                adjustment_mode = getattr(reader, "adjustment_mode", "unknown")
+-                if not isinstance(adjustment_mode, str) or adjustment_mode not in {"unknown", "raw", "split", "dividend", "all"}:
+-                    raise ValueError("provenance d'ajustement fournisseur invalide")
+                 return (timestamps, closes, volumes, adjustment_mode, name)
+             except Exception as exc:
+                 elapsed_ms = max(0.0, (self._monotonic() - started) * 1000.0)
+--- a/tests/test_market_data_service.py
++++ b/tests/test_market_data_service.py
+@@ -132,6 +132,47 @@
+         with self.assertRaises(ValueError):
+             ProviderChain([("one", lambda s, n: ([1, 2], [1, 2]))], cooldown_seconds=0)
+ 
++    def test_provider_chain_rejects_boolean_circuit_configuration(self):
++        with self.assertRaises(ValueError):
++            ProviderChain([("one", lambda s, n: ([1, 2], [1, 2]))], failure_threshold=True)
++        with self.assertRaises(ValueError):
++            ProviderChain([("one", lambda s, n: ([1, 2], [1, 2]))], cooldown_seconds=True)
++
++    def test_provider_chain_normalizes_names_before_duplicate_check(self):
++        reader = lambda s, n: ([1, 2], [1, 2])
++        with self.assertRaisesRegex(ValueError, "uniques"):
++            ProviderChain([("primary", reader), (" primary ", reader)])
++
++    def test_invalid_adjustment_provenance_counts_as_failure_before_selection(self):
++        def invalid_primary(symbol, limit):
++            return ([10, 11], [100, 110])
++        invalid_primary.adjustment_mode = "mystery"
++        chain = ProviderChain([
++            ("primary", invalid_primary),
++            ("backup", lambda s, n: ([20, 21], [200, 210])),
++        ])
++        result = chain("AAPL", 2)
++        self.assertEqual(result[-1], "backup")
++        health = chain.health_snapshot()
++        self.assertEqual(health["providers"]["primary"]["successes"], 0)
++        self.assertEqual(health["providers"]["primary"]["failures"], 1)
++        self.assertEqual(health["providers"]["primary"]["last_error_type"], "ValueError")
++        self.assertEqual(health["providers"]["backup"]["successes"], 1)
++        self.assertEqual(health["last_selected_source"], "backup")
++
++    def test_provider_chain_rejects_boolean_market_values_and_fails_over(self):
++        chain = ProviderChain([
++            ("bool_close", lambda s, n: ([10, True], [100, 110])),
++            ("bool_volume", lambda s, n: ([10, 11], [100, False])),
++            ("backup", lambda s, n: ([20, 21], [200, 210])),
++        ])
++        result = chain("AAPL", 2)
++        self.assertEqual(result[-1], "backup")
++        health = chain.health_snapshot()["providers"]
++        self.assertEqual(health["bool_close"]["failures"], 1)
++        self.assertEqual(health["bool_volume"]["failures"], 1)
++        self.assertEqual(health["backup"]["successes"], 1)
++
+     def test_provider_chain_health_counts_total_failures(self):
+         chain = ProviderChain([
+             ("one", lambda s, n: (_ for _ in ()).throw(TimeoutError("secret-url"))),

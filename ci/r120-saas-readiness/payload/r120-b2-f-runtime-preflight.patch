@@ -1,0 +1,28 @@
+--- a/customer_runtime.py
++++ b/customer_runtime.py
+@@ -50,7 +50,7 @@
+     with engine.connect() as conn:
+         identity = conn.execute(text("""
+             SELECT session_user, current_user, r.rolsuper, r.rolbypassrls,
+-                   r.rolinherit, r.rolcanlogin, r.rolcreatedb, r.rolcreaterole
++                   r.rolinherit, r.rolcanlogin, r.rolcreatedb, r.rolcreaterole, r.rolreplication
+             FROM pg_roles AS r
+             WHERE r.rolname = current_user
+         """)).mappings().one_or_none()
+@@ -65,6 +65,7 @@
+             or not identity["rolcanlogin"]
+             or identity["rolcreatedb"]
+             or identity["rolcreaterole"]
++            or identity["rolreplication"]
+         ):
+             raise RuntimeError("Customer runtime connection is not least-privilege")
+ 
+@@ -90,7 +91,7 @@
+             raise RuntimeError("FORCE ROW LEVEL SECURITY is incomplete")
+ 
+         policy_count = conn.scalar(text("""
+-            SELECT count(*) FROM pg_policies
++            SELECT count(DISTINCT policyname) FROM pg_policies
+             WHERE schemaname = 'public' AND policyname = ANY(:policies)
+         """), {"policies": list(REQUIRED_POLICIES)})
+         if policy_count != len(REQUIRED_POLICIES):

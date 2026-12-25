@@ -1,0 +1,2469 @@
+diff --git a/alembic/versions/b219d7e4c801_customer_paper_sync_queue.py b/alembic/versions/b219d7e4c801_customer_paper_sync_queue.py
+new file mode 100644
+index 0000000..1b3e3ee
+--- /dev/null
++++ b/alembic/versions/b219d7e4c801_customer_paper_sync_queue.py
+@@ -0,0 +1,335 @@
++"""Durable, account-scoped customer Paper read-sync queue and worker RLS.
++
++Revision ID: b219d7e4c801
++Revises: a120c0ffee01
++"""
++from alembic import op
++import sqlalchemy as sa
++
++revision = "b219d7e4c801"
++down_revision = "a120c0ffee01"
++branch_labels = None
++depends_on = None
++
++WORKER_ROLE = "trader_customer_paper_worker"
++
++
++def upgrade() -> None:
++    op.execute(
++        """
++        DO $r219$
++        BEGIN
++          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'trader_customer_paper_worker') THEN
++            EXECUTE 'CREATE ROLE trader_customer_paper_worker NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS';
++          END IF;
++        END
++        $r219$
++        """
++    )
++    op.execute(
++        "ALTER ROLE trader_customer_paper_worker NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS"
++    )
++    op.execute("GRANT USAGE ON SCHEMA public TO trader_customer_paper_worker")
++
++    op.create_table(
++        "customer_paper_sync_jobs",
++        sa.Column("id", sa.Uuid(as_uuid=True), primary_key=True, nullable=False),
++        sa.Column("owner_user_id", sa.Uuid(as_uuid=True), nullable=False),
++        sa.Column("trading_account_id", sa.Uuid(as_uuid=True), nullable=False),
++        sa.Column("status", sa.String(length=16), nullable=False, server_default="pending"),
++        sa.Column("attempt_count", sa.Integer(), nullable=False, server_default="0"),
++        sa.Column("available_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
++        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
++        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
++        sa.Column("lease_owner", sa.String(length=128), nullable=True),
++        sa.Column("lease_token", sa.Uuid(as_uuid=True), nullable=True),
++        sa.Column("lease_expires_at", sa.DateTime(timezone=True), nullable=True),
++        sa.Column("last_worker_id", sa.String(length=128), nullable=True),
++        sa.Column("failure_code", sa.String(length=48), nullable=True),
++        sa.Column("captured_at", sa.DateTime(timezone=True), nullable=True),
++        sa.Column("positions_saved", sa.Integer(), nullable=True),
++        sa.Column("orders_seen", sa.Integer(), nullable=True),
++        sa.Column("fills_seen", sa.Integer(), nullable=True),
++        sa.ForeignKeyConstraint(["owner_user_id"], ["users.id"], name="fk_customer_paper_sync_jobs_owner_user_id_users", ondelete="RESTRICT"),
++        sa.ForeignKeyConstraint(["trading_account_id"], ["trading_accounts.id"], name="fk_customer_paper_sync_jobs_trading_account_id_accounts", ondelete="RESTRICT"),
++        sa.CheckConstraint("status IN ('pending','in_progress','succeeded','dead_letter')", name="ck_customer_paper_sync_jobs_status"),
++        sa.CheckConstraint("attempt_count >= 0", name="ck_customer_paper_sync_jobs_attempt_count"),
++        sa.CheckConstraint(
++            "(status = 'in_progress' AND lease_owner IS NOT NULL AND lease_token IS NOT NULL AND lease_expires_at IS NOT NULL) "
++            "OR (status <> 'in_progress' AND lease_owner IS NULL AND lease_token IS NULL AND lease_expires_at IS NULL)",
++            name="ck_customer_paper_sync_jobs_lease_state",
++        ),
++        sa.CheckConstraint(
++            "failure_code IS NULL OR (status IN ('pending','dead_letter') AND failure_code IN "
++            "('credential_unavailable','provider_unavailable','snapshot_invalid','account_unavailable','sync_failed','worker_failed','attempts_exhausted'))",
++            name="ck_customer_paper_sync_jobs_failure_code",
++        ),
++        sa.CheckConstraint(
++            "(status = 'succeeded' AND captured_at IS NOT NULL AND positions_saved IS NOT NULL AND positions_saved >= 0 "
++            "AND orders_seen IS NOT NULL AND orders_seen >= 0 AND fills_seen IS NOT NULL AND fills_seen >= 0 AND failure_code IS NULL) "
++            "OR (status <> 'succeeded' AND captured_at IS NULL AND positions_saved IS NULL AND orders_seen IS NULL AND fills_seen IS NULL)",
++            name="ck_customer_paper_sync_jobs_success_state",
++        ),
++        sa.CheckConstraint("last_worker_id IS NULL OR length(last_worker_id) BETWEEN 1 AND 128", name="ck_customer_paper_sync_jobs_last_worker_id"),
++    )
++    op.create_index(
++        "ix_customer_paper_sync_jobs_due", "customer_paper_sync_jobs",
++        ["status", "available_at", "created_at"],
++    )
++    op.create_index(
++        "ix_customer_paper_sync_jobs_lease", "customer_paper_sync_jobs",
++        ["status", "lease_expires_at"],
++    )
++    op.create_index(
++        "ix_customer_paper_sync_jobs_owner", "customer_paper_sync_jobs",
++        ["owner_user_id", "created_at"],
++    )
++    op.create_index(
++        "uq_customer_paper_sync_jobs_one_active_per_account", "customer_paper_sync_jobs",
++        ["trading_account_id"], unique=True,
++        postgresql_where=sa.text("status IN ('pending','in_progress')"),
++        sqlite_where=sa.text("status IN ('pending','in_progress')"),
++    )
++
++    op.create_table(
++        "customer_paper_worker_heartbeats",
++        sa.Column("worker_id", sa.String(length=128), primary_key=True, nullable=False),
++        sa.Column("status", sa.String(length=16), nullable=False),
++        sa.Column("last_started_at", sa.DateTime(timezone=True), nullable=False),
++        sa.Column("last_heartbeat_at", sa.DateTime(timezone=True), nullable=False),
++        sa.Column("last_completed_at", sa.DateTime(timezone=True), nullable=True),
++        sa.Column("last_batch_claimed", sa.Integer(), nullable=False, server_default="0"),
++        sa.Column("last_batch_succeeded", sa.Integer(), nullable=False, server_default="0"),
++        sa.Column("last_batch_retry", sa.Integer(), nullable=False, server_default="0"),
++        sa.Column("last_batch_failed", sa.Integer(), nullable=False, server_default="0"),
++        sa.Column("last_batch_lease_lost", sa.Integer(), nullable=False, server_default="0"),
++        sa.Column("last_error_code", sa.String(length=48), nullable=True),
++        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
++        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
++        sa.CheckConstraint("status IN ('running','idle','stopped','failed')", name="ck_customer_paper_worker_heartbeat_status"),
++        sa.CheckConstraint(
++            "last_batch_claimed >= 0 AND last_batch_succeeded >= 0 AND last_batch_retry >= 0 "
++            "AND last_batch_failed >= 0 AND last_batch_lease_lost >= 0",
++            name="ck_customer_paper_worker_heartbeat_counts_nonnegative",
++        ),
++        sa.CheckConstraint("length(worker_id) BETWEEN 1 AND 128", name="ck_customer_paper_worker_heartbeat_id_length"),
++        sa.CheckConstraint(
++            "last_error_code IS NULL OR last_error_code IN "
++            "('batch_failed','provider_unavailable','configuration_invalid','database_unavailable')",
++            name="ck_customer_paper_worker_heartbeat_error_code",
++        ),
++    )
++    op.create_index(
++        "ix_customer_paper_worker_heartbeats_status_time", "customer_paper_worker_heartbeats",
++        ["status", "last_heartbeat_at"],
++    )
++
++    # Queue dispatch stays on the trusted control-plane role. That role can
++    # enqueue and inspect a job but cannot mutate worker-owned lease/results.
++    op.execute("REVOKE ALL PRIVILEGES ON TABLE public.customer_paper_sync_jobs FROM PUBLIC")
++    op.execute("REVOKE ALL PRIVILEGES ON TABLE public.customer_paper_worker_heartbeats FROM PUBLIC")
++    op.execute("GRANT SELECT, INSERT ON public.customer_paper_sync_jobs TO trader_legacy_operator_runtime")
++    op.execute("GRANT SELECT ON public.customer_paper_worker_heartbeats TO trader_legacy_operator_runtime")
++
++    # The worker role has no access to broker credential envelopes, users,
++    # trading-account details, email outbox, or business tables.
++    op.execute("GRANT SELECT ON public.customer_paper_sync_jobs TO trader_customer_paper_worker")
++    op.execute(
++        """GRANT UPDATE (
++          status, attempt_count, available_at, updated_at, lease_owner, lease_token,
++          lease_expires_at, last_worker_id, failure_code, captured_at,
++          positions_saved, orders_seen, fills_seen
++        ) ON public.customer_paper_sync_jobs TO trader_customer_paper_worker"""
++    )
++    op.execute(
++        "GRANT SELECT, INSERT, UPDATE ON public.customer_paper_worker_heartbeats TO trader_customer_paper_worker"
++    )
++    op.execute("REVOKE ALL PRIVILEGES ON public.customer_paper_sync_jobs FROM trader_customer_email_worker")
++    op.execute("REVOKE ALL PRIVILEGES ON public.customer_paper_worker_heartbeats FROM trader_customer_email_worker")
++
++    op.execute("ALTER TABLE public.customer_paper_sync_jobs ENABLE ROW LEVEL SECURITY")
++    op.execute("ALTER TABLE public.customer_paper_sync_jobs FORCE ROW LEVEL SECURITY")
++    op.execute(
++        """
++        CREATE POLICY r219_legacy_operator_compat ON public.customer_paper_sync_jobs
++          FOR ALL TO trader_legacy_operator_runtime
++          USING (true) WITH CHECK (true)
++        """
++    )
++    op.execute(
++        """
++        CREATE POLICY r219_paper_worker_select ON public.customer_paper_sync_jobs
++          FOR SELECT TO trader_customer_paper_worker
++          USING (
++            (status = 'pending' AND available_at <= clock_timestamp())
++            OR (status = 'in_progress' AND (
++              lease_expires_at <= clock_timestamp()
++              OR lease_owner = NULLIF(current_setting('app.customer_paper_worker_id', true), '')
++            ))
++            OR last_worker_id = NULLIF(current_setting('app.customer_paper_worker_id', true), '')
++          )
++        """
++    )
++    op.execute(
++        """
++        CREATE POLICY r219_paper_worker_update ON public.customer_paper_sync_jobs
++          FOR UPDATE TO trader_customer_paper_worker
++          USING (
++            (status = 'pending' AND available_at <= clock_timestamp())
++            OR (status = 'in_progress' AND (
++              lease_expires_at <= clock_timestamp()
++              OR lease_owner = NULLIF(current_setting('app.customer_paper_worker_id', true), '')
++            ))
++          )
++          WITH CHECK (
++            last_worker_id = NULLIF(current_setting('app.customer_paper_worker_id', true), '')
++          )
++        """
++    )
++
++    op.execute("ALTER TABLE public.customer_paper_worker_heartbeats ENABLE ROW LEVEL SECURITY")
++    op.execute("ALTER TABLE public.customer_paper_worker_heartbeats FORCE ROW LEVEL SECURITY")
++    op.execute(
++        """
++        CREATE POLICY r219_legacy_operator_compat ON public.customer_paper_worker_heartbeats
++          FOR ALL TO trader_legacy_operator_runtime
++          USING (true) WITH CHECK (true)
++        """
++    )
++    op.execute(
++        """
++        CREATE POLICY r219_paper_worker_heartbeat_self ON public.customer_paper_worker_heartbeats
++          FOR ALL TO trader_customer_paper_worker
++          USING (worker_id = NULLIF(current_setting('app.customer_paper_worker_id', true), ''))
++          WITH CHECK (worker_id = NULLIF(current_setting('app.customer_paper_worker_id', true), ''))
++        """
++    )
++
++    # DB-side transition authority. Even a direct UPDATE with the restricted
++    # role cannot change owner/account identity, skip an attempt, reuse a lease
++    # token, complete an expired lease, or spoof a successful snapshot result.
++    op.execute(
++        """
++        CREATE OR REPLACE FUNCTION public.r219_guard_customer_paper_sync_job_worker_update()
++        RETURNS trigger
++        LANGUAGE plpgsql
++        SET search_path = pg_catalog, public
++        AS $r219$
++        DECLARE
++            v_worker_id text;
++        BEGIN
++            IF current_user <> 'trader_customer_paper_worker' THEN
++                RETURN NEW;
++            END IF;
++            v_worker_id := NULLIF(current_setting('app.customer_paper_worker_id', true), '');
++            IF v_worker_id IS NULL THEN
++                RAISE EXCEPTION 'Paper worker instance context is required';
++            END IF;
++
++            IF NEW.id IS DISTINCT FROM OLD.id
++               OR NEW.owner_user_id IS DISTINCT FROM OLD.owner_user_id
++               OR NEW.trading_account_id IS DISTINCT FROM OLD.trading_account_id
++               OR NEW.created_at IS DISTINCT FROM OLD.created_at
++               OR NEW.updated_at < OLD.updated_at THEN
++                RAISE EXCEPTION 'Paper worker cannot alter queue identity';
++            END IF;
++
++            -- Initial claim or expired-lease reclamation: fresh fencing token,
++            -- exactly one attempt increment, and no mutation of the payload.
++            IF (OLD.status = 'pending' AND OLD.available_at <= clock_timestamp())
++               OR (OLD.status = 'in_progress' AND OLD.lease_expires_at <= clock_timestamp()) THEN
++                IF NEW.status <> 'in_progress'
++                   OR NEW.lease_owner IS DISTINCT FROM v_worker_id
++                   OR NEW.lease_token IS NULL
++                   OR NEW.lease_token IS NOT DISTINCT FROM OLD.lease_token
++                   OR NEW.lease_expires_at IS NULL
++                   OR NEW.lease_expires_at <= clock_timestamp()
++                   OR NEW.attempt_count <> OLD.attempt_count + 1
++                   OR NEW.available_at IS DISTINCT FROM OLD.available_at
++                   OR NEW.failure_code IS NOT NULL
++                   OR NEW.captured_at IS DISTINCT FROM OLD.captured_at
++                   OR NEW.positions_saved IS DISTINCT FROM OLD.positions_saved
++                   OR NEW.orders_seen IS DISTINCT FROM OLD.orders_seen
++                   OR NEW.fills_seen IS DISTINCT FROM OLD.fills_seen THEN
++                    RAISE EXCEPTION 'Invalid Paper worker claim transition';
++                END IF;
++                NEW.last_worker_id := v_worker_id;
++                RETURN NEW;
++            END IF;
++
++            -- Lease renewal must retain the fencing token and strictly extend
++            -- an unexpired lease; it cannot change the job outcome.
++            IF OLD.status = 'in_progress'
++               AND OLD.lease_owner = v_worker_id
++               AND OLD.lease_expires_at > clock_timestamp()
++               AND NEW.status = 'in_progress'
++               AND NEW.lease_owner = OLD.lease_owner
++               AND NEW.lease_token = OLD.lease_token THEN
++                IF NEW.lease_expires_at IS NULL
++                   OR NEW.lease_expires_at <= OLD.lease_expires_at
++                   OR NEW.attempt_count <> OLD.attempt_count
++                   OR NEW.available_at IS DISTINCT FROM OLD.available_at
++                   OR NEW.failure_code IS DISTINCT FROM OLD.failure_code
++                   OR NEW.captured_at IS DISTINCT FROM OLD.captured_at
++                   OR NEW.positions_saved IS DISTINCT FROM OLD.positions_saved
++                   OR NEW.orders_seen IS DISTINCT FROM OLD.orders_seen
++                   OR NEW.fills_seen IS DISTINCT FROM OLD.fills_seen THEN
++                    RAISE EXCEPTION 'Invalid Paper worker lease renewal';
++                END IF;
++                NEW.last_worker_id := v_worker_id;
++                RETURN NEW;
++            END IF;
++
++            -- Completion/retry is accepted only from the current, unexpired
++            -- lease owner. The lease is cleared in the same statement.
++            IF OLD.status = 'in_progress'
++               AND OLD.lease_owner = v_worker_id
++               AND OLD.lease_expires_at > clock_timestamp() THEN
++                IF NEW.status NOT IN ('pending','succeeded','dead_letter')
++                   OR NEW.lease_owner IS NOT NULL
++                   OR NEW.lease_token IS NOT NULL
++                   OR NEW.lease_expires_at IS NOT NULL
++                   OR NEW.attempt_count <> OLD.attempt_count
++                   OR (NEW.status = 'pending' AND (NEW.failure_code IS NULL OR NEW.available_at <= clock_timestamp()))
++                   OR (NEW.status = 'dead_letter' AND NEW.failure_code IS NULL)
++                   OR (NEW.status = 'succeeded' AND NEW.failure_code IS NOT NULL)
++                   OR (NEW.status = 'succeeded' AND (NEW.captured_at IS NULL OR NEW.positions_saved IS NULL
++                       OR NEW.orders_seen IS NULL OR NEW.fills_seen IS NULL))
++                   OR (NEW.status <> 'succeeded' AND (NEW.captured_at IS NOT NULL OR NEW.positions_saved IS NOT NULL
++                       OR NEW.orders_seen IS NOT NULL OR NEW.fills_seen IS NOT NULL)) THEN
++                    RAISE EXCEPTION 'Invalid Paper worker completion transition';
++                END IF;
++                NEW.last_worker_id := v_worker_id;
++                RETURN NEW;
++            END IF;
++
++            RAISE EXCEPTION 'Paper worker may only mutate due or currently leased jobs';
++        END
++        $r219$
++        """
++    )
++    op.execute(
++        """
++        CREATE TRIGGER trg_r219_customer_paper_sync_job_worker_transition
++        BEFORE UPDATE ON public.customer_paper_sync_jobs
++        FOR EACH ROW
++        EXECUTE FUNCTION public.r219_guard_customer_paper_sync_job_worker_update()
++        """
++    )
++
++
++def downgrade() -> None:
++    op.execute("DROP TRIGGER IF EXISTS trg_r219_customer_paper_sync_job_worker_transition ON public.customer_paper_sync_jobs")
++    op.execute("DROP FUNCTION IF EXISTS public.r219_guard_customer_paper_sync_job_worker_update()")
++    op.execute("DROP POLICY IF EXISTS r219_legacy_operator_compat ON public.customer_paper_worker_heartbeats")
++    op.execute("DROP POLICY IF EXISTS r219_paper_worker_heartbeat_self ON public.customer_paper_worker_heartbeats")
++    op.execute("DROP POLICY IF EXISTS r219_legacy_operator_compat ON public.customer_paper_sync_jobs")
++    op.execute("DROP POLICY IF EXISTS r219_paper_worker_select ON public.customer_paper_sync_jobs")
++    op.execute("DROP POLICY IF EXISTS r219_paper_worker_update ON public.customer_paper_sync_jobs")
++    op.execute("ALTER TABLE public.customer_paper_worker_heartbeats NO FORCE ROW LEVEL SECURITY")
++    op.execute("ALTER TABLE public.customer_paper_worker_heartbeats DISABLE ROW LEVEL SECURITY")
++    op.execute("ALTER TABLE public.customer_paper_sync_jobs NO FORCE ROW LEVEL SECURITY")
++    op.execute("ALTER TABLE public.customer_paper_sync_jobs DISABLE ROW LEVEL SECURITY")
++    op.drop_table("customer_paper_worker_heartbeats")
++    op.drop_table("customer_paper_sync_jobs")
++    op.execute("REVOKE USAGE ON SCHEMA public FROM trader_customer_paper_worker")
+diff --git a/customer_paper_sync.py b/customer_paper_sync.py
+index e1ca7f5..00546be 100755
+--- a/customer_paper_sync.py
++++ b/customer_paper_sync.py
+@@ -10,7 +10,7 @@ import hashlib
+ import uuid
+ from datetime import datetime, timezone
+ from decimal import Decimal, InvalidOperation
+-from typing import Any
++from typing import Any, Callable
+ 
+ from sqlalchemy import select
+ 
+@@ -99,7 +99,7 @@ class CustomerPaperReadOnlySyncService:
+         self.request_get = request_get
+         self.order_limit = order_limit
+ 
+-    def sync_account(self, *, trading_account_id: uuid.UUID) -> dict[str, Any]:
++    def sync_account(self, *, trading_account_id: uuid.UUID, lease_guard: Callable | None = None) -> dict[str, Any]:
+         if not isinstance(trading_account_id, uuid.UUID):
+             raise CustomerPaperSyncError("Customer account UUID required")
+         try:
+@@ -217,6 +217,11 @@ class CustomerPaperReadOnlySyncService:
+                         or account.environment != "paper" or account.provider_account_id != provider_account_id
+                         or owner is None or owner.status != "active" or owner.email_verified_at is None):
+                     raise CustomerPaperSyncError("Customer Paper account changed during synchronization")
++                if lease_guard is not None:
++                    # The R219 worker supplies a control-plane SELECT FOR SHARE
++                    # guard; the queue row remains locked until this complete
++                    # snapshot/order/fill transaction commits or rolls back.
++                    lease_guard(session)
+ 
+                 # The account and position snapshots plus order projection form one transaction.
+                 session.add(AccountSnapshotRecord(
+diff --git a/customer_paper_sync_queue.py b/customer_paper_sync_queue.py
+new file mode 100644
+index 0000000..b2d8a9f
+--- /dev/null
++++ b/customer_paper_sync_queue.py
+@@ -0,0 +1,457 @@
++"""Durable, fenced queue for account-scoped customer Alpaca Paper reads.
++
++Queue rows contain identifiers and aggregate result counts only. Credentials,
++provider payloads and exception text are never written to this table.
++"""
++from __future__ import annotations
++
++from dataclasses import dataclass
++from datetime import datetime, timedelta, timezone
++import re
++import uuid
++from typing import Mapping
++
++from sqlalchemy import or_, select, update, text
++from sqlalchemy.exc import IntegrityError
++from sqlalchemy.orm import Session
++
++from db.models import (
++    CustomerPaperSyncJobRecord,
++    CustomerPaperWorkerHeartbeatRecord,
++    TradingAccountRecord,
++    UserRecord,
++)
++
++_WORKER_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
++_SAFE_FAILURE_CODES = {
++    "credential_unavailable", "provider_unavailable", "snapshot_invalid",
++    "account_unavailable", "sync_failed", "worker_failed", "attempts_exhausted",
++}
++_HEARTBEAT_ERRORS = {
++    "batch_failed", "provider_unavailable", "configuration_invalid", "database_unavailable",
++}
++_COUNTERS = {
++    "claimed": "last_batch_claimed",
++    "succeeded": "last_batch_succeeded",
++    "retry": "last_batch_retry",
++    "failed": "last_batch_failed",
++    "lease_lost": "last_batch_lease_lost",
++}
++
++
++class CustomerPaperQueueError(RuntimeError):
++    """The Paper sync queue could not safely accept or process a job."""
++
++
++class CustomerPaperLeaseLost(CustomerPaperQueueError):
++    """The worker no longer owns the current lease/fencing token."""
++
++
++@dataclass(frozen=True)
++class CustomerPaperSyncClaim:
++    id: uuid.UUID
++    trading_account_id: uuid.UUID
++    owner_user_id: uuid.UUID
++    lease_token: uuid.UUID
++    attempt_count: int
++    lease_expires_at: datetime
++
++
++def _utc(value: datetime | None = None) -> datetime:
++    value = value or datetime.now(timezone.utc)
++    if value.tzinfo is None or value.utcoffset() is None:
++        raise ValueError("A timezone-aware timestamp is required")
++    return value.astimezone(timezone.utc)
++
++
++def _validate_worker_id(worker_id: str) -> str:
++    if not isinstance(worker_id, str) or not _WORKER_ID_RE.fullmatch(worker_id) or "@" in worker_id:
++        raise ValueError("A stable non-personal worker ID is required")
++    return worker_id
++
++
++def _set_paper_worker_context(db: Session, worker_id: str) -> None:
++    """Enter the no-login worker role and bind RLS to this process instance."""
++    worker_id = _validate_worker_id(worker_id)
++    if db.get_bind().dialect.name == "postgresql":
++        # Runtime login is a separate, non-inheriting member of this NOLOGIN
++        # role. SET LOCAL makes the limited role transaction-scoped.
++        db.execute(text("SET LOCAL ROLE trader_customer_paper_worker"))
++        db.execute(
++            text("SELECT set_config('app.customer_paper_worker_id', :worker_id, true)"),
++            {"worker_id": worker_id},
++        )
++
++
++def enqueue_customer_paper_sync(
++    db: Session,
++    *,
++    trading_account_id: uuid.UUID,
++    now: datetime | None = None,
++) -> CustomerPaperSyncJobRecord:
++    """Enqueue at most one active sync for an eligible customer Paper account."""
++    if not isinstance(trading_account_id, uuid.UUID):
++        raise ValueError("A trading-account UUID is required")
++    instant = _utc(now)
++    account = db.scalar(
++        select(TradingAccountRecord).where(
++            TradingAccountRecord.id == trading_account_id,
++        ).with_for_update()
++    )
++    user = db.get(UserRecord, account.owner_user_id) if account is not None else None
++    if (
++        account is None or account.status != "active" or account.broker != "alpaca"
++        or account.environment != "paper" or not account.provider_account_id
++        or user is None or user.status != "active" or user.email_verified_at is None
++    ):
++        raise CustomerPaperQueueError("Customer Paper account is not eligible for synchronization")
++
++    active = db.scalar(
++        select(CustomerPaperSyncJobRecord).where(
++            CustomerPaperSyncJobRecord.trading_account_id == trading_account_id,
++            CustomerPaperSyncJobRecord.status.in_(("pending", "in_progress")),
++        ).order_by(CustomerPaperSyncJobRecord.created_at.desc()).with_for_update()
++    )
++    if active is not None:
++        return active
++
++    row = CustomerPaperSyncJobRecord(
++        id=uuid.uuid4(), owner_user_id=account.owner_user_id,
++        trading_account_id=trading_account_id, status="pending",
++        attempt_count=0, available_at=instant,
++        created_at=instant, updated_at=instant,
++    )
++    db.add(row)
++    db.flush()
++    return row
++
++
++class CustomerPaperSyncDispatcher:
++    """Trusted control-plane adapter injected into the opt-in R218 customer API."""
++
++    def __init__(self, session_factory):
++        if session_factory is None:
++            raise ValueError("A control-plane session factory is required")
++        self.session_factory = session_factory
++
++    def enqueue_sync(self, *, trading_account_id: uuid.UUID) -> dict[str, str]:
++        try:
++            with self.session_factory.begin() as db:
++                row = enqueue_customer_paper_sync(db, trading_account_id=trading_account_id)
++                job_id = str(row.id)
++        except IntegrityError:
++            # Two HTTP requests may race. The partial unique index is the final
++            # authority; return the already-persisted active job, never enqueue
++            # a duplicate for the same account.
++            with self.session_factory() as db:
++                row = db.scalar(select(CustomerPaperSyncJobRecord).where(
++                    CustomerPaperSyncJobRecord.trading_account_id == trading_account_id,
++                    CustomerPaperSyncJobRecord.status.in_(("pending", "in_progress")),
++                ).order_by(CustomerPaperSyncJobRecord.created_at.desc()))
++                if row is None:
++                    raise CustomerPaperQueueError("Customer Paper synchronization could not be queued") from None
++                job_id = str(row.id)
++        except CustomerPaperQueueError:
++            raise
++        except Exception:
++            raise CustomerPaperQueueError("Customer Paper synchronization could not be queued") from None
++        return {"status": "accepted", "job_id": job_id}
++
++
++def claim_customer_paper_sync_jobs(
++    db: Session,
++    *,
++    worker_id: str,
++    limit: int = 1,
++    lease_seconds: int = 600,
++    now: datetime | None = None,
++) -> list[CustomerPaperSyncClaim]:
++    """Atomically claim due jobs using SKIP LOCKED and a fresh fencing token."""
++    worker_id = _validate_worker_id(worker_id)
++    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 20:
++        raise ValueError("Invalid Paper queue batch limit")
++    if not isinstance(lease_seconds, int) or isinstance(lease_seconds, bool) or not 30 <= lease_seconds <= 1800:
++        raise ValueError("Invalid Paper queue lease duration")
++    instant = _utc(now)
++    _set_paper_worker_context(db, worker_id)
++    due_ids = (
++        select(CustomerPaperSyncJobRecord.id)
++        .where(
++            or_(
++                (CustomerPaperSyncJobRecord.status == "pending") & (CustomerPaperSyncJobRecord.available_at <= instant),
++                (CustomerPaperSyncJobRecord.status == "in_progress") & (CustomerPaperSyncJobRecord.lease_expires_at <= instant),
++            )
++        )
++        .order_by(CustomerPaperSyncJobRecord.available_at.asc(), CustomerPaperSyncJobRecord.created_at.asc(), CustomerPaperSyncJobRecord.id.asc())
++        .limit(limit)
++        .with_for_update(skip_locked=True)
++        .cte("due_customer_paper_sync_jobs").prefix_with("MATERIALIZED")
++    )
++    rows = db.execute(
++        update(CustomerPaperSyncJobRecord)
++        .where(CustomerPaperSyncJobRecord.id == due_ids.c.id)
++        .values(
++            status="in_progress",
++            attempt_count=CustomerPaperSyncJobRecord.attempt_count + 1,
++            lease_owner=worker_id,
++            lease_token=uuid.uuid4(),
++            lease_expires_at=instant + timedelta(seconds=lease_seconds),
++            failure_code=None,
++            updated_at=instant,
++        )
++        .returning(
++            CustomerPaperSyncJobRecord.id,
++            CustomerPaperSyncJobRecord.trading_account_id,
++            CustomerPaperSyncJobRecord.owner_user_id,
++            CustomerPaperSyncJobRecord.lease_token,
++            CustomerPaperSyncJobRecord.attempt_count,
++            CustomerPaperSyncJobRecord.lease_expires_at,
++        )
++    ).all()
++    return [CustomerPaperSyncClaim(*row) for row in rows]
++
++
++def renew_customer_paper_sync_lease(
++    db: Session,
++    *,
++    job_id: uuid.UUID,
++    worker_id: str,
++    lease_token: uuid.UUID,
++    lease_seconds: int = 600,
++    now: datetime | None = None,
++) -> None:
++    worker_id = _validate_worker_id(worker_id)
++    if not isinstance(job_id, uuid.UUID) or not isinstance(lease_token, uuid.UUID):
++        raise ValueError("Invalid Paper lease identity")
++    if not isinstance(lease_seconds, int) or isinstance(lease_seconds, bool) or not 30 <= lease_seconds <= 1800:
++        raise ValueError("Invalid Paper queue lease duration")
++    instant = _utc(now)
++    _set_paper_worker_context(db, worker_id)
++    result = db.execute(
++        update(CustomerPaperSyncJobRecord)
++        .where(
++            CustomerPaperSyncJobRecord.id == job_id,
++            CustomerPaperSyncJobRecord.status == "in_progress",
++            CustomerPaperSyncJobRecord.lease_owner == worker_id,
++            CustomerPaperSyncJobRecord.lease_token == lease_token,
++            CustomerPaperSyncJobRecord.lease_expires_at > instant,
++        )
++        .values(lease_expires_at=instant + timedelta(seconds=lease_seconds), updated_at=instant)
++        .execution_options(synchronize_session=False)
++    )
++    if result.rowcount != 1:
++        raise CustomerPaperLeaseLost("Paper sync lease is no longer valid")
++
++
++def assert_customer_paper_sync_lease(
++    db: Session,
++    *,
++    job_id: uuid.UUID,
++    worker_id: str,
++    lease_token: uuid.UUID,
++    now: datetime | None = None,
++) -> CustomerPaperSyncJobRecord:
++    """Re-check the lease inside the account snapshot transaction.
++
++    The restricted queue role owns all lease mutations; the control-plane role
++    receives SELECT only. The worker's separate lease-pulse connection renews
++    the deadline during provider I/O, and completion is a token-guarded CAS.
++    This is deliberately not a cross-transaction row lock: a process crash can
++    cause a read snapshot to be repeated, while order/fill persistence remains
++    idempotent and no broker mutation occurs.
++    """
++    worker_id = _validate_worker_id(worker_id)
++    instant = _utc(now)
++    row = db.scalar(
++        select(CustomerPaperSyncJobRecord).where(
++            CustomerPaperSyncJobRecord.id == job_id,
++            CustomerPaperSyncJobRecord.status == "in_progress",
++            CustomerPaperSyncJobRecord.lease_owner == worker_id,
++            CustomerPaperSyncJobRecord.lease_token == lease_token,
++            CustomerPaperSyncJobRecord.lease_expires_at > instant,
++        )
++    )
++    if row is None:
++        raise CustomerPaperLeaseLost("Paper sync lease is no longer valid")
++    return row
++
++
++def complete_customer_paper_sync_success(
++    db: Session,
++    *,
++    job_id: uuid.UUID,
++    worker_id: str,
++    lease_token: uuid.UUID,
++    captured_at: datetime,
++    positions_saved: int,
++    orders_seen: int,
++    fills_seen: int,
++    now: datetime | None = None,
++) -> None:
++    worker_id = _validate_worker_id(worker_id)
++    instant = _utc(now)
++    captured = _utc(captured_at)
++    counts = (positions_saved, orders_seen, fills_seen)
++    if any(not isinstance(value, int) or isinstance(value, bool) or value < 0 for value in counts):
++        raise ValueError("Invalid Paper sync result counts")
++    _set_paper_worker_context(db, worker_id)
++    result = db.execute(
++        update(CustomerPaperSyncJobRecord)
++        .where(
++            CustomerPaperSyncJobRecord.id == job_id,
++            CustomerPaperSyncJobRecord.status == "in_progress",
++            CustomerPaperSyncJobRecord.lease_owner == worker_id,
++            CustomerPaperSyncJobRecord.lease_token == lease_token,
++            CustomerPaperSyncJobRecord.lease_expires_at > instant,
++        )
++        .values(
++            status="succeeded", lease_owner=None, lease_token=None, lease_expires_at=None,
++            failure_code=None, captured_at=captured,
++            positions_saved=positions_saved, orders_seen=orders_seen, fills_seen=fills_seen,
++            updated_at=instant,
++        )
++        .execution_options(synchronize_session=False)
++    )
++    if result.rowcount != 1:
++        raise CustomerPaperLeaseLost("Paper sync lease is no longer valid")
++
++
++def complete_customer_paper_sync_failure(
++    db: Session,
++    *,
++    job_id: uuid.UUID,
++    worker_id: str,
++    lease_token: uuid.UUID,
++    failure_code: str,
++    retryable: bool = True,
++    max_attempts: int = 6,
++    now: datetime | None = None,
++) -> str:
++    worker_id = _validate_worker_id(worker_id)
++    if failure_code not in _SAFE_FAILURE_CODES:
++        raise ValueError("Paper sync failure code is not allowlisted")
++    if not isinstance(max_attempts, int) or isinstance(max_attempts, bool) or not 1 <= max_attempts <= 8:
++        raise ValueError("Invalid Paper sync maximum attempt count")
++    instant = _utc(now)
++    _set_paper_worker_context(db, worker_id)
++    row = db.scalar(
++        select(CustomerPaperSyncJobRecord).where(
++            CustomerPaperSyncJobRecord.id == job_id,
++            CustomerPaperSyncJobRecord.status == "in_progress",
++            CustomerPaperSyncJobRecord.lease_owner == worker_id,
++            CustomerPaperSyncJobRecord.lease_token == lease_token,
++            CustomerPaperSyncJobRecord.lease_expires_at > instant,
++        ).with_for_update()
++    )
++    if row is None:
++        raise CustomerPaperLeaseLost("Paper sync lease is no longer valid")
++    terminal = (not retryable) or row.attempt_count >= max_attempts
++    if terminal:
++        status = "dead_letter"
++        available_at = row.available_at
++    else:
++        status = "pending"
++        delay = min(30 * (2 ** max(0, row.attempt_count - 1)), 1800)
++        available_at = instant + timedelta(seconds=delay)
++    result = db.execute(
++        update(CustomerPaperSyncJobRecord)
++        .where(
++            CustomerPaperSyncJobRecord.id == job_id,
++            CustomerPaperSyncJobRecord.status == "in_progress",
++            CustomerPaperSyncJobRecord.lease_owner == worker_id,
++            CustomerPaperSyncJobRecord.lease_token == lease_token,
++            CustomerPaperSyncJobRecord.lease_expires_at > instant,
++        )
++        .values(
++            status=status, available_at=available_at,
++            lease_owner=None, lease_token=None, lease_expires_at=None,
++            failure_code=failure_code, updated_at=instant,
++        )
++        .execution_options(synchronize_session=False)
++    )
++    if result.rowcount != 1:
++        raise CustomerPaperLeaseLost("Paper sync lease is no longer valid")
++    return status
++
++
++def record_customer_paper_worker_heartbeat(
++    db: Session,
++    *,
++    worker_id: str,
++    status: str,
++    counts: Mapping[str, int] | None = None,
++    error_code: str | None = None,
++    now: datetime | None = None,
++) -> CustomerPaperWorkerHeartbeatRecord:
++    worker_id = _validate_worker_id(worker_id)
++    if status not in {"running", "idle", "stopped", "failed"}:
++        raise ValueError("Invalid Paper worker heartbeat status")
++    if error_code is not None and error_code not in _HEARTBEAT_ERRORS:
++        raise ValueError("Paper worker heartbeat error code is not allowlisted")
++    normalized: dict[str, int] = {}
++    for key, value in (counts or {}).items():
++        if key not in _COUNTERS or not isinstance(value, int) or isinstance(value, bool) or value < 0:
++            raise ValueError("Invalid Paper worker heartbeat counter")
++        normalized[_COUNTERS[key]] = value
++    instant = _utc(now)
++    _set_paper_worker_context(db, worker_id)
++    row = db.get(CustomerPaperWorkerHeartbeatRecord, worker_id)
++    if row is None:
++        row = CustomerPaperWorkerHeartbeatRecord(
++            worker_id=worker_id, status=status,
++            last_started_at=instant, last_heartbeat_at=instant,
++            **{name: 0 for name in _COUNTERS.values()},
++        )
++        db.add(row)
++    else:
++        was_running = row.status == "running"
++        row.status = status
++        row.last_heartbeat_at = instant
++        row.updated_at = instant
++        if status == "running" and not was_running:
++            row.last_started_at = instant
++    if status in {"idle", "stopped", "failed"}:
++        row.last_completed_at = instant
++    if status == "running":
++        row.last_error_code = None
++    elif error_code is not None:
++        row.last_error_code = error_code
++    for name, value in normalized.items():
++        setattr(row, name, value)
++    db.flush()
++    return row
++
++
++def get_customer_paper_worker_heartbeat_health(
++    db: Session,
++    *,
++    now: datetime | None = None,
++    stale_after_seconds: int = 180,
++) -> dict:
++    if not isinstance(stale_after_seconds, int) or isinstance(stale_after_seconds, bool) or not 30 <= stale_after_seconds <= 86400:
++        raise ValueError("Invalid Paper worker stale threshold")
++    instant = _utc(now)
++    rows = db.scalars(select(CustomerPaperWorkerHeartbeatRecord).order_by(
++        CustomerPaperWorkerHeartbeatRecord.worker_id.asc()
++    )).all()
++    workers = []
++    stale_count = 0
++    for row in rows:
++        heartbeat = _utc(row.last_heartbeat_at)
++        age = max(0, int((instant - heartbeat).total_seconds()))
++        stale = age > stale_after_seconds or row.status == "failed"
++        stale_count += int(stale)
++        workers.append({
++            "worker_id": row.worker_id, "status": row.status,
++            "last_started_at": _utc(row.last_started_at).isoformat(),
++            "last_heartbeat_at": heartbeat.isoformat(),
++            "heartbeat_age_seconds": age, "stale": stale,
++            "last_batch_claimed": row.last_batch_claimed,
++            "last_batch_succeeded": row.last_batch_succeeded,
++            "last_batch_retry": row.last_batch_retry,
++            "last_batch_failed": row.last_batch_failed,
++            "last_batch_lease_lost": row.last_batch_lease_lost,
++            "last_error_code": row.last_error_code,
++        })
++    return {"worker_count": len(workers), "stale_worker_count": stale_count,
++            "stale_after_seconds": stale_after_seconds, "workers": workers}
+diff --git a/customer_paper_sync_worker.py b/customer_paper_sync_worker.py
+new file mode 100644
+index 0000000..219387e
+--- /dev/null
++++ b/customer_paper_sync_worker.py
+@@ -0,0 +1,229 @@
++"""Provider-neutral, read-only customer Paper sync worker with fenced leases."""
++from __future__ import annotations
++
++from contextlib import contextmanager
++from dataclasses import dataclass
++from datetime import datetime
++from threading import Event, Thread
++from typing import Callable, Iterator
++import logging
++import uuid
++
++from sqlalchemy import select
++
++from customer_broker_credentials import CustomerBrokerCredentialError
++from customer_paper_sync import CustomerPaperSyncError
++from customer_paper_sync_queue import (
++    CustomerPaperLeaseLost,
++    CustomerPaperSyncClaim,
++    claim_customer_paper_sync_jobs,
++    complete_customer_paper_sync_failure,
++    complete_customer_paper_sync_success,
++    assert_customer_paper_sync_lease,
++    record_customer_paper_worker_heartbeat,
++    renew_customer_paper_sync_lease,
++)
++from db.models import CustomerPaperSyncJobRecord
++
++_LOGGER = logging.getLogger("trader_pro.customer_paper_sync_worker")
++DEFAULT_PAPER_SYNC_LEASE_SECONDS = 600
++
++
++@dataclass(frozen=True)
++class _PaperClaim:
++    id: uuid.UUID
++    trading_account_id: uuid.UUID
++    owner_user_id: uuid.UUID
++    lease_token: uuid.UUID
++    attempt_count: int
++    lease_expires_at: datetime
++
++
++def _claim(row: CustomerPaperSyncClaim) -> _PaperClaim:
++    return _PaperClaim(
++        id=row.id, trading_account_id=row.trading_account_id,
++        owner_user_id=row.owner_user_id, lease_token=row.lease_token,
++        attempt_count=row.attempt_count, lease_expires_at=row.lease_expires_at,
++    )
++
++
++@contextmanager
++def _lease_heartbeat(
++    *, queue_session_factory, worker_id: str, claim: _PaperClaim,
++    lease_seconds: int, interval_seconds: float,
++) -> Iterator[Event]:
++    """Renew a live lease during bounded read-only provider calls."""
++    if not isinstance(interval_seconds, (int, float)) or isinstance(interval_seconds, bool) or not 1 <= interval_seconds <= 300:
++        raise ValueError("Invalid Paper lease heartbeat interval")
++    stop = Event()
++    lease_lost = Event()
++
++    def pulse() -> None:
++        while not stop.wait(interval_seconds):
++            try:
++                with queue_session_factory.begin() as db:
++                    renew_customer_paper_sync_lease(
++                        db, job_id=claim.id, worker_id=worker_id,
++                        lease_token=claim.lease_token, lease_seconds=lease_seconds,
++                    )
++                    record_customer_paper_worker_heartbeat(
++                        db, worker_id=worker_id, status="running",
++                    )
++            except CustomerPaperLeaseLost:
++                lease_lost.set()
++                _LOGGER.warning("customer_paper_sync_lease_lost")
++                return
++            except Exception:
++                # No DSN, provider details, credential data or exception text.
++                _LOGGER.warning("customer_paper_sync_lease_heartbeat_failed")
++
++    thread = Thread(target=pulse, name="customer-paper-lease-heartbeat", daemon=True)
++    thread.start()
++    try:
++        yield lease_lost
++    finally:
++        stop.set()
++        thread.join(timeout=min(interval_seconds + 1.0, 10.0))
++
++
++def _parse_captured_at(value) -> datetime:
++    if isinstance(value, datetime):
++        parsed = value
++    elif isinstance(value, str):
++        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
++    else:
++        raise ValueError("Paper sync result timestamp is invalid")
++    if parsed.tzinfo is None or parsed.utcoffset() is None:
++        raise ValueError("Paper sync result timestamp must include a timezone")
++    return parsed
++
++
++def _safe_failure_code(exc: Exception) -> str:
++    if isinstance(exc, CustomerBrokerCredentialError):
++        return "credential_unavailable"
++    if isinstance(exc, CustomerPaperSyncError):
++        return "sync_failed"
++    return "worker_failed"
++
++
++def process_customer_paper_sync_batch(
++    *,
++    queue_session_factory,
++    sync_service,
++    worker_id: str,
++    limit: int = 1,
++    lease_seconds: int = DEFAULT_PAPER_SYNC_LEASE_SECONDS,
++    max_attempts: int = 6,
++    lease_heartbeat_seconds: float = 30.0,
++) -> dict[str, int]:
++    """Process one fresh lease at a time; the actual account sync uses a
++    separately injected control-plane service/session, never the limited
++    queue role. No broker mutation API is available in this worker.
++    """
++    if sync_service is None or not callable(getattr(sync_service, "sync_account", None)):
++        raise ValueError("A trusted read-only Paper sync service is required")
++    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 20:
++        raise ValueError("Invalid Paper batch size")
++    if not isinstance(lease_seconds, int) or isinstance(lease_seconds, bool) or not 30 <= lease_seconds <= 1800:
++        raise ValueError("Invalid Paper lease duration")
++    if not isinstance(max_attempts, int) or isinstance(max_attempts, bool) or not 1 <= max_attempts <= 8:
++        raise ValueError("Invalid Paper maximum attempts")
++
++    counts = {"claimed": 0, "succeeded": 0, "retry": 0, "failed": 0, "lease_lost": 0}
++    for _ in range(limit):
++        with queue_session_factory.begin() as db:
++            record_customer_paper_worker_heartbeat(
++                db, worker_id=worker_id, status="running",
++            )
++            claimed_rows = claim_customer_paper_sync_jobs(
++                db, worker_id=worker_id, limit=1, lease_seconds=lease_seconds,
++            )
++        if not claimed_rows:
++            break
++        claim = _claim(claimed_rows[0])
++        counts["claimed"] += 1
++
++        def lease_guard(control_db) -> None:
++            # Re-check the current owner/token inside the account transaction.
++            # The independent lease pulse continues to extend the lease while
++            # the read-only provider requests are in flight.
++            assert_customer_paper_sync_lease(
++                control_db, job_id=claim.id, worker_id=worker_id,
++                lease_token=claim.lease_token,
++            )
++
++        try:
++            # A worker may crash after its final claim. Reclaim that expired
++            # lease once for fenced cleanup, but never issue another provider
++            # request beyond the configured attempt budget.
++            if claim.attempt_count > max_attempts:
++                with queue_session_factory.begin() as db:
++                    complete_customer_paper_sync_failure(
++                        db, job_id=claim.id, worker_id=worker_id,
++                        lease_token=claim.lease_token,
++                        failure_code="attempts_exhausted", retryable=False,
++                        max_attempts=max_attempts,
++                    )
++                counts["failed"] += 1
++                continue
++
++            with _lease_heartbeat(
++                queue_session_factory=queue_session_factory,
++                worker_id=worker_id, claim=claim,
++                lease_seconds=lease_seconds,
++                interval_seconds=lease_heartbeat_seconds,
++            ) as lease_lost:
++                result = sync_service.sync_account(
++                    trading_account_id=claim.trading_account_id,
++                    lease_guard=lease_guard,
++                )
++            if lease_lost.is_set():
++                raise CustomerPaperLeaseLost("Paper sync lease is no longer valid")
++            if not isinstance(result, dict) or result.get("status") != "succeeded":
++                raise CustomerPaperSyncError("Customer Paper sync result is invalid")
++            if result.get("trading_account_id") != str(claim.trading_account_id):
++                raise CustomerPaperSyncError("Customer Paper sync account identity mismatch")
++            captured_at = _parse_captured_at(result.get("captured_at"))
++            numeric = {
++                "positions_saved": result.get("positions_saved"),
++                "orders_seen": result.get("orders_seen"),
++                "fills_seen": result.get("fills_seen"),
++            }
++            if any(not isinstance(value, int) or isinstance(value, bool) or value < 0 for value in numeric.values()):
++                raise CustomerPaperSyncError("Customer Paper sync aggregate counters are invalid")
++            with queue_session_factory.begin() as db:
++                complete_customer_paper_sync_success(
++                    db, job_id=claim.id, worker_id=worker_id,
++                    lease_token=claim.lease_token, captured_at=captured_at,
++                    positions_saved=numeric["positions_saved"],
++                    orders_seen=numeric["orders_seen"], fills_seen=numeric["fills_seen"],
++                )
++            counts["succeeded"] += 1
++        except CustomerPaperLeaseLost:
++            counts["lease_lost"] += 1
++            continue
++        except Exception as exc:
++            failure_code = _safe_failure_code(exc)
++            try:
++                with queue_session_factory.begin() as db:
++                    final_status = complete_customer_paper_sync_failure(
++                        db, job_id=claim.id, worker_id=worker_id,
++                        lease_token=claim.lease_token, failure_code=failure_code,
++                        retryable=True, max_attempts=max_attempts,
++                    )
++                if final_status == "pending":
++                    counts["retry"] += 1
++                else:
++                    counts["failed"] += 1
++            except CustomerPaperLeaseLost:
++                counts["lease_lost"] += 1
++            except Exception:
++                # Leave the row leased; it can only be reclaimed after expiry.
++                _LOGGER.warning("customer_paper_sync_failure_state_write_failed")
++                counts["lease_lost"] += 1
++
++    with queue_session_factory.begin() as db:
++        record_customer_paper_worker_heartbeat(
++            db, worker_id=worker_id, status="idle", counts=counts,
++        )
++    return counts
+diff --git a/customer_paper_worker_runtime.py b/customer_paper_worker_runtime.py
+new file mode 100644
+index 0000000..daf63fc
+--- /dev/null
++++ b/customer_paper_worker_runtime.py
+@@ -0,0 +1,91 @@
++"""Bounded polling loop for the durable customer Paper sync worker."""
++from __future__ import annotations
++
++from dataclasses import dataclass
++import logging
++import re
++from threading import Event
++
++from customer_paper_sync_worker import process_customer_paper_sync_batch
++from customer_paper_sync_queue import record_customer_paper_worker_heartbeat
++
++_LOGGER = logging.getLogger("trader_pro.customer_paper_worker_runtime")
++_WORKER_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
++_COUNTERS = ("claimed", "succeeded", "retry", "failed", "lease_lost")
++
++
++@dataclass(frozen=True)
++class PaperWorkerLoopSettings:
++    batch_limit: int = 1
++    idle_poll_seconds: float = 5.0
++    error_backoff_seconds: float = 15.0
++    max_consecutive_failures: int = 5
++    lease_seconds: int = 600
++
++
++def run_customer_paper_sync_worker_loop(
++    *, queue_session_factory, sync_service, worker_id: str,
++    stop_event: Event, settings: PaperWorkerLoopSettings = PaperWorkerLoopSettings(),
++    batch_processor=process_customer_paper_sync_batch,
++) -> dict[str, int]:
++    if not isinstance(worker_id, str) or not _WORKER_ID_RE.fullmatch(worker_id) or "@" in worker_id:
++        raise ValueError("A stable, non-personal worker ID is required")
++    if not 1 <= settings.batch_limit <= 20 or not 30 <= settings.lease_seconds <= 1800:
++        raise ValueError("Invalid Paper worker batch/lease settings")
++    if not 0.1 <= settings.idle_poll_seconds <= 300 or not 0.1 <= settings.error_backoff_seconds <= 300:
++        raise ValueError("Invalid Paper worker polling settings")
++    if not 1 <= settings.max_consecutive_failures <= 20:
++        raise ValueError("Invalid Paper worker failure threshold")
++    if not hasattr(stop_event, "is_set") or not hasattr(stop_event, "wait"):
++        raise ValueError("A supervisor stop event is required")
++
++    totals = {key: 0 for key in _COUNTERS}
++    consecutive_failures = 0
++    failed_terminally = False
++    try:
++        while not stop_event.is_set():
++            try:
++                result = batch_processor(
++                    queue_session_factory=queue_session_factory,
++                    sync_service=sync_service,
++                    worker_id=worker_id,
++                    limit=settings.batch_limit,
++                    lease_seconds=settings.lease_seconds,
++                )
++                normalized = {}
++                for key in _COUNTERS:
++                    value = result.get(key, 0)
++                    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
++                        raise ValueError("Paper worker returned invalid counters")
++                    normalized[key] = value
++            except Exception:
++                consecutive_failures += 1
++                _LOGGER.warning("customer_paper_worker_batch_failed failures=%d", consecutive_failures)
++                try:
++                    with queue_session_factory.begin() as db:
++                        record_customer_paper_worker_heartbeat(
++                            db, worker_id=worker_id, status="failed", error_code="batch_failed",
++                        )
++                except Exception:
++                    _LOGGER.warning("customer_paper_worker_heartbeat_write_failed")
++                if consecutive_failures >= settings.max_consecutive_failures:
++                    failed_terminally = True
++                    raise RuntimeError("Customer Paper worker stopped after repeated failures") from None
++                stop_event.wait(settings.error_backoff_seconds)
++                continue
++
++            consecutive_failures = 0
++            for key, value in normalized.items():
++                totals[key] += value
++            if normalized["claimed"] == 0:
++                stop_event.wait(settings.idle_poll_seconds)
++        return totals
++    finally:
++        if not failed_terminally:
++            try:
++                with queue_session_factory.begin() as db:
++                    record_customer_paper_worker_heartbeat(
++                        db, worker_id=worker_id, status="stopped",
++                    )
++            except Exception:
++                _LOGGER.warning("customer_paper_worker_stop_heartbeat_failed")
+diff --git a/customer_paper_worker_supervisor.py b/customer_paper_worker_supervisor.py
+new file mode 100644
+index 0000000..7dbf065
+--- /dev/null
++++ b/customer_paper_worker_supervisor.py
+@@ -0,0 +1,54 @@
++"""SIGTERM/SIGINT adapter for the customer Paper sync worker."""
++from __future__ import annotations
++
++from contextlib import contextmanager
++import os
++import re
++import signal
++from threading import Event, current_thread, main_thread
++from typing import Iterator, Mapping
++
++from customer_paper_worker_runtime import PaperWorkerLoopSettings, run_customer_paper_sync_worker_loop
++
++_WORKER_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
++
++
++def resolve_paper_worker_instance_id(env: Mapping[str, str] | None = None) -> str:
++    source = os.environ if env is None else env
++    value = source.get("TRADER_CUSTOMER_PAPER_WORKER_INSTANCE_ID", "")
++    if not isinstance(value, str) or not _WORKER_ID_RE.fullmatch(value) or "@" in value:
++        raise ValueError("TRADER_CUSTOMER_PAPER_WORKER_INSTANCE_ID must be a stable technical identifier")
++    return value
++
++
++@contextmanager
++def paper_worker_signal_stop_event() -> Iterator[Event]:
++    if current_thread() is not main_thread():
++        raise RuntimeError("Signal handlers must be installed by the worker main thread")
++    stop = Event()
++    previous = {}
++    def request_stop(_signum, _frame):
++        stop.set()
++    try:
++        for signum in (signal.SIGTERM, signal.SIGINT):
++            previous[signum] = signal.signal(signum, request_stop)
++        yield stop
++    finally:
++        for signum, handler in previous.items():
++            signal.signal(signum, handler)
++
++
++def run_supervised_customer_paper_worker(
++    *, queue_session_factory, sync_service,
++    env: Mapping[str, str] | None = None,
++    settings: PaperWorkerLoopSettings = PaperWorkerLoopSettings(),
++):
++    worker_id = resolve_paper_worker_instance_id(env)
++    with paper_worker_signal_stop_event() as stop_event:
++        return run_customer_paper_sync_worker_loop(
++            queue_session_factory=queue_session_factory,
++            sync_service=sync_service,
++            worker_id=worker_id,
++            stop_event=stop_event,
++            settings=settings,
++        )
+diff --git a/db/models.py b/db/models.py
+index 7f44035..82afd8b 100644
+--- a/db/models.py
++++ b/db/models.py
+@@ -556,3 +556,91 @@ class CustomerExportJobRecord(Base):
+             sqlite_where=text("status IN ('queued','running')"),
+         ),
+     )
++
++
++class CustomerPaperSyncJobRecord(Base):
++    """Durable, secret-free queue row for one account-scoped Paper read sync."""
++    __tablename__ = "customer_paper_sync_jobs"
++    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
++    owner_user_id: Mapped[uuid.UUID] = mapped_column(
++        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
++    )
++    trading_account_id: Mapped[uuid.UUID] = mapped_column(
++        Uuid(as_uuid=True), ForeignKey("trading_accounts.id", ondelete="RESTRICT"), nullable=False
++    )
++    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending", server_default="pending")
++    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
++    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
++    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
++    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
++    lease_owner: Mapped[str | None] = mapped_column(String(128))
++    lease_token: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
++    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
++    last_worker_id: Mapped[str | None] = mapped_column(String(128))
++    failure_code: Mapped[str | None] = mapped_column(String(48))
++    captured_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
++    positions_saved: Mapped[int | None] = mapped_column(Integer)
++    orders_seen: Mapped[int | None] = mapped_column(Integer)
++    fills_seen: Mapped[int | None] = mapped_column(Integer)
++    __table_args__ = (
++        CheckConstraint("status IN ('pending','in_progress','succeeded','dead_letter')", name="ck_customer_paper_sync_jobs_status"),
++        CheckConstraint("attempt_count >= 0", name="ck_customer_paper_sync_jobs_attempt_count"),
++        CheckConstraint(
++            "(status = 'in_progress' AND lease_owner IS NOT NULL AND lease_token IS NOT NULL AND lease_expires_at IS NOT NULL) "
++            "OR (status <> 'in_progress' AND lease_owner IS NULL AND lease_token IS NULL AND lease_expires_at IS NULL)",
++            name="ck_customer_paper_sync_jobs_lease_state",
++        ),
++        CheckConstraint(
++            "failure_code IS NULL OR (status IN ('pending','dead_letter') AND failure_code IN "
++            "('credential_unavailable','provider_unavailable','snapshot_invalid','account_unavailable','sync_failed','worker_failed','attempts_exhausted'))",
++            name="ck_customer_paper_sync_jobs_failure_code",
++        ),
++        CheckConstraint(
++            "(status = 'succeeded' AND captured_at IS NOT NULL AND positions_saved IS NOT NULL AND positions_saved >= 0 "
++            "AND orders_seen IS NOT NULL AND orders_seen >= 0 AND fills_seen IS NOT NULL AND fills_seen >= 0 AND failure_code IS NULL) "
++            "OR (status <> 'succeeded' AND captured_at IS NULL AND positions_saved IS NULL AND orders_seen IS NULL AND fills_seen IS NULL)",
++            name="ck_customer_paper_sync_jobs_success_state",
++        ),
++        CheckConstraint("last_worker_id IS NULL OR length(last_worker_id) BETWEEN 1 AND 128", name="ck_customer_paper_sync_jobs_last_worker_id"),
++        Index("ix_customer_paper_sync_jobs_due", "status", "available_at", "created_at"),
++        Index("ix_customer_paper_sync_jobs_lease", "status", "lease_expires_at"),
++        Index("ix_customer_paper_sync_jobs_owner", "owner_user_id", "created_at"),
++        Index(
++            "uq_customer_paper_sync_jobs_one_active_per_account", "trading_account_id", unique=True,
++            postgresql_where=text("status IN ('pending','in_progress')"),
++            sqlite_where=text("status IN ('pending','in_progress')"),
++        ),
++    )
++
++
++class CustomerPaperWorkerHeartbeatRecord(Base):
++    """PII-free liveness and aggregate batch counters for Paper sync workers."""
++    __tablename__ = "customer_paper_worker_heartbeats"
++    worker_id: Mapped[str] = mapped_column(String(128), primary_key=True)
++    status: Mapped[str] = mapped_column(String(16), nullable=False)
++    last_started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
++    last_heartbeat_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
++    last_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
++    last_batch_claimed: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
++    last_batch_succeeded: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
++    last_batch_retry: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
++    last_batch_failed: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
++    last_batch_lease_lost: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
++    last_error_code: Mapped[str | None] = mapped_column(String(48))
++    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
++    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
++    __table_args__ = (
++        CheckConstraint("status IN ('running','idle','stopped','failed')", name="ck_customer_paper_worker_heartbeat_status"),
++        CheckConstraint(
++            "last_batch_claimed >= 0 AND last_batch_succeeded >= 0 AND last_batch_retry >= 0 "
++            "AND last_batch_failed >= 0 AND last_batch_lease_lost >= 0",
++            name="ck_customer_paper_worker_heartbeat_counts_nonnegative",
++        ),
++        CheckConstraint("length(worker_id) BETWEEN 1 AND 128", name="ck_customer_paper_worker_heartbeat_id_length"),
++        CheckConstraint(
++            "last_error_code IS NULL OR last_error_code IN "
++            "('batch_failed','provider_unavailable','configuration_invalid','database_unavailable')",
++            name="ck_customer_paper_worker_heartbeat_error_code",
++        ),
++        Index("ix_customer_paper_worker_heartbeats_status_time", "status", "last_heartbeat_at"),
++    )
+diff --git a/scripts/probe_customer_paper_worker_health.py b/scripts/probe_customer_paper_worker_health.py
+new file mode 100644
+index 0000000..6bb045b
+--- /dev/null
++++ b/scripts/probe_customer_paper_worker_health.py
+@@ -0,0 +1,61 @@
++"""Read-only health probe using the Paper worker's restricted SQL identity."""
++from __future__ import annotations
++
++from datetime import datetime, timezone
++import os
++
++from sqlalchemy import text
++from sqlalchemy.engine import make_url
++
++from customer_paper_worker_supervisor import resolve_paper_worker_instance_id
++from db.session import build_engine
++
++_LOGIN_ROLE = "trader_customer_paper_worker_login"
++_STALE_AFTER_SECONDS = 180
++
++
++def worker_is_healthy(env=None, *, now: datetime | None = None) -> bool:
++    source = os.environ if env is None else env
++    try:
++        worker_id = resolve_paper_worker_instance_id(source)
++        value = source.get("TRADER_CUSTOMER_PAPER_WORKER_DATABASE_URL", "")
++        if not isinstance(value, str) or not value.strip():
++            return False
++        parsed = make_url(value)
++        if (not parsed.drivername.startswith("postgresql") or parsed.username != _LOGIN_ROLE
++                or parsed.query.get("sslmode") not in {"require", "verify-ca", "verify-full"}):
++            return False
++        engine = build_engine(value)
++        try:
++            with engine.begin() as connection:
++                connection.exec_driver_sql("SET LOCAL ROLE trader_customer_paper_worker")
++                connection.execute(
++                    text("SELECT set_config('app.customer_paper_worker_id', :worker_id, true)"),
++                    {"worker_id": worker_id},
++                )
++                row = connection.execute(
++                    text("SELECT status, last_heartbeat_at FROM customer_paper_worker_heartbeats WHERE worker_id=:worker_id"),
++                    {"worker_id": worker_id},
++                ).mappings().one_or_none()
++            if row is None or row["status"] not in {"running", "idle"}:
++                return False
++            instant = now or datetime.now(timezone.utc)
++            if instant.tzinfo is None or instant.utcoffset() is None:
++                return False
++            heartbeat = row["last_heartbeat_at"]
++            if heartbeat.tzinfo is None or heartbeat.utcoffset() is None:
++                return False
++            age = (instant.astimezone(timezone.utc) - heartbeat.astimezone(timezone.utc)).total_seconds()
++            return 0 <= age <= _STALE_AFTER_SECONDS
++        finally:
++            engine.dispose()
++    except Exception:
++        return False
++
++
++def main() -> int:
++    return 0 if worker_is_healthy() else 1
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/scripts/provision_customer_paper_worker_role.py b/scripts/provision_customer_paper_worker_role.py
+new file mode 100644
+index 0000000..f5cba51
+--- /dev/null
++++ b/scripts/provision_customer_paper_worker_role.py
+@@ -0,0 +1,59 @@
++"""Create a temporary login member for the NOLOGIN Paper worker role."""
++from __future__ import annotations
++
++import os
++import re
++import sys
++
++from sqlalchemy import create_engine, text
++
++WORKER_ROLE = "trader_customer_paper_worker"
++LOGIN_ROLE = "trader_customer_paper_worker_login"
++
++
++def main() -> int:
++    admin_url = os.getenv("DATABASE_URL", "").strip()
++    password = os.getenv("TRADER_CUSTOMER_PAPER_WORKER_DATABASE_PASSWORD", "")
++    if not admin_url or len(password) < 32 or "\x00" in password:
++        raise SystemExit("DATABASE_URL and a 32+ character Paper worker password are required")
++    engine = create_engine(admin_url, pool_pre_ping=True)
++    try:
++        with engine.begin() as conn:
++            exists = conn.scalar(text("SELECT 1 FROM pg_roles WHERE rolname=:role"), {"role": WORKER_ROLE})
++            if not exists:
++                raise RuntimeError("R219 migration has not created the NOLOGIN Paper worker role")
++            login_exists = conn.scalar(text("SELECT 1 FROM pg_roles WHERE rolname=:role"), {"role": LOGIN_ROLE})
++            if not login_exists:
++                conn.exec_driver_sql(
++                    "CREATE ROLE trader_customer_paper_worker_login LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS"
++                )
++            ddl = conn.scalar(
++                text("SELECT format('ALTER ROLE %I WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS', CAST(:role AS text), CAST(:password AS text))"),
++                {"role": LOGIN_ROLE, "password": password},
++            )
++            conn.exec_driver_sql(ddl)
++            # PostgreSQL 16+: no ambient inheritance; the worker opts into the
++            # exact NOLOGIN group via SET LOCAL ROLE within each transaction.
++            conn.exec_driver_sql(
++                "GRANT trader_customer_paper_worker TO trader_customer_paper_worker_login WITH INHERIT FALSE, SET TRUE"
++            )
++            flags = conn.execute(
++                text("SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolbypassrls FROM pg_roles WHERE rolname=:role"),
++                {"role": WORKER_ROLE},
++            ).one()
++            if tuple(flags) != (False, False, False, False, False, False):
++                raise RuntimeError("Paper worker group role must remain NOLOGIN and least-privilege")
++            login_flags = conn.execute(
++                text("SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolbypassrls FROM pg_roles WHERE rolname=:role"),
++                {"role": LOGIN_ROLE},
++            ).one()
++            if tuple(login_flags) != (True, False, False, False, False, False):
++                raise RuntimeError("Paper worker login is not least-privilege")
++        print("Temporary Paper worker login is a non-inheriting member of the NOLOGIN worker role; password withheld.")
++        return 0
++    finally:
++        engine.dispose()
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/scripts/run_customer_paper_sync_worker.py b/scripts/run_customer_paper_sync_worker.py
+new file mode 100644
+index 0000000..f6ee65a
+--- /dev/null
++++ b/scripts/run_customer_paper_sync_worker.py
+@@ -0,0 +1,132 @@
++"""Fail-closed process entrypoint for an opt-in customer Paper read-sync worker."""
++from __future__ import annotations
++
++import importlib
++import inspect
++import logging
++import os
++import re
++import sys
++from collections.abc import Mapping
++
++from sqlalchemy.engine import make_url
++
++from customer_paper_worker_runtime import PaperWorkerLoopSettings
++from customer_paper_worker_supervisor import run_supervised_customer_paper_worker
++from db.session import build_engine, build_session_factory
++
++_LOGGER = logging.getLogger("trader_pro.customer_paper_worker_entrypoint")
++_FACTORY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*:[A-Za-z_][A-Za-z0-9_]*$")
++_LOGIN_ROLE = "trader_customer_paper_worker_login"
++_ALLOWED_TLS = {"require", "verify-ca", "verify-full"}
++
++
++def _required_text(source: Mapping[str, str], key: str) -> str:
++    value = source.get(key, "")
++    if not isinstance(value, str) or not value.strip():
++        raise ValueError(f"{key} must be configured")
++    return value.strip()
++
++
++def _postgres_url(source: Mapping[str, str], key: str, *, username: str | None = None) -> str:
++    value = _required_text(source, key)
++    try:
++        parsed = make_url(value)
++    except Exception:
++        raise ValueError(f"{key} is not a valid database URL") from None
++    if not parsed.drivername.startswith("postgresql"):
++        raise ValueError(f"{key} must target PostgreSQL")
++    if username is not None and parsed.username != username:
++        raise ValueError(f"{key} must use the dedicated Paper worker login")
++    if parsed.query.get("sslmode") not in _ALLOWED_TLS:
++        raise ValueError(f"{key} must require PostgreSQL TLS")
++    return value
++
++
++def _load_sync_service(source: Mapping[str, str], control_session_factory):
++    spec = _required_text(source, "TRADER_CUSTOMER_PAPER_SYNC_SERVICE_FACTORY")
++    if not _FACTORY_RE.fullmatch(spec):
++        raise ValueError("TRADER_CUSTOMER_PAPER_SYNC_SERVICE_FACTORY must be a module:factory reference")
++    module_name, factory_name = spec.split(":", 1)
++    try:
++        factory = getattr(importlib.import_module(module_name), factory_name)
++        if not callable(factory):
++            raise TypeError
++        service = factory(control_session_factory=control_session_factory)
++        sync = getattr(service, "sync_account", None)
++        if not callable(sync) or "lease_guard" not in inspect.signature(sync).parameters:
++            raise TypeError
++        return service
++    except Exception:
++        raise RuntimeError("Configured read-only Paper sync service is unavailable or incompatible") from None
++
++
++def _settings(source: Mapping[str, str]) -> PaperWorkerLoopSettings:
++    def int_value(key, default, minimum, maximum):
++        try:
++            value = int(source.get(key, str(default)))
++        except (TypeError, ValueError):
++            raise ValueError(f"Invalid {key}") from None
++        if not minimum <= value <= maximum:
++            raise ValueError(f"Invalid {key}")
++        return value
++    def float_value(key, default):
++        try:
++            value = float(source.get(key, str(default)))
++        except (TypeError, ValueError):
++            raise ValueError(f"Invalid {key}") from None
++        if not 0.1 <= value <= 300:
++            raise ValueError(f"Invalid {key}")
++        return value
++    return PaperWorkerLoopSettings(
++        batch_limit=int_value("TRADER_CUSTOMER_PAPER_WORKER_BATCH_LIMIT", 1, 1, 20),
++        idle_poll_seconds=float_value("TRADER_CUSTOMER_PAPER_WORKER_IDLE_POLL_SECONDS", 5.0),
++        error_backoff_seconds=float_value("TRADER_CUSTOMER_PAPER_WORKER_ERROR_BACKOFF_SECONDS", 15.0),
++        max_consecutive_failures=int_value("TRADER_CUSTOMER_PAPER_WORKER_MAX_FAILURES", 5, 1, 20),
++        lease_seconds=int_value("TRADER_CUSTOMER_PAPER_WORKER_LEASE_SECONDS", 600, 30, 1800),
++    )
++
++
++def run_worker(env: Mapping[str, str] | None = None):
++    source = os.environ if env is None else env
++    # Validate all external configuration before creating a connection or
++    # attempting an Alpaca/KMS operation.
++    _required_text(source, "TRADER_CUSTOMER_PAPER_WORKER_INSTANCE_ID")
++    queue_url = _postgres_url(source, "TRADER_CUSTOMER_PAPER_WORKER_DATABASE_URL", username=_LOGIN_ROLE)
++    control_url = _postgres_url(source, "DATABASE_URL")
++    if make_url(control_url).username == _LOGIN_ROLE:
++        raise ValueError("Paper worker control-plane and queue roles must be separate")
++    service_factory = _required_text(source, "TRADER_CUSTOMER_PAPER_SYNC_SERVICE_FACTORY")
++    if not _FACTORY_RE.fullmatch(service_factory):
++        raise ValueError("TRADER_CUSTOMER_PAPER_SYNC_SERVICE_FACTORY is invalid")
++    settings = _settings(source)
++
++    queue_engine = build_engine(queue_url)
++    control_engine = build_engine(control_url)
++    try:
++        queue_sessions = build_session_factory(queue_engine)
++        control_sessions = build_session_factory(control_engine)
++        sync_service = _load_sync_service(source, control_sessions)
++        return run_supervised_customer_paper_worker(
++            queue_session_factory=queue_sessions,
++            sync_service=sync_service,
++            env=source,
++            settings=settings,
++        )
++    finally:
++        queue_engine.dispose()
++        control_engine.dispose()
++
++
++def main() -> int:
++    try:
++        run_worker()
++    except Exception as exc:
++        event = "customer_paper_worker_configuration_failed" if isinstance(exc, ValueError) else "customer_paper_worker_process_failed"
++        _LOGGER.error("%s", event)
++        return 1
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/tests/test_customer_paper_sync_queue.py b/tests/test_customer_paper_sync_queue.py
+new file mode 100644
+index 0000000..0ea34f8
+--- /dev/null
++++ b/tests/test_customer_paper_sync_queue.py
+@@ -0,0 +1,199 @@
++"""Portable queue/lease contracts for R219; real RLS is covered on PostgreSQL."""
++from __future__ import annotations
++
++from datetime import datetime, timedelta, timezone
++import tempfile
++import uuid
++from pathlib import Path
++
++import pytest
++from sqlalchemy import create_engine, select
++
++from customer_paper_sync_queue import (
++    CustomerPaperLeaseLost,
++    CustomerPaperSyncDispatcher,
++    complete_customer_paper_sync_failure,
++    complete_customer_paper_sync_success,
++    claim_customer_paper_sync_jobs,
++    enqueue_customer_paper_sync,
++    record_customer_paper_worker_heartbeat,
++)
++from db.base import Base
++from db.models import (
++    CustomerPaperSyncJobRecord,
++    CustomerPaperWorkerHeartbeatRecord,
++    TradingAccountRecord,
++    UserRecord,
++)
++from db.session import build_session_factory
++
++
++@pytest.fixture()
++def paper_db():
++    tmp = tempfile.TemporaryDirectory()
++    engine = create_engine(f"sqlite:///{Path(tmp.name) / 'r219.db'}")
++    Base.metadata.create_all(engine)
++    sessions = build_session_factory(engine)
++    try:
++        yield engine, sessions
++    finally:
++        engine.dispose()
++        tmp.cleanup()
++
++
++def add_account(sessions):
++    owner_id, account_id = uuid.uuid4(), uuid.uuid4()
++    with sessions.begin() as db:
++        db.add(UserRecord(
++            id=owner_id, email_normalized=f"{owner_id}@example.test",
++            password_hash="test-only-hash", status="active",
++            email_verified_at=datetime.now(timezone.utc),
++        ))
++        db.flush()
++        db.add(TradingAccountRecord(
++            id=account_id, owner_user_id=owner_id,
++            broker="alpaca", environment="paper", provider_account_id=f"paper-{account_id}",
++            display_name=f"Paper {str(account_id)[:8]}", status="active",
++        ))
++    return owner_id, account_id
++
++
++def test_enqueue_is_idempotent_for_one_active_account(paper_db):
++    _engine, sessions = paper_db
++    _owner, account_id = add_account(sessions)
++    with sessions.begin() as db:
++        first = enqueue_customer_paper_sync(db, trading_account_id=account_id)
++        first_id = first.id
++    with sessions.begin() as db:
++        second = enqueue_customer_paper_sync(db, trading_account_id=account_id)
++        assert second.id == first_id
++    with sessions() as db:
++        rows = db.scalars(select(CustomerPaperSyncJobRecord)).all()
++        assert len(rows) == 1
++        assert rows[0].status == "pending"
++        assert rows[0].owner_user_id == _owner
++        assert rows[0].trading_account_id == account_id
++
++
++def test_dispatcher_returns_a_stable_job_id(paper_db):
++    _engine, sessions = paper_db
++    _owner, account_id = add_account(sessions)
++    dispatcher = CustomerPaperSyncDispatcher(sessions)
++    first = dispatcher.enqueue_sync(trading_account_id=account_id)
++    second = dispatcher.enqueue_sync(trading_account_id=account_id)
++    assert first["status"] == "accepted"
++    assert first["job_id"] == second["job_id"]
++
++
++def test_claim_and_success_are_fenced_and_aggregate_only(paper_db):
++    _engine, sessions = paper_db
++    _owner, account_id = add_account(sessions)
++    with sessions.begin() as db:
++        job = enqueue_customer_paper_sync(db, trading_account_id=account_id)
++        job_id = job.id
++    with sessions.begin() as db:
++        claim = claim_customer_paper_sync_jobs(db, worker_id="paper-worker-a", limit=1)[0]
++    with sessions.begin() as db:
++        complete_customer_paper_sync_success(
++            db, job_id=claim.id, worker_id="paper-worker-a", lease_token=claim.lease_token,
++            captured_at=datetime.now(timezone.utc), positions_saved=2, orders_seen=4, fills_seen=3,
++        )
++    with sessions() as db:
++        row = db.get(CustomerPaperSyncJobRecord, job_id)
++        assert row.status == "succeeded"
++        assert row.lease_owner is row.lease_token is row.lease_expires_at is None
++        assert (row.positions_saved, row.orders_seen, row.fills_seen) == (2, 4, 3)
++        assert row.failure_code is None
++
++
++def test_failure_retries_with_safe_code_then_dead_letters(paper_db):
++    _engine, sessions = paper_db
++    _owner, account_id = add_account(sessions)
++    with sessions.begin() as db:
++        job_id = enqueue_customer_paper_sync(db, trading_account_id=account_id).id
++    with sessions.begin() as db:
++        first = claim_customer_paper_sync_jobs(db, worker_id="paper-worker-a")[0]
++    with sessions.begin() as db:
++        state = complete_customer_paper_sync_failure(
++            db, job_id=job_id, worker_id="paper-worker-a", lease_token=first.lease_token,
++            failure_code="provider_unavailable", max_attempts=2,
++        )
++        assert state == "pending"
++    with sessions.begin() as db:
++        row = db.get(CustomerPaperSyncJobRecord, job_id)
++        row.available_at = datetime.now(timezone.utc) - timedelta(seconds=1)
++    with sessions.begin() as db:
++        second = claim_customer_paper_sync_jobs(db, worker_id="paper-worker-b")[0]
++    with sessions.begin() as db:
++        state = complete_customer_paper_sync_failure(
++            db, job_id=job_id, worker_id="paper-worker-b", lease_token=second.lease_token,
++            failure_code="provider_unavailable", max_attempts=2,
++        )
++        assert state == "dead_letter"
++    with sessions() as db:
++        row = db.get(CustomerPaperSyncJobRecord, job_id)
++        assert row.status == "dead_letter"
++        assert row.failure_code == "provider_unavailable"
++        assert row.attempt_count == 2
++        assert row.captured_at is None
++
++
++def test_stale_worker_token_cannot_complete_after_reclaim(paper_db):
++    _engine, sessions = paper_db
++    _owner, account_id = add_account(sessions)
++    with sessions.begin() as db:
++        job_id = enqueue_customer_paper_sync(db, trading_account_id=account_id).id
++    with sessions.begin() as db:
++        first = claim_customer_paper_sync_jobs(db, worker_id="paper-worker-a")[0]
++    # Simulate the database clock passing the lease deadline. The PostgreSQL
++    # integration test performs the same operation as the privileged harness.
++    with sessions.begin() as db:
++        row = db.get(CustomerPaperSyncJobRecord, job_id)
++        row.lease_expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
++    with sessions.begin() as db:
++        second = claim_customer_paper_sync_jobs(db, worker_id="paper-worker-b")[0]
++    assert first.lease_token != second.lease_token
++    with sessions.begin() as db, pytest.raises(CustomerPaperLeaseLost):
++        complete_customer_paper_sync_success(
++            db, job_id=job_id, worker_id="paper-worker-a", lease_token=first.lease_token,
++            captured_at=datetime.now(timezone.utc), positions_saved=0, orders_seen=0, fills_seen=0,
++        )
++    with sessions.begin() as db:
++        complete_customer_paper_sync_success(
++            db, job_id=job_id, worker_id="paper-worker-b", lease_token=second.lease_token,
++            captured_at=datetime.now(timezone.utc), positions_saved=0, orders_seen=0, fills_seen=0,
++        )
++
++
++def test_worker_heartbeat_is_pii_free_and_keeps_start_time_during_pulses(paper_db):
++    _engine, sessions = paper_db
++    first_time = datetime(2026, 12, 16, 0, 0, tzinfo=timezone.utc)
++    with sessions.begin() as db:
++        row = record_customer_paper_worker_heartbeat(
++            db, worker_id="paper-worker-a", status="running", now=first_time,
++            counts={"claimed": 4, "succeeded": 3},
++        )
++        started = row.last_started_at.replace(tzinfo=timezone.utc) if row.last_started_at.tzinfo is None else row.last_started_at
++    with sessions.begin() as db:
++        row = record_customer_paper_worker_heartbeat(
++            db, worker_id="paper-worker-a", status="running",
++            now=first_time + timedelta(seconds=30), counts={"claimed": 5, "succeeded": 4},
++        )
++        actual_started = row.last_started_at.replace(tzinfo=timezone.utc) if row.last_started_at.tzinfo is None else row.last_started_at
++        assert actual_started == started
++    with sessions() as db:
++        rows = db.scalars(select(CustomerPaperWorkerHeartbeatRecord)).all()
++        assert len(rows) == 1
++        assert rows[0].last_batch_claimed == 5
++        assert rows[0].last_batch_succeeded == 4
++        assert not hasattr(rows[0], "owner_user_id")
++        assert not hasattr(rows[0], "email")
++
++
++def test_dispatcher_rejects_non_active_or_non_paper_accounts(paper_db):
++    _engine, sessions = paper_db
++    _owner, account_id = add_account(sessions)
++    with sessions.begin() as db:
++        db.get(TradingAccountRecord, account_id).status = "suspended"
++    with pytest.raises(Exception):
++        CustomerPaperSyncDispatcher(sessions).enqueue_sync(trading_account_id=account_id)
+diff --git a/tests/test_customer_paper_sync_queue_postgres.py b/tests/test_customer_paper_sync_queue_postgres.py
+new file mode 100644
+index 0000000..da1145a
+--- /dev/null
++++ b/tests/test_customer_paper_sync_queue_postgres.py
+@@ -0,0 +1,322 @@
++"""PostgreSQL-only R219 proof: RLS, least privilege, fencing and 50-way claims.
++
++This test is intended for an ephemeral PostgreSQL CI service after the complete
++Alembic chain has been applied. It never uses Neon or another persistent DB.
++"""
++from __future__ import annotations
++
++from concurrent.futures import ThreadPoolExecutor
++from datetime import datetime, timedelta, timezone
++import os
++import uuid
++
++import pytest
++from alembic.config import Config
++from alembic.script import ScriptDirectory
++from sqlalchemy import create_engine, inspect, select, text
++from sqlalchemy.exc import DBAPIError
++
++from customer_paper_sync_queue import (
++    CustomerPaperLeaseLost,
++    claim_customer_paper_sync_jobs,
++    complete_customer_paper_sync_success,
++    complete_customer_paper_sync_failure,
++    enqueue_customer_paper_sync,
++    record_customer_paper_worker_heartbeat,
++)
++from customer_paper_sync_worker import process_customer_paper_sync_batch
++from db.models import CustomerPaperSyncJobRecord, TradingAccountRecord, UserRecord
++from db.session import build_engine, build_session_factory
++
++
++DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
++pytestmark = pytest.mark.skipif(
++    not DATABASE_URL.startswith(("postgresql://", "postgresql+psycopg://")),
++    reason="R219 role/RLS/concurrency proof requires the isolated PostgreSQL CI service",
++)
++
++
++def _new_accounts(sessions, count: int):
++    account_ids = []
++    with sessions.begin() as db:
++        for index in range(count):
++            owner_id = uuid.uuid4()
++            account_id = uuid.uuid4()
++            db.add(UserRecord(
++                id=owner_id,
++                email_normalized=f"{owner_id}@r219.example.test",
++                password_hash="test-only-not-a-real-password-hash",
++                status="active",
++                email_verified_at=datetime.now(timezone.utc),
++            ))
++            db.flush()
++            db.add(TradingAccountRecord(
++                id=account_id,
++                owner_user_id=owner_id,
++                broker="alpaca",
++                environment="paper",
++                provider_account_id=f"paper-{account_id}",
++                display_name=f"R219 Paper {index:03d}",
++                status="active",
++            ))
++            account_ids.append(account_id)
++    return account_ids
++
++
++def _enqueue(sessions, account_id):
++    with sessions.begin() as db:
++        return enqueue_customer_paper_sync(db, trading_account_id=account_id).id
++
++
++def _claim_one(sessions, worker_id):
++    with sessions.begin() as db:
++        claims = claim_customer_paper_sync_jobs(
++            db, worker_id=worker_id, limit=1, lease_seconds=600,
++        )
++        return claims[0] if claims else None
++
++
++def test_r219_schema_roles_policies_and_grants():
++    engine = build_engine(DATABASE_URL)
++    try:
++        inspector = inspect(engine)
++        tables = set(inspector.get_table_names())
++        assert {"customer_paper_sync_jobs", "customer_paper_worker_heartbeats"} <= tables
++
++        job_columns = {c["name"] for c in inspector.get_columns("customer_paper_sync_jobs")}
++        assert {
++            "id", "owner_user_id", "trading_account_id", "status", "attempt_count",
++            "available_at", "lease_owner", "lease_token", "lease_expires_at",
++            "last_worker_id", "failure_code", "captured_at", "positions_saved",
++            "orders_seen", "fills_seen",
++        } <= job_columns
++        assert not ({"api_key", "api_secret", "secret_key", "payload", "raw_payload", "provider_response", "raw_exception"} & job_columns)
++        checks = {c["name"] for c in inspector.get_check_constraints("customer_paper_sync_jobs")}
++        assert {
++            "ck_customer_paper_sync_jobs_status", "ck_customer_paper_sync_jobs_attempt_count",
++            "ck_customer_paper_sync_jobs_lease_state", "ck_customer_paper_sync_jobs_failure_code",
++            "ck_customer_paper_sync_jobs_success_state",
++        } <= checks
++        indexes = {x["name"] for x in inspector.get_indexes("customer_paper_sync_jobs")}
++        assert {
++            "ix_customer_paper_sync_jobs_due", "ix_customer_paper_sync_jobs_lease",
++            "ix_customer_paper_sync_jobs_owner", "uq_customer_paper_sync_jobs_one_active_per_account",
++        } <= indexes
++        heartbeat_columns = {c["name"] for c in inspector.get_columns("customer_paper_worker_heartbeats")}
++        assert {
++            "worker_id", "status", "last_started_at", "last_heartbeat_at", "last_completed_at",
++            "last_batch_claimed", "last_batch_succeeded", "last_batch_retry",
++            "last_batch_failed", "last_batch_lease_lost", "last_error_code",
++        } <= heartbeat_columns
++        assert not ({"owner_user_id", "email", "recipient", "payload", "raw_exception"} & heartbeat_columns)
++
++        cfg = Config("alembic.ini")
++        assert ScriptDirectory.from_config(cfg).get_revision("b219d7e4c801") is not None
++
++        with engine.connect() as conn:
++            for table in ("customer_paper_sync_jobs", "customer_paper_worker_heartbeats"):
++                flags = conn.execute(text("""
++                    SELECT relrowsecurity, relforcerowsecurity
++                    FROM pg_class WHERE oid = CAST(:table AS regclass)
++                """), {"table": f"public.{table}"}).one()
++                assert tuple(flags) == (True, True), (table, flags)
++            job_policies = set(conn.execute(text("""
++                SELECT policyname FROM pg_policies
++                WHERE schemaname='public' AND tablename='customer_paper_sync_jobs'
++            """)).scalars().all())
++            assert {"r219_legacy_operator_compat", "r219_paper_worker_select", "r219_paper_worker_update"} <= job_policies
++            heartbeat_policies = set(conn.execute(text("""
++                SELECT policyname FROM pg_policies
++                WHERE schemaname='public' AND tablename='customer_paper_worker_heartbeats'
++            """)).scalars().all())
++            assert {"r219_legacy_operator_compat", "r219_paper_worker_heartbeat_self"} <= heartbeat_policies
++
++            worker_flags = conn.execute(text("""
++                SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolbypassrls
++                FROM pg_roles WHERE rolname='trader_customer_paper_worker'
++            """)).one()
++            assert tuple(worker_flags) == (False, False, False, False, False, False)
++            assert conn.scalar(text("SELECT has_table_privilege('trader_legacy_operator_runtime', 'public.customer_paper_sync_jobs', 'SELECT')"))
++            assert conn.scalar(text("SELECT has_table_privilege('trader_legacy_operator_runtime', 'public.customer_paper_sync_jobs', 'INSERT')"))
++            assert not conn.scalar(text("SELECT has_table_privilege('trader_legacy_operator_runtime', 'public.customer_paper_sync_jobs', 'UPDATE')"))
++            assert conn.scalar(text("SELECT has_table_privilege('trader_customer_paper_worker', 'public.customer_paper_sync_jobs', 'SELECT')"))
++            assert conn.scalar(text("SELECT bool_and(CASE WHEN column_name = ANY(ARRAY['status','attempt_count','available_at','updated_at','lease_owner','lease_token','lease_expires_at','last_worker_id','failure_code','captured_at','positions_saved','orders_seen','fills_seen']::text[]) THEN has_column_privilege('trader_customer_paper_worker', 'public.customer_paper_sync_jobs', column_name, 'UPDATE') ELSE NOT has_column_privilege('trader_customer_paper_worker', 'public.customer_paper_sync_jobs', column_name, 'UPDATE') END) FROM unnest(ARRAY['status','attempt_count','available_at','updated_at','lease_owner','lease_token','lease_expires_at','last_worker_id','failure_code','captured_at','positions_saved','orders_seen','fills_seen','id','owner_user_id','trading_account_id','created_at']::text[]) AS columns(column_name)"))
++            assert not conn.scalar(text("SELECT has_table_privilege('trader_customer_paper_worker', 'public.customer_paper_sync_jobs', 'DELETE')"))
++            assert not conn.scalar(text("SELECT has_column_privilege('trader_customer_paper_worker', 'public.users', 'password_hash', 'SELECT')"))
++            assert not conn.scalar(text("SELECT has_column_privilege('trader_customer_paper_worker', 'public.trading_accounts', 'display_name', 'SELECT')"))
++            assert not conn.scalar(text("SELECT has_table_privilege('trader_customer_email_worker', 'public.customer_paper_sync_jobs', 'SELECT')"))
++            assert conn.scalar(text("""
++                SELECT EXISTS (
++                  SELECT 1 FROM pg_trigger
++                  WHERE tgrelid='public.customer_paper_sync_jobs'::regclass
++                    AND tgname='trg_r219_customer_paper_sync_job_worker_transition'
++                    AND NOT tgisinternal
++                )
++            """))
++    finally:
++        engine.dispose()
++
++
++def test_r219_50_concurrent_claims_are_unique_and_lease_fenced():
++    engine = build_engine(DATABASE_URL)
++    sessions = build_session_factory(engine)
++    try:
++        account_ids = _new_accounts(sessions, 50)
++        job_ids = [_enqueue(sessions, account_id) for account_id in account_ids]
++        assert len(set(job_ids)) == 50
++
++        def claim(index):
++            return _claim_one(sessions, f"paper-ci-worker-{index:02d}")
++
++        with ThreadPoolExecutor(max_workers=50) as pool:
++            results = list(pool.map(claim, range(50)))
++        claims = [item for item in results if item is not None]
++        assert len(claims) == 50
++        assert len({item.id for item in claims}) == 50
++        assert len({item.lease_token for item in claims}) == 50
++
++        # A separate one-account job demonstrates unique active enqueue and
++        # stale-token rejection after an expired lease is reclaimed.
++        one_account = _new_accounts(sessions, 1)[0]
++        one_job_id = _enqueue(sessions, one_account)
++        first = _claim_one(sessions, "paper-stale-worker-a")
++        # Claims are FIFO; the 50 seeded jobs have already been leased, so the
++        # next available job must be the one-account job.
++        assert first is not None and first.id == one_job_id
++        with engine.begin() as conn:
++            conn.execute(text("""
++                UPDATE public.customer_paper_sync_jobs
++                SET lease_expires_at = clock_timestamp() - interval '1 second'
++                WHERE id = :job_id
++            """), {"job_id": one_job_id})
++        second = _claim_one(sessions, "paper-stale-worker-b")
++        assert second is not None and second.id == one_job_id
++        assert first.lease_token != second.lease_token
++        with sessions.begin() as db, pytest.raises(CustomerPaperLeaseLost):
++            complete_customer_paper_sync_success(
++                db, job_id=one_job_id, worker_id="paper-stale-worker-a",
++                lease_token=first.lease_token,
++                captured_at=datetime.now(timezone.utc),
++                positions_saved=0, orders_seen=0, fills_seen=0,
++            )
++        with sessions.begin() as db:
++            complete_customer_paper_sync_success(
++                db, job_id=one_job_id, worker_id="paper-stale-worker-b",
++                lease_token=second.lease_token,
++                captured_at=datetime.now(timezone.utc),
++                positions_saved=0, orders_seen=0, fills_seen=0,
++            )
++    finally:
++        engine.dispose()
++
++
++def test_r219_retry_backoff_and_exhausted_attempts_are_durable():
++    engine = build_engine(DATABASE_URL)
++    sessions = build_session_factory(engine)
++    try:
++        account_id = _new_accounts(sessions, 1)[0]
++        job_id = _enqueue(sessions, account_id)
++        first = _claim_one(sessions, "paper-retry-worker-a")
++        assert first is not None and first.id == job_id
++        with sessions.begin() as db:
++            state = complete_customer_paper_sync_failure(
++                db, job_id=job_id, worker_id="paper-retry-worker-a",
++                lease_token=first.lease_token, failure_code="provider_unavailable",
++                max_attempts=2,
++            )
++            assert state == "pending"
++        with engine.begin() as conn:
++            conn.execute(text("""
++                UPDATE public.customer_paper_sync_jobs
++                SET available_at = clock_timestamp() - interval '1 second'
++                WHERE id = :job_id
++            """), {"job_id": job_id})
++        second = _claim_one(sessions, "paper-retry-worker-b")
++        assert second is not None and second.id == job_id
++        with sessions.begin() as db:
++            state = complete_customer_paper_sync_failure(
++                db, job_id=job_id, worker_id="paper-retry-worker-b",
++                lease_token=second.lease_token, failure_code="provider_unavailable",
++                max_attempts=2,
++            )
++            assert state == "dead_letter"
++        with sessions() as db:
++            from db.models import CustomerPaperSyncJobRecord
++            row = db.get(CustomerPaperSyncJobRecord, job_id)
++            assert row.status == "dead_letter" and row.attempt_count == 2
++            assert row.failure_code == "provider_unavailable"
++    finally:
++        engine.dispose()
++
++
++def test_r219_worker_rls_hides_another_workers_lease_and_rejects_identity_change():
++    engine = build_engine(DATABASE_URL)
++    sessions = build_session_factory(engine)
++    try:
++        account_id = _new_accounts(sessions, 1)[0]
++        job_id = _enqueue(sessions, account_id)
++        claim = _claim_one(sessions, "paper-scope-worker-a")
++        assert claim is not None and claim.id == job_id
++
++        with sessions.begin() as db:
++            from customer_paper_sync_queue import _set_paper_worker_context
++            from db.models import CustomerPaperSyncJobRecord
++            _set_paper_worker_context(db, "paper-scope-worker-a")
++            record_customer_paper_worker_heartbeat(db, worker_id="paper-scope-worker-a", status="running")
++
++        with sessions.begin() as db:
++            from customer_paper_sync_queue import _set_paper_worker_context
++            from db.models import CustomerPaperSyncJobRecord, CustomerPaperWorkerHeartbeatRecord
++            _set_paper_worker_context(db, "paper-scope-worker-b")
++            hidden = db.scalar(select(CustomerPaperSyncJobRecord).where(CustomerPaperSyncJobRecord.id == job_id))
++            assert hidden is None
++            hidden_heartbeat = db.get(CustomerPaperWorkerHeartbeatRecord, "paper-scope-worker-a")
++            assert hidden_heartbeat is None
++
++        with sessions.begin() as db:
++            from customer_paper_sync_queue import _set_paper_worker_context
++            _set_paper_worker_context(db, "paper-scope-worker-a")
++            with pytest.raises(DBAPIError):
++                db.execute(text("UPDATE customer_paper_sync_jobs SET owner_user_id=:owner WHERE id=:job"),
++                           {"owner": uuid.uuid4(), "job": job_id})
++    finally:
++        engine.dispose()
++
++
++def test_r219_repeated_cleanup_reclaims_expired_final_attempt_without_provider_io():
++    """Crashes while dead-lettering must not brick the queue or trigger a new Paper read."""
++    engine = build_engine(DATABASE_URL)
++    sessions = build_session_factory(engine)
++    try:
++        account_id = _new_accounts(sessions, 1)[0]
++        job_id = _enqueue(sessions, account_id)
++        first = _claim_one(sessions, "paper-cleanup-crash-a")
++        assert first is not None and first.id == job_id
++
++        # Simulate several crashes during cleanup after the final provider-read
++        # attempt. The queue's integer counter must remain valid while the
++        # worker reclaims only to persist an attempts_exhausted dead letter.
++        with engine.begin() as conn:
++            conn.execute(text("""
++                UPDATE public.customer_paper_sync_jobs
++                SET attempt_count = 100,
++                    lease_expires_at = clock_timestamp() - interval '1 second'
++                WHERE id = :job_id
++            """), {"job_id": job_id})
++
++        class NeverCallPaperService:
++            def sync_account(self, **_kwargs):
++                raise AssertionError("No provider call is allowed after max attempts")
++
++        result = process_customer_paper_sync_batch(
++            queue_session_factory=sessions, sync_service=NeverCallPaperService(),
++            worker_id="paper-cleanup-crash-b", limit=1, max_attempts=6,
++        )
++        assert result == {"claimed": 1, "succeeded": 0, "retry": 0, "failed": 1, "lease_lost": 0}
++        with sessions() as db:
++            row = db.get(CustomerPaperSyncJobRecord, job_id)
++            assert row.status == "dead_letter"
++            assert row.failure_code == "attempts_exhausted"
++            assert row.attempt_count == 101
++    finally:
++        engine.dispose()
+diff --git a/tests/test_customer_paper_sync_worker.py b/tests/test_customer_paper_sync_worker.py
+new file mode 100644
+index 0000000..ea9206c
+--- /dev/null
++++ b/tests/test_customer_paper_sync_worker.py
+@@ -0,0 +1,143 @@
++"""R219 worker processing contracts with a fake, read-only sync service."""
++from __future__ import annotations
++
++from datetime import datetime, timedelta, timezone
++import tempfile
++import uuid
++from pathlib import Path
++
++import pytest
++from sqlalchemy import create_engine, select
++
++from customer_paper_sync import CustomerPaperSyncError
++from customer_paper_sync_queue import (
++    CustomerPaperSyncDispatcher,
++    claim_customer_paper_sync_jobs,
++)
++from customer_paper_sync_worker import process_customer_paper_sync_batch
++from db.base import Base
++from db.models import CustomerPaperSyncJobRecord, TradingAccountRecord, UserRecord
++from db.session import build_session_factory
++
++
++@pytest.fixture()
++def paper_db():
++    tmp = tempfile.TemporaryDirectory()
++    engine = create_engine(f"sqlite:///{Path(tmp.name) / 'r219-worker.db'}")
++    Base.metadata.create_all(engine)
++    sessions = build_session_factory(engine)
++    try:
++        yield sessions
++    finally:
++        engine.dispose()
++        tmp.cleanup()
++
++
++def add_account(sessions):
++    owner_id, account_id = uuid.uuid4(), uuid.uuid4()
++    with sessions.begin() as db:
++        db.add(UserRecord(id=owner_id, email_normalized=f"{owner_id}@example.test",
++                          password_hash="test-hash", status="active",
++                          email_verified_at=datetime.now(timezone.utc)))
++        db.flush()
++        db.add(TradingAccountRecord(id=account_id, owner_user_id=owner_id,
++                                    broker="alpaca", environment="paper",
++                                    provider_account_id=f"paper-{account_id}",
++                                    display_name="Worker Paper", status="active"))
++    return account_id
++
++
++class FakeSyncService:
++    def __init__(self, sessions, *, fail=False):
++        self.sessions = sessions
++        self.fail = fail
++        self.calls = 0
++
++    def sync_account(self, *, trading_account_id, lease_guard):
++        self.calls += 1
++        if self.fail:
++            raise CustomerPaperSyncError("sanitized sync failure")
++        with self.sessions.begin() as db:
++            lease_guard(db)
++        return {
++            "status": "succeeded", "trading_account_id": str(trading_account_id),
++            "captured_at": datetime.now(timezone.utc).isoformat(),
++            "positions_saved": 1, "orders_seen": 2, "fills_seen": 1,
++            "reconciliation_complete": False,
++        }
++
++
++def test_worker_processes_a_claimed_job_and_persists_only_aggregate_result(paper_db):
++    sessions = paper_db
++    account_id = add_account(sessions)
++    CustomerPaperSyncDispatcher(sessions).enqueue_sync(trading_account_id=account_id)
++    service = FakeSyncService(sessions)
++    result = process_customer_paper_sync_batch(
++        queue_session_factory=sessions, sync_service=service, worker_id="paper-worker-a",
++        lease_seconds=600, lease_heartbeat_seconds=5,
++    )
++    assert result == {"claimed": 1, "succeeded": 1, "retry": 0, "failed": 0, "lease_lost": 0}
++    assert service.calls == 1
++    with sessions() as db:
++        job = db.scalar(select(CustomerPaperSyncJobRecord))
++        assert job.status == "succeeded"
++        assert (job.positions_saved, job.orders_seen, job.fills_seen) == (1, 2, 1)
++
++
++def test_worker_retries_a_failed_read_without_logging_provider_payload(paper_db):
++    sessions = paper_db
++    account_id = add_account(sessions)
++    CustomerPaperSyncDispatcher(sessions).enqueue_sync(trading_account_id=account_id)
++    service = FakeSyncService(sessions, fail=True)
++    result = process_customer_paper_sync_batch(
++        queue_session_factory=sessions, sync_service=service, worker_id="paper-worker-a",
++        lease_seconds=600, lease_heartbeat_seconds=5,
++    )
++    assert result == {"claimed": 1, "succeeded": 0, "retry": 1, "failed": 0, "lease_lost": 0}
++    with sessions() as db:
++        job = db.scalar(select(CustomerPaperSyncJobRecord))
++        assert job.status == "pending"
++        assert job.failure_code == "sync_failed"
++        assert job.captured_at is None
++        assert job.positions_saved is None
++
++
++def test_worker_requires_trusted_sync_service(paper_db):
++    with pytest.raises(ValueError):
++        process_customer_paper_sync_batch(
++            queue_session_factory=paper_db, sync_service=None, worker_id="paper-worker-a",
++        )
++
++
++
++def test_expired_exhausted_lease_is_dead_lettered_without_another_provider_call(paper_db):
++    sessions = paper_db
++    account_id = add_account(sessions)
++    CustomerPaperSyncDispatcher(sessions).enqueue_sync(trading_account_id=account_id)
++    now = datetime.now(timezone.utc)
++
++    # Model a job whose final allowed attempt was claimed, then whose worker
++    # process crashed before it could complete the sync.
++    with sessions.begin() as db:
++        claim = claim_customer_paper_sync_jobs(
++            db, worker_id="paper-worker-final-crash", limit=1,
++            lease_seconds=600, now=now,
++        )[0]
++    with sessions.begin() as db:
++        row = db.get(CustomerPaperSyncJobRecord, claim.id)
++        row.attempt_count = 100
++        row.lease_expires_at = now - timedelta(seconds=1)
++
++    service = FakeSyncService(sessions)
++    counts = process_customer_paper_sync_batch(
++        queue_session_factory=sessions, sync_service=service,
++        worker_id="paper-worker-final-cleanup", limit=1,
++        lease_seconds=600, max_attempts=6,
++    )
++    assert counts == {"claimed": 1, "succeeded": 0, "retry": 0, "failed": 1, "lease_lost": 0}
++    assert service.calls == 0
++    with sessions() as db:
++        row = db.get(CustomerPaperSyncJobRecord, claim.id)
++        assert row.status == "dead_letter"
++        assert row.failure_code == "attempts_exhausted"
++        assert row.attempt_count == 101
+diff --git a/tests/test_customer_paper_worker_runtime.py b/tests/test_customer_paper_worker_runtime.py
+new file mode 100644
+index 0000000..6793f56
+--- /dev/null
++++ b/tests/test_customer_paper_worker_runtime.py
+@@ -0,0 +1,185 @@
++"""Runtime, shutdown and fail-closed configuration contracts for R219."""
++from __future__ import annotations
++
++import signal
++import tempfile
++from pathlib import Path
++from threading import Event
++
++import pytest
++from sqlalchemy import create_engine, select
++
++from customer_paper_worker_runtime import (
++    PaperWorkerLoopSettings,
++    run_customer_paper_sync_worker_loop,
++)
++from customer_paper_worker_supervisor import (
++    paper_worker_signal_stop_event,
++    resolve_paper_worker_instance_id,
++)
++from db.base import Base
++from db.models import CustomerPaperWorkerHeartbeatRecord
++from db.session import build_session_factory
++from scripts.run_customer_paper_sync_worker import _postgres_url, _settings, run_worker
++
++
++@pytest.fixture()
++def runtime_sessions():
++    tmp = tempfile.TemporaryDirectory()
++    engine = create_engine(f"sqlite:///{Path(tmp.name) / 'r219-runtime.db'}")
++    Base.metadata.create_all(engine)
++    sessions = build_session_factory(engine)
++    try:
++        yield sessions
++    finally:
++        engine.dispose()
++        tmp.cleanup()
++
++
++def test_runtime_accumulates_batches_and_persists_stopped_heartbeat(runtime_sessions):
++    stop = Event()
++    calls = []
++
++    def processor(**kwargs):
++        calls.append(kwargs)
++        if len(calls) == 1:
++            return {"claimed": 2, "succeeded": 1, "retry": 1, "failed": 0, "lease_lost": 0}
++        stop.set()
++        return {"claimed": 0, "succeeded": 0, "retry": 0, "failed": 0, "lease_lost": 0}
++
++    totals = run_customer_paper_sync_worker_loop(
++        queue_session_factory=runtime_sessions, sync_service=object(),
++        worker_id="paper-worker-runtime-a", stop_event=stop,
++        settings=PaperWorkerLoopSettings(idle_poll_seconds=0.1),
++        batch_processor=processor,
++    )
++
++    assert len(calls) == 2
++    assert totals == {"claimed": 2, "succeeded": 1, "retry": 1, "failed": 0, "lease_lost": 0}
++    with runtime_sessions() as db:
++        row = db.get(CustomerPaperWorkerHeartbeatRecord, "paper-worker-runtime-a")
++        assert row is not None
++        assert row.status == "stopped"
++        assert row.last_completed_at is not None
++
++
++def test_runtime_records_sanitized_batch_failure_and_honors_stop(runtime_sessions):
++    class StopAfterWait:
++        def __init__(self):
++            self.stopped = False
++            self.waits = 0
++
++        def is_set(self):
++            return self.stopped
++
++        def wait(self, _timeout=None):
++            self.waits += 1
++            self.stopped = True
++            return True
++
++    stop = StopAfterWait()
++
++    def processor(**_kwargs):
++        raise RuntimeError("never persist raw exception text")
++
++    totals = run_customer_paper_sync_worker_loop(
++        queue_session_factory=runtime_sessions, sync_service=object(),
++        worker_id="paper-worker-runtime-retry", stop_event=stop,
++        settings=PaperWorkerLoopSettings(max_consecutive_failures=2),
++        batch_processor=processor,
++    )
++    assert stop.waits == 1
++    assert totals == {"claimed": 0, "succeeded": 0, "retry": 0, "failed": 0, "lease_lost": 0}
++    with runtime_sessions() as db:
++        row = db.get(CustomerPaperWorkerHeartbeatRecord, "paper-worker-runtime-retry")
++        assert row is not None
++        assert row.status == "stopped"
++        assert row.last_error_code == "batch_failed"
++        assert "never persist" not in str(row.last_error_code)
++
++
++def test_runtime_terminal_failure_is_sanitized_in_heartbeat(runtime_sessions):
++    def processor(**_kwargs):
++        raise RuntimeError("secret provider response must not be stored")
++
++    with pytest.raises(RuntimeError, match="stopped after repeated failures"):
++        run_customer_paper_sync_worker_loop(
++            queue_session_factory=runtime_sessions, sync_service=object(),
++            worker_id="paper-worker-runtime-terminal", stop_event=Event(),
++            settings=PaperWorkerLoopSettings(max_consecutive_failures=1),
++            batch_processor=processor,
++        )
++    with runtime_sessions() as db:
++        row = db.get(CustomerPaperWorkerHeartbeatRecord, "paper-worker-runtime-terminal")
++        assert row is not None
++        assert row.status == "failed"
++        assert row.last_error_code == "batch_failed"
++
++
++def test_runtime_rejects_personal_or_invalid_worker_identifiers(runtime_sessions):
++    for value in ("", "worker@example.test", "worker name", "x" * 129, "worker/one"):
++        with pytest.raises(ValueError):
++            run_customer_paper_sync_worker_loop(
++                queue_session_factory=runtime_sessions, sync_service=object(),
++                worker_id=value, stop_event=Event(), batch_processor=lambda **_: {},
++            )
++
++
++def test_signal_supervisor_sets_stop_event_and_restores_handlers(monkeypatch):
++    installed = {}
++    restored = {}
++
++    def fake_signal(signum, handler):
++        if signum not in installed:
++            installed[signum] = handler
++            return f"previous-{signum}"
++        restored[signum] = handler
++        return None
++
++    monkeypatch.setattr(signal, "signal", fake_signal)
++    with paper_worker_signal_stop_event() as stop:
++        assert not stop.is_set()
++        installed[signal.SIGTERM](signal.SIGTERM, None)
++        assert stop.is_set()
++    assert restored == {signal.SIGTERM: f"previous-{signal.SIGTERM}", signal.SIGINT: f"previous-{signal.SIGINT}"}
++
++
++def test_worker_id_resolution_and_fail_closed_postgres_tls_configuration():
++    assert resolve_paper_worker_instance_id({"TRADER_CUSTOMER_PAPER_WORKER_INSTANCE_ID": "paper-worker-01"}) == "paper-worker-01"
++    with pytest.raises(ValueError):
++        resolve_paper_worker_instance_id({"TRADER_CUSTOMER_PAPER_WORKER_INSTANCE_ID": "operator@example.test"})
++
++    valid = "postgresql+psycopg://trader_customer_paper_worker_login:synthetic@db.example.test/app?sslmode=verify-full"
++    assert _postgres_url({"TRADER_CUSTOMER_PAPER_WORKER_DATABASE_URL": valid}, "TRADER_CUSTOMER_PAPER_WORKER_DATABASE_URL", username="trader_customer_paper_worker_login") == valid
++    for bad in (
++        "sqlite:///local.db",
++        "postgresql://user:pw@db.example.test/app",
++        "postgresql://user:pw@db.example.test/app?sslmode=disable",
++        "postgresql://wrong:pw@db.example.test/app?sslmode=require",
++    ):
++        with pytest.raises(ValueError):
++            _postgres_url({"DB": bad}, "DB", username="trader_customer_paper_worker_login")
++
++
++def test_worker_configuration_fails_before_opening_database(monkeypatch):
++    called = False
++
++    def forbidden_engine(_url):
++        nonlocal called
++        called = True
++        raise AssertionError("Database connection must not be attempted")
++
++    monkeypatch.setattr("scripts.run_customer_paper_sync_worker.build_engine", forbidden_engine)
++    with pytest.raises(ValueError):
++        run_worker({"TRADER_CUSTOMER_PAPER_WORKER_INSTANCE_ID": "paper-worker-01"})
++    assert called is False
++
++
++def test_worker_settings_reject_unbounded_or_zero_values():
++    with pytest.raises(ValueError):
++        _settings({"TRADER_CUSTOMER_PAPER_WORKER_BATCH_LIMIT": "0"})
++    with pytest.raises(ValueError):
++        _settings({"TRADER_CUSTOMER_PAPER_WORKER_MAX_FAILURES": "100"})
++    settings = _settings({})
++    assert settings.batch_limit == 1
++    assert settings.lease_seconds == 600

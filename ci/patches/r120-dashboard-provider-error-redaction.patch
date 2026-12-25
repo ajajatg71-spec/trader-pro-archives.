@@ -1,0 +1,51 @@
+--- a/routers/dashboard.py
++++ b/routers/dashboard.py
+@@ -87,8 +87,10 @@
+         try:
+             current, previous = thirteen_f_module.latest_two(cik)
+         except Exception as exc:
+-            history_writer("error", f"13F {cik} : {exc}")
+-            raise HTTPException(502, f"Récupération 13F impossible : {exc}") from exc
++            # Provider exceptions may contain request URLs, response bodies or credentials.
++            # Keep diagnostics to a safe exception class; never return raw provider text.
++            history_writer("error", "Échec de récupération 13F", error_type=type(exc).__name__)
++            raise HTTPException(502, "Récupération 13F impossible") from None
+         diff, counts = thirteen_f_module.diff(previous, current), {}
+         for key, column in (("new", "new"), ("sold", "sold"),
+                             ("increased", "up"), ("decreased", "down")):
+--- a/tests/test_dashboard_router.py
++++ b/tests/test_dashboard_router.py
+@@ -83,3 +83,32 @@
+     app = FastAPI(); app.include_router(router); client = TestClient(app)
+     assert client.post("/api/config", json={"limits": {"buffer": 1e9}}).status_code == 400
+     assert client.post("/api/follow?cik=bad").status_code == 400
++
++
++def test_follow_hides_provider_exception_details_from_client_and_history():
++    class FailingThirteenF:
++        @staticmethod
++        def latest_two(cik):
++            raise RuntimeError("provider failed https://vendor.invalid/?api_key=TOP-SECRET")
++
++    history = []
++    router = create_dashboard_router(
++        guard_dependency=lambda request=None: None, page_html="", broker=Broker(),
++        state={"paused": False, "limits": {}, "targets": [], "blocked": [], "inst": {}, "congress": {}},
++        history_reader=lambda n: [], state_lock=__import__("threading").RLock(),
++        state_saver=lambda: None, history_writer=lambda *args, **kwargs: history.append((args, kwargs)),
++        limits={}, base_url="https://paper-api.alpaca.markets", simulation=False,
++        core_module=SimpleNamespace(daily_loss=lambda account: 0), congress_module=Congress,
++        thirteen_f_module=FailingThirteenF,
++    )
++    app = FastAPI()
++    app.include_router(router)
++    response = TestClient(app).post("/api/follow?cik=123")
++
++    assert response.status_code == 502
++    assert response.json() == {"detail": "Récupération 13F impossible"}
++    assert "TOP-SECRET" not in response.text
++    assert len(history) == 1
++    assert history[0][0] == ("error", "Échec de récupération 13F")
++    assert history[0][1] == {"error_type": "RuntimeError"}
++    assert "TOP-SECRET" not in repr(history)
++

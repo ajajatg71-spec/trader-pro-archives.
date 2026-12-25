@@ -1,0 +1,312 @@
+name: Trader Pro R119 public Portfolio Lab, PostgreSQL and full regression validation
+
+on:
+  push:
+    branches:
+      - ci/r119-public-portfolio-lab
+    paths:
+      - 'ci/patches/r114-backend.patch'
+      - 'ci/patches/r115-operator-auth-atomic-throttle.patch'
+      - 'ci/patches/r115-deployment-preflight-hardening.patch'
+      - 'ci/patches/r116-persisted-user-login-throttle.patch.gz'
+      - 'ci/patches/r116-env-example-hardening.patch'
+      - 'ci/patches/r117-user-totp-replay-protection.patch.gz'
+      - 'ci/r114-tests/**'
+      - 'ci/r114-frontend-payload/**'
+      - '.github/workflows/postgres-r114-validation.yml'
+      - 'ci/r119-portfolio-lab-payload/**'
+      - 'ci/r119-portfolio-lab-payload.sha256'
+      - '.github/workflows/r119-portfolio-lab-validation.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: PostgreSQL 16, R114 integration, regression, PWA and Docker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: trader_pro
+          POSTGRES_PASSWORD: ci_only_password
+          POSTGRES_DB: trader_pro_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U trader_pro -d trader_pro_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      TRADER_PRO_TEST_DATABASE_URL: postgresql+psycopg://trader_pro:ci_only_password@127.0.0.1:5432/trader_pro_test
+      TRADER_PRO_TEST_DATABASE_DISPOSABLE: "YES"
+      TRADER_PRO_RESTORE_DATABASE_URL: postgresql+psycopg://trader_pro:ci_only_password@127.0.0.1:5432/trader_pro_restore
+      PGPASSWORD: ci_only_password
+
+    steps:
+      - name: Checkout isolated R119 validation branch
+        uses: actions/checkout@v4
+        with:
+          ref: ci/r119-public-portfolio-lab
+
+      - name: Reconstruct the verified R114–R118 source and frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline="$GITHUB_WORKSPACE/Trader-Pro-2.0-R99-neon-cloud-preflight-2026-11-26.zip"
+          test -s "$baseline"
+          echo "0c7fd14d173db29080786a8397ef736584ab9792d273a4ff677ddc6844a3740d  $baseline" | sha256sum --check -
+          mkdir -p "$RUNNER_TEMP/trader-pro-source"
+          unzip -q "$baseline" -d "$RUNNER_TEMP/trader-pro-source"
+
+          cat "$GITHUB_WORKSPACE"/ci/overlay-r113-chunks/part-*.b64 | base64 --decode > "$RUNNER_TEMP/r113-overlay.tar.xz"
+          echo "fe40bf6be7c81faca3d0eecf5fecf0de6cdc2eae0c6d7651074182c38992c77f  $RUNNER_TEMP/r113-overlay.tar.xz" | sha256sum --check -
+          xz --test "$RUNNER_TEMP/r113-overlay.tar.xz"
+          tar -xJf "$RUNNER_TEMP/r113-overlay.tar.xz" -C "$RUNNER_TEMP/trader-pro-source"
+
+          for patch_file in \
+            ci/patches/postgres-integration-state-fixes.patch \
+            ci/patches/postgres-restore-schema-determinism.patch \
+            ci/patches/postgres-restore-schema-diagnostics.patch \
+            ci/patches/postgres-restore-check-constraint-canonicalization.patch \
+            ci/patches/r114-backend.patch \
+            ci/patches/r115-operator-auth-atomic-throttle.patch \
+            ci/patches/r115-deployment-preflight-hardening.patch
+          do
+            test -s "$GITHUB_WORKSPACE/$patch_file"
+            patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$GITHUB_WORKSPACE/$patch_file"
+            patch --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$GITHUB_WORKSPACE/$patch_file"
+          done
+
+          r116_patch="$GITHUB_WORKSPACE/ci/patches/r116-persisted-user-login-throttle.patch.gz"
+          test -s "$r116_patch"
+          gzip -dc "$r116_patch" | patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1
+          gzip -dc "$r116_patch" | patch --directory="$RUNNER_TEMP/trader-pro-source" --strip=1
+          r116_env_patch="$GITHUB_WORKSPACE/ci/patches/r116-env-example-hardening.patch"
+          test -s "$r116_env_patch"
+          patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$r116_env_patch"
+          patch --directory="$RUNNER_TEMP/trader-pro-source" --strip=1 --input="$r116_env_patch"
+          r117_patch_b64="$GITHUB_WORKSPACE/ci/patches/r117-user-totp-replay-protection.patch.gz"
+          test -s "$r117_patch_b64"
+          r117_patch_gz="$RUNNER_TEMP/r117-user-totp-replay.patch.gz"
+          base64 --decode "$r117_patch_b64" > "$r117_patch_gz"
+          gzip -dc "$r117_patch_gz" | patch --dry-run --directory="$RUNNER_TEMP/trader-pro-source" --strip=1
+          gzip -dc "$r117_patch_gz" | patch --directory="$RUNNER_TEMP/trader-pro-source" --strip=1
+
+          cat ci/r114-frontend-payload/part-*.b64 | base64 --decode > "$RUNNER_TEMP/r114-frontend.tar.xz"
+          expected="$(awk '{print $1}' "$GITHUB_WORKSPACE/ci/r114-frontend-payload.sha256")"
+          printf "%s  %s\n" "$expected" "$RUNNER_TEMP/r114-frontend.tar.xz" | sha256sum --check -
+          xz --test "$RUNNER_TEMP/r114-frontend.tar.xz"
+          mkdir -p "$RUNNER_TEMP/r114-frontend"
+          tar -xJf "$RUNNER_TEMP/r114-frontend.tar.xz" -C "$RUNNER_TEMP/r114-frontend"
+          cp -a "$RUNNER_TEMP/r114-frontend/frontend/." "$RUNNER_TEMP/trader-pro-source/frontend/"
+          install -D ci/r114-tests/test_r114_frontend_contract.py "$RUNNER_TEMP/trader-pro-source/tests/test_r114_frontend_contract.py"
+
+          test -f "$RUNNER_TEMP/trader-pro-source/app.py"
+          test -f "$RUNNER_TEMP/trader-pro-source/tests/test_market_data_ohlcv_endpoint.py"
+          test -f "$RUNNER_TEMP/trader-pro-source/tests/test_r114_frontend_contract.py"
+          echo "TRADER_PRO_SOURCE=$RUNNER_TEMP/trader-pro-source" >> "$GITHUB_ENV"
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Reassemble, checksum and install the R119 public Portfolio Lab payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          payload_b64="$RUNNER_TEMP/r119-portfolio-lab.tar.xz.b64"
+          payload_xz="$RUNNER_TEMP/r119-portfolio-lab.tar.xz"
+          cat "$GITHUB_WORKSPACE"/ci/r119-portfolio-lab-payload/segment-*.b64 > "$payload_b64"
+          base64 --decode "$payload_b64" > "$payload_xz"
+          expected="$(awk '{print $1}' "$GITHUB_WORKSPACE/ci/r119-portfolio-lab-payload.sha256")"
+          printf "%s  %s\n" "$expected" "$payload_xz" | sha256sum --check -
+          xz --test "$payload_xz"
+          mkdir -p "$RUNNER_TEMP/r119-portfolio-lab"
+          tar -xJf "$payload_xz" -C "$RUNNER_TEMP/r119-portfolio-lab"
+          python "$RUNNER_TEMP/r119-portfolio-lab/prepare_source.py" "$TRADER_PRO_SOURCE" | tee "$GITHUB_WORKSPACE/r119-install.log"
+          python -m py_compile "$TRADER_PRO_SOURCE/routers/portfolio_lab_public.py"
+          echo "R119 payload checksum verified and installed."
+
+      - name: Install project and test dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -r "$TRADER_PRO_SOURCE/requirements-dev.txt"
+
+      - name: Install PostgreSQL 16 client tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-16
+          psql --version
+          pg_dump --version
+          pg_restore --version
+          pg_dump --version | grep -Eq ' 16[.]'
+          pg_restore --version | grep -Eq ' 16[.]'
+
+      - name: Wait for PostgreSQL and create restore database
+        shell: bash
+        run: |
+          set -euo pipefail
+          ready=false
+          for attempt in {1..30}; do
+            if pg_isready -h 127.0.0.1 -p 5432 -U trader_pro -d trader_pro_test; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = true
+          createdb --host=127.0.0.1 --port=5432 --username=trader_pro trader_pro_restore
+
+      - name: Run Alembic, PostgreSQL integration, backup, restore and content verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$TRADER_PRO_SOURCE"
+          bash scripts/verify_postgres.sh 2>&1 | tee "$GITHUB_WORKSPACE/postgres-r114-validation.log"
+
+      - name: Run Python regression including R119 public page contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$TRADER_PRO_SOURCE"
+          python -m pytest -q --ignore=tests/test_frontend_contract.py
+          python -m unittest discover -q
+          python -m compileall -q .
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install, typecheck and build R114 PWA
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$TRADER_PRO_SOURCE/frontend"
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          test -s package-lock.json
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run typecheck
+          npm run build
+          cp package-lock.json "$GITHUB_WORKSPACE/frontend-r114-package-lock.json"
+
+      - name: Run the Portfolio Lab local-only JavaScript tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$TRADER_PRO_SOURCE"
+          node --test tests/portfolio_lab_demo.test.cjs tests/portfolio_lab_analyzer.test.cjs 2>&1 | tee "$GITHUB_WORKSPACE/portfolio-lab-node-tests.log"
+
+      - name: Build runtime Docker image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --tag trader-pro:r119-validation "$TRADER_PRO_SOURCE"
+
+      - name: Smoke-test runtime container and persistent state volume
+        shell: bash
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          state_dir="$RUNNER_TEMP/trader-pro-runtime-state"
+          mkdir -p "$state_dir"
+          sudo chown 10001:10001 "$state_dir"
+          container="trader-pro-r119-smoke"
+          cleanup() {
+            docker rm --force "$container" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          # Paper mode is selected, but no Alpaca credentials are supplied:
+          # startup and health checks must not contact a broker or submit orders.
+          run_app() {
+            docker run --detach \
+              --name "$container" \
+              --network host \
+              --read-only \
+              --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+              --mount "type=bind,src=$state_dir,dst=/var/lib/trader-pro" \
+              --env PORT=8000 \
+              --env BROKER=alpaca \
+              --env ALPACA_BASE_URL=https://paper-api.alpaca.markets \
+              --env APCA_API_KEY_ID= \
+              --env APCA_API_SECRET_KEY= \
+              --env DATABASE_URL=postgresql+psycopg://trader_pro:ci_only_password@127.0.0.1:5432/trader_pro_test \
+              --env POSTGRES_DB=trader_pro_test \
+              --env POSTGRES_USER=trader_pro \
+              --env POSTGRES_PASSWORD=ci_only_password \
+              --env APP_PASSWORD=r119-ci-app-password-not-a-secret \
+              --env TOTP_SECRET=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP \
+              --env SEC_USER_AGENT="TraderPro R118 CI ci@example.invalid" \
+              --env TRADER_OPERATOR_PASSWORD=r119-ci-operator-password-not-a-secret \
+              --env TRADER_OPERATOR_TOTP_SECRET=KRUGS4ZANFZSAYJAKRUGS4ZANFZSAYJA \
+              --env TRADER_STATE_DIR=/var/lib/trader-pro \
+              trader-pro:r119-validation
+          }
+
+          wait_for_health() {
+            python - <<'PY'
+          import json, time, urllib.request
+          deadline = time.monotonic() + 25
+          last_error = "not attempted"
+          while time.monotonic() < deadline:
+              try:
+                  with urllib.request.urlopen("http://127.0.0.1:8000/health", timeout=2) as response:
+                      payload = json.loads(response.read().decode("utf-8"))
+                      if response.status == 200 and payload.get("ok") is True:
+                          print("Runtime /health passed:", payload)
+                          raise SystemExit(0)
+                      last_error = f"unexpected health payload: {payload!r}"
+              except Exception as exc:
+                  last_error = f"{type(exc).__name__}: {exc}"
+              time.sleep(1)
+          raise SystemExit(f"Runtime health check timed out: {last_error}")
+          PY
+          }
+
+          run_app
+          test "$(docker inspect --format '{{.Config.User}}' "$container")" = "10001:10001"
+          test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$container")" = "true"
+          wait_for_health
+          python - <<'PY'
+          from urllib.request import urlopen
+          routes = ("/portfolio-lab", "/portfolio-lab/demo", "/portfolio-lab/analyzer")
+          for route in routes:
+              with urlopen("http://127.0.0.1:8000" + route, timeout=5) as response:
+                  body = response.read()
+                  content_type = response.headers.get("Content-Type", "")
+                  assert response.status == 200, (route, response.status)
+                  assert "text/html" in content_type.lower(), (route, content_type)
+                  assert len(body) > 500, (route, len(body))
+                  print(f"R119 public route passed: {route} ({len(body)} bytes)")
+          PY
+          test -s "$state_dir/state.json"
+          printf 'r118-persistent-volume-check\n' | sudo tee "$state_dir/.r118-volume-marker" >/dev/null
+
+          docker stop --time 5 "$container" >/dev/null
+          docker start "$container" >/dev/null
+          wait_for_health
+          test -s "$state_dir/state.json"
+          test "$(cat "$state_dir/.r118-volume-marker")" = "r118-persistent-volume-check"
+          echo "R118 runtime smoke passed: PostgreSQL-backed startup, HTTP health, non-root, read-only rootfs and persistent volume across restart. No Alpaca credentials; no broker calls; no orders."
+
+      - name: Upload R119 validation evidence and lockfile
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trader-pro-r119-full-validation
+          path: |
+            postgres-r114-validation.log
+            frontend-r114-package-lock.json
+          if-no-files-found: warn
+          retention-days: 14

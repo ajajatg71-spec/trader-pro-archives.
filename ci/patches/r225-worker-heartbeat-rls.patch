@@ -1,0 +1,195 @@
+--- a/customer_worker_heartbeat.py
++++ b/customer_worker_heartbeat.py
+@@ -5,7 +5,7 @@
+ import re
+ from typing import Mapping
+ 
+-from sqlalchemy import select
++from sqlalchemy import select, text
+ 
+ from db.models import CustomerWorkerHeartbeatRecord
+ 
+@@ -54,6 +54,15 @@
+             raise ValueError("Invalid worker batch counter")
+         normalized_counts[_COUNTERS[key]] = value
+ 
++    # The dedicated email-worker SQL role is RLS-scoped to its own heartbeat.
++    # Keep the identity transaction-local so pooled connections cannot inherit it.
++    bind = db.get_bind()
++    if getattr(getattr(bind, "dialect", None), "name", None) == "postgresql":
++        db.execute(
++            text("SELECT set_config('app.worker_id', :worker_id, true)"),
++            {"worker_id": worker_id},
++        )
++
+     instant = _utc(now or datetime.now(timezone.utc))
+     row = db.get(CustomerWorkerHeartbeatRecord, worker_id)
+     if row is None:
+--- /dev/null
++++ b/alembic/versions/d225e3a12026_email_worker_heartbeat_rls.py
+@@ -0,0 +1,41 @@
++"""Scope email worker heartbeat rows to the current worker instance.
++
++Revision ID: d225e3a12026
++Revises: c221d7e4c801
++"""
++from alembic import op
++
++revision = "d225e3a12026"
++down_revision = "c221d7e4c801"
++branch_labels = None
++depends_on = None
++
++
++def upgrade() -> None:
++    op.execute("ALTER TABLE public.customer_worker_heartbeats ENABLE ROW LEVEL SECURITY")
++    op.execute("ALTER TABLE public.customer_worker_heartbeats FORCE ROW LEVEL SECURITY")
++    op.execute("""
++        CREATE POLICY r225_legacy_operator_compat
++        ON public.customer_worker_heartbeats
++        FOR ALL TO trader_legacy_operator_runtime
++        USING (true) WITH CHECK (true)
++    """)
++    op.execute("""
++        CREATE POLICY r225_email_worker_heartbeat_self
++        ON public.customer_worker_heartbeats
++        FOR ALL TO trader_customer_email_worker
++        USING (worker_id = NULLIF(current_setting('app.worker_id', true), ''))
++        WITH CHECK (worker_id = NULLIF(current_setting('app.worker_id', true), ''))
++    """)
++    # The operator role needs read-only visibility for its health dashboard.
++    op.execute("GRANT SELECT ON public.customer_worker_heartbeats TO trader_legacy_operator_runtime")
++
++
++def downgrade() -> None:
++    op.execute("REVOKE SELECT ON public.customer_worker_heartbeats FROM trader_legacy_operator_runtime")
++    op.execute("DROP POLICY IF EXISTS r225_email_worker_heartbeat_self ON public.customer_worker_heartbeats")
++    op.execute("DROP POLICY IF EXISTS r225_legacy_operator_compat ON public.customer_worker_heartbeats")
++    # No FORCE/ENABLE change is needed on downgrade: this revision is the first
++    # one to add RLS to this table, so return it to its original unprotected state.
++    op.execute("ALTER TABLE public.customer_worker_heartbeats NO FORCE ROW LEVEL SECURITY")
++    op.execute("ALTER TABLE public.customer_worker_heartbeats DISABLE ROW LEVEL SECURITY")
+--- /dev/null
++++ b/tests/test_r225_customer_worker_heartbeat_rls_postgres.py
+@@ -0,0 +1,121 @@
++"""PostgreSQL proof that the email worker can touch only its own heartbeat."""
++from __future__ import annotations
++
++import os
++import uuid
++
++import pytest
++from sqlalchemy import create_engine, text
++from sqlalchemy.orm import Session
++
++from customer_worker_heartbeat import record_customer_worker_heartbeat
++
++
++ADMIN_URL = os.environ.get("DATABASE_URL", "")
++WORKER_URL = os.environ.get("TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_URL", "")
++pytestmark = pytest.mark.skipif(
++    not ADMIN_URL or not WORKER_URL,
++    reason="requires the isolated PostgreSQL admin and dedicated email-worker DSNs",
++)
++
++
++@pytest.fixture
++
++def engines():
++    admin = create_engine(ADMIN_URL, pool_pre_ping=True)
++    worker = create_engine(WORKER_URL, pool_pre_ping=True)
++    suffix = uuid.uuid4().hex[:12]
++    worker_a = f"r225-a-{suffix}"
++    worker_b = f"r225-b-{suffix}"
++    try:
++        with admin.begin() as conn:
++            conn.execute(
++                text("DELETE FROM public.customer_worker_heartbeats WHERE worker_id IN (:a, :b)"),
++                {"a": worker_a, "b": worker_b},
++            )
++            for worker_id in (worker_a, worker_b):
++                conn.execute(
++                    text("""
++                        INSERT INTO public.customer_worker_heartbeats
++                          (worker_id, worker_name, status, last_started_at, last_heartbeat_at,
++                           last_batch_claimed, last_batch_sent, last_batch_retry,
++                           last_batch_dead_letter, last_batch_lease_lost)
++                        VALUES (:id, 'customer_email', 'running', now(), now(), 0, 0, 0, 0, 0)
++                    """), {"id": worker_id},
++                )
++        yield admin, worker, worker_a, worker_b
++    finally:
++        with admin.begin() as conn:
++            conn.execute(
++                text("DELETE FROM public.customer_worker_heartbeats WHERE worker_id IN (:a, :b)"),
++                {"a": worker_a, "b": worker_b},
++            )
++        worker.dispose()
++        admin.dispose()
++
++
++def test_email_worker_can_read_and_update_only_its_own_heartbeat(engines):
++    _admin, worker, worker_a, worker_b = engines
++    with worker.begin() as conn:
++        conn.execute(text("SELECT set_config('app.worker_id', :id, true)"), {"id": worker_a})
++        visible = conn.execute(text(
++            "SELECT worker_id FROM public.customer_worker_heartbeats ORDER BY worker_id"
++        )).scalars().all()
++        assert visible == [worker_a]
++        updated = conn.execute(text("""
++            UPDATE public.customer_worker_heartbeats
++               SET status = 'failed'
++             WHERE worker_id = :other
++            RETURNING worker_id
++        """), {"other": worker_b}).scalars().all()
++        assert updated == []
++        own = conn.execute(text("""
++            UPDATE public.customer_worker_heartbeats
++               SET status = 'idle'
++             WHERE worker_id = :own
++            RETURNING worker_id
++        """), {"own": worker_a}).scalars().all()
++        assert own == [worker_a]
++
++
++def test_heartbeat_service_sets_transaction_local_worker_identity(engines):
++    _admin, worker, worker_a, worker_b = engines
++    with Session(worker) as db, db.begin():
++        record_customer_worker_heartbeat(db, worker_id=worker_a, status="running")
++    with worker.begin() as conn:
++        conn.execute(text("SELECT set_config('app.worker_id', :id, true)"), {"id": worker_a})
++        own = conn.execute(text(
++            "SELECT worker_id FROM public.customer_worker_heartbeats WHERE worker_id = :id"
++        ), {"id": worker_a}).scalar_one()
++        assert own == worker_a
++        other = conn.execute(text(
++            "SELECT worker_id FROM public.customer_worker_heartbeats WHERE worker_id = :id"
++        ), {"id": worker_b}).scalar_one_or_none()
++        assert other is None
++
++
++def test_missing_worker_context_fails_closed_for_reads_and_writes(engines):
++    _admin, worker, worker_a, _worker_b = engines
++    with worker.begin() as conn:
++        assert conn.execute(text(
++            "SELECT worker_id FROM public.customer_worker_heartbeats"
++        )).scalars().all() == []
++    with pytest.raises(Exception):
++        with worker.begin() as conn:
++            conn.execute(text("""
++                INSERT INTO public.customer_worker_heartbeats
++                  (worker_id, worker_name, status, last_started_at, last_heartbeat_at,
++                   last_batch_claimed, last_batch_sent, last_batch_retry,
++                   last_batch_dead_letter, last_batch_lease_lost)
++                VALUES (:id, 'customer_email', 'running', now(), now(), 0, 0, 0, 0, 0)
++            """), {"id": worker_a + "-spoof"})
++
++
++def test_legacy_operator_retains_global_heartbeat_health_read(engines):
++    admin, _worker, worker_a, worker_b = engines
++    with admin.begin() as conn:
++        conn.exec_driver_sql("SET LOCAL ROLE trader_legacy_operator_runtime")
++        visible = conn.execute(text(
++            "SELECT worker_id FROM public.customer_worker_heartbeats WHERE worker_id IN (:a, :b) ORDER BY worker_id"
++        ), {"a": worker_a, "b": worker_b}).scalars().all()
++        assert visible == [worker_a, worker_b]

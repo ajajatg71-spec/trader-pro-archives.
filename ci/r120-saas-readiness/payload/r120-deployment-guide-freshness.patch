@@ -1,0 +1,15 @@
+--- a/DEPLOY.md
++++ b/DEPLOY.md
+@@ -87,5 +87,9 @@
+ ## Limites connues
+ 
+-- Le build Docker exige `frontend/package-lock.json`. Il n'est pas encore présent dans cette archive. Solution préparée : lancer `bash scripts/prepare_frontend_build.sh` depuis un environnement avec accès au registre npm, ou exécuter le workflow GitHub Actions `Frontend and Docker build validation`. Le workflow génère le vrai lockfile à partir du `package.json`, exécute `npm ci`, le typecheck, le build Vite et le build Docker, puis conserve le lockfile comme artefact à examiner et à intégrer au dépôt. Le workflow ne dépend pas d'un cache npm basé sur un lockfile absent.
+-- PostgreSQL réel, sauvegarde/restauration réelle, Neon et Alpaca Paper doivent être validés dans leur environnement respectif.
+-- Ce déploiement n'autorise pas le mode Live et ne garantit aucune performance financière.
++- `frontend/package-lock.json` est maintenant présent dans la source reconstruite et versionnée. Le workflow R114 [46267512273](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46267512273) a validé `npm ci`, le contrôle TypeScript, le build Vite et la construction de l'image Docker.
++- PostgreSQL 16 et 18, migrations Alembic, tests d'intégration et vérification backup/restore ont été validés en CI isolée ([PG16/R114](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46267512273), [PG18](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46266913986)). Cela ne certifie pas une restauration d'une base de production hébergée.
++- Le lot R120 [46350103839](https://github.com/ajajatg71-spec/trader-pro-archives./actions/runs/46350103839) valide la frontière SaaS sur PostgreSQL 16 isolé jusqu'à la migration `6f120b3a2026`. L'API client reste désactivée par défaut ; le proxy, TLS, les cookies, l'origine et la livraison/rotation des secrets doivent être testés sur l'hébergement réellement choisi.
++- Les clés Alpaca Paper ne sont pas configurées dans ce lot. Le conteneur exige des variables `APCA_API_KEY_ID` et `APCA_API_SECRET_KEY` ; utiliser uniquement des clés Paper lorsqu'une connexion est expressément préparée. Commencer par les contrôles read-only. Aucun ordre n'est autorisé par cette procédure.
++- Neon Production n'a pas été modifié. Les migrations R120 ont été exécutées uniquement sur un service PostgreSQL éphémère en CI.
++- Workers déployés, observabilité persistante, alertes, runbooks, procédure de rotation des secrets et rollback hébergé restent à réaliser.
++- Ce candidat de déploiement n'autorise pas le mode Live et ne garantit aucune performance financière.

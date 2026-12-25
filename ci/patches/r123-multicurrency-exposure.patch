@@ -1,0 +1,21 @@
+--- a/research_v1/backtesting/continuous_strategy_bridge.py
++++ b/research_v1/backtesting/continuous_strategy_bridge.py
+@@ -6,7 +6,7 @@
+ """
+ from __future__ import annotations
+ from datetime import date, datetime
+-from math import isfinite
++from math import fsum, isfinite
+ from typing import Callable, Mapping, Sequence
+ from research_v1.quant.features import Features
+ from research_v1.strategies.catalog import make
+@@ -140,7 +140,9 @@
+         if previous_equity is not None:
+             returns.append(equity / previous_equity - 1 if previous_equity else 0.0)
+         previous_equity = equity
+-        gross = equity - sum(float(v) for v in engine.state["cash_by_currency"].values())
++        # Exposure uses FX-converted position marks, not native cash balances.
++        # Sum absolute values so long and short positions never offset.
++        gross = fsum(abs(float(position["base_value"])) for position in mark["positions"].values())
+         exposures.append(gross / equity if equity > 0 else 0.0)
+         if index < n - 1 and index >= warmup:

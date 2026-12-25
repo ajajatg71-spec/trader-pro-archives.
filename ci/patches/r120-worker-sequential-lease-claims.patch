@@ -1,0 +1,127 @@
+--- a/customer_email_worker.py
++++ b/customer_email_worker.py
+@@ -107,13 +107,16 @@
+     max_attempts: int = 8,
+     provider_timeout_seconds: int = DEFAULT_PROVIDER_SEND_TIMEOUT_SECONDS,
+ ) -> dict[str, int]:
+-    """Claim and deliver a batch; return counts only, never message data.
++    """Claim and deliver a bounded batch, one fresh lease at a time.
+ 
+-    The provider's enforced request deadline must remain shorter than the outbox
+-    lease so a normal timeout cannot leave a live send running after lease expiry.
++    Never pre-claim a queue of messages and then send serially: later claims
++    would consume their lease while waiting behind earlier provider calls.
++    The provider's enforced request deadline must remain shorter than each
++    message lease; provider-side idempotency handles ambiguous timeout outcomes.
+     """
+     if (
+-        not isinstance(provider_timeout_seconds, int)
++        not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100
++        or not isinstance(provider_timeout_seconds, int)
+         or isinstance(provider_timeout_seconds, bool)
+         or not 1 <= provider_timeout_seconds <= 60
+         or not isinstance(lease_seconds, int)
+@@ -121,29 +124,34 @@
+         or not 15 <= lease_seconds <= 900
+         or provider_timeout_seconds >= lease_seconds
+     ):
+-        raise ValueError("Provider timeout must be 1..60 seconds and shorter than the outbox lease")
+-    # Persist a PII-free liveness marker before touching the outbox. If the
+-    # worker crashes mid-batch, the row remains running and becomes stale.
++        raise ValueError("Invalid batch limit or provider timeout/lease configuration")
++
+     with session_factory.begin() as db:
+         record_customer_worker_heartbeat(
+             db, worker_id=worker_id, worker_name="customer_email", status="running"
+         )
+-    with session_factory.begin() as db:
+-        _set_worker_context(db, worker_id)
+-        rows = claim_customer_emails(db, worker_id=worker_id, limit=limit, lease_seconds=lease_seconds)
+-        claims = [
+-            _Claim(
++
++    counts = {"claimed": 0, "sent": 0, "retry": 0, "dead_letter": 0, "lease_lost": 0}
++    for _ in range(limit):
++        # Claim exactly one message immediately before processing it. This
++        # prevents the lease of message N+1 expiring while N is being sent.
++        with session_factory.begin() as db:
++            _set_worker_context(db, worker_id)
++            rows = claim_customer_emails(
++                db, worker_id=worker_id, limit=1, lease_seconds=lease_seconds
++            )
++            if not rows:
++                break
++            row = rows[0]
++            claim = _Claim(
+                 id=row.id, user_id=row.user_id, purpose=row.purpose,
+                 idempotency_key=row.idempotency_key,
+                 payload_ciphertext=row.payload_ciphertext, payload_nonce=row.payload_nonce,
+                 payload_key_version=row.payload_key_version, payload_fingerprint=row.payload_fingerprint,
+                 lease_token=row.lease_token,
+             )
+-            for row in rows
+-        ]
++        counts["claimed"] += 1
+ 
+-    counts = {"claimed": len(claims), "sent": 0, "retry": 0, "dead_letter": 0, "lease_lost": 0}
+-    for claim in claims:
+         try:
+             with session_factory() as db:
+                 _set_worker_context(db, worker_id)
+@@ -217,14 +225,13 @@
+                 )
+             counts["sent"] += 1
+         except Exception as exc:
+-            # Do not log or return provider/database exception details. A stale
+-            # lease means another worker owns the state transition now.
++            # A stale lease means another worker owns the state transition now.
++            # Never log or return provider/database exception details.
+             if type(exc).__name__ == "OutboxLeaseLost":
+                 counts["lease_lost"] += 1
+             else:
+                 counts["lease_lost"] += 1
+-    # Structured fields are safe counters only; no recipient, message, token,
+-    # provider response, exception text or credential enters operational logs.
++
+     _LOGGER.info(
+         "customer_email_batch_complete claimed=%d sent=%d retry=%d dead_letter=%d lease_lost=%d",
+         counts["claimed"], counts["sent"], counts["retry"], counts["dead_letter"], counts["lease_lost"],
+--- a/tests/test_r120_d3_d5_lifecycle.py
++++ b/tests/test_r120_d3_d5_lifecycle.py
+@@ -212,6 +212,36 @@
+         assert "private data" not in row.last_error_code
+ 
+ 
++def test_worker_claims_each_message_only_when_ready_to_send(session_factory):
++    client = build_client(session_factory)
++    for email in ("first-queue@example.test", "second-queue@example.test"):
++        response = client.post("/api/customer-lifecycle/signup", headers=headers(), json={
++            "email": email, "password": "VeryStrongPassword123!",
++        })
++        assert response.status_code == 202
++
++    class InspectingProvider(FakeProvider):
++        def send(self, *, to, subject, text_body, idempotency_key, timeout_seconds):
++            with session_factory() as db:
++                in_progress = db.scalars(
++                    select(CustomerEmailOutboxRecord).where(
++                        CustomerEmailOutboxRecord.status == "in_progress"
++                    )
++                ).all()
++            # The next message must not be pre-claimed while this send is active.
++            assert len(in_progress) == 1
++            super().send(to=to, subject=subject, text_body=text_body,
++                         idempotency_key=idempotency_key, timeout_seconds=timeout_seconds)
++
++    provider = InspectingProvider()
++    counts = process_customer_email_batch(
++        session_factory=session_factory, provider=provider, worker_id="worker-queue",
++        encryption_keys=AES_KEYS, limit=2,
++    )
++    assert counts == {"claimed": 2, "sent": 2, "retry": 0, "dead_letter": 0, "lease_lost": 0}
++    assert len(provider.sent) == 2
++
++
+ def test_internal_suspension_revokes_sessions_tokens_and_pending_emails(session_factory):
+     user_id = create_active_user(session_factory, "suspend@example.test")
+     with session_factory.begin() as db:

@@ -1,0 +1,140 @@
+--- a/scripts/verify_postgres_restore.py
++++ b/scripts/verify_postgres_restore.py
+@@ -3,8 +3,9 @@
+ from __future__ import annotations
+ 
+ import hashlib
+ import os
++import re
+ import sys
+ from collections.abc import Mapping
+ from typing import Any
+ 
+@@ -44,8 +45,49 @@
+ def _stable_collection(values) -> tuple[Any, ...]:
+     """Normalize unordered catalog collections without changing ordered fields."""
+     normalized = (_stable(value) for value in values)
+     return tuple(sorted(normalized, key=repr))
++
++
++_PG_STRING_LITERAL = r"'(?:''|[^'])*'"
++_PG_VARCHAR_ARRAY_ELEMENT = rf"{_PG_STRING_LITERAL}::character varying(?:::text)?"
++_PG_VARCHAR_TEXT_ARRAY = re.compile(
++    rf"ARRAY\[\s*(?P<items>{_PG_VARCHAR_ARRAY_ELEMENT}(?:\s*,\s*{_PG_VARCHAR_ARRAY_ELEMENT})*)\s*\]"
++    rf"(?P<array_cast>::text\[\])?"
++)
++
++
++def _canonicalize_check_sql(sqltext: str) -> str:
++    """Canonicalize PostgreSQL's equivalent varchar[] -> text[] cast renderings.
++
++    pg_dump/pg_restore can deparse the same binary-coercible cast either on the
++    whole literal array or on each varchar literal. Restrict normalization to
++    arrays made entirely of quoted varchar literals; preserve values, ordering,
++    names and every other SQL fragment verbatim.
++    """
++    def replace(match: re.Match[str]) -> str:
++        items = re.findall(_PG_VARCHAR_ARRAY_ELEMENT, match.group("items"))
++        if not items:
++            return match.group(0)
++        has_array_cast = bool(match.group("array_cast"))
++        if not has_array_cast and not all(item.endswith("::text") for item in items):
++            return match.group(0)
++        canonical_items = [item if item.endswith("::text") else item + "::text" for item in items]
++        return "ARRAY[" + ",".join(canonical_items) + "]"
++
++    return _PG_VARCHAR_TEXT_ARRAY.sub(replace, sqltext)
++
++
++def _stable_check_constraints(values) -> tuple[Any, ...]:
++    """Canonicalize only known equivalent cast rendering in check expressions."""
++    normalized = []
++    for constraint in values:
++        item = dict(constraint)
++        sqltext = item.get("sqltext")
++        if isinstance(sqltext, str):
++            item["sqltext"] = _canonicalize_check_sql(sqltext)
++        normalized.append(item)
++    return _stable_collection(normalized)
+ 
+ 
+ def _sequence_runtime_state(connection, inspector) -> tuple[Any, ...]:
+     """Capture last_value/is_called for every public sequence."""
+@@ -82,9 +124,9 @@
+             # order is not part of PostgreSQL schema semantics and may differ
+             # after pg_dump/pg_restore, so compare canonical sorted collections.
+             "foreign_keys": _stable_collection(inspector.get_foreign_keys(table, schema="public")),
+             "unique_constraints": _stable_collection(inspector.get_unique_constraints(table, schema="public")),
+-            "check_constraints": _stable_collection(inspector.get_check_constraints(table, schema="public")),
++            "check_constraints": _stable_check_constraints(inspector.get_check_constraints(table, schema="public")),
+             "indexes": _stable_collection(inspector.get_indexes(table, schema="public")),
+         }
+     for view in views:
+         schema["objects"][f"view:{view}"] = str(inspector.get_view_definition(view, schema="public") or "").strip()
+--- /dev/null
++++ b/tests/test_r113_restore_helpers.py
+@@ -0,0 +1,64 @@
++"""Focused regression tests for Trader Pro R113 restore-schema canonicalizers."""
++from __future__ import annotations
++
++import importlib.util
++import sys
++import unittest
++from pathlib import Path
++
++SOURCE = Path(__file__).resolve().parents[1] / "scripts" / "verify_postgres_restore.py"
++SPEC = importlib.util.spec_from_file_location("r113_verify_postgres_restore", SOURCE)
++assert SPEC is not None and SPEC.loader is not None
++MODULE = importlib.util.module_from_spec(SPEC)
++sys.modules[SPEC.name] = MODULE
++SPEC.loader.exec_module(MODULE)
++
++
++class RestoreSchemaCanonicalizerTests(unittest.TestCase):
++    def test_unordered_catalog_collections_are_canonicalized(self):
++        first = [{"name": "idx_z", "column_names": ["z"]}, {"name": "idx_a", "column_names": ["a"]}]
++        second = list(reversed(first))
++        self.assertEqual(MODULE._stable_collection(first), MODULE._stable_collection(second))
++
++    def test_object_schema_differences_identify_table_attribute(self):
++        source = {"objects": {"table:orders": {"indexes": (("name", "orders_a"), ("name", "orders_b"))}}}
++        restored = {"objects": {"table:orders": {"indexes": (("name", "orders_a"),)}}}
++        self.assertEqual(
++            MODULE._object_schema_differences(source, restored),
++            ["table:orders.indexes"],
++        )
++
++    def test_check_sql_normalizes_equivalent_varchar_array_casts(self):
++        source = "status::text = ANY (ARRAY['pending'::character varying, 'failed'::character varying]::text[])"
++        restored = "status::text = ANY (ARRAY['pending'::character varying::text, 'failed'::character varying::text])"
++        self.assertEqual(
++            MODULE._canonicalize_check_sql(source),
++            MODULE._canonicalize_check_sql(restored),
++        )
++
++    def test_check_sql_keeps_different_allowed_values_distinct(self):
++        first = "status::text = ANY (ARRAY['pending'::character varying, 'failed'::character varying]::text[])"
++        second = "status::text = ANY (ARRAY['pending'::character varying, 'cancelled'::character varying]::text[])"
++        self.assertNotEqual(
++            MODULE._canonicalize_check_sql(first),
++            MODULE._canonicalize_check_sql(second),
++        )
++
++    def test_check_sql_does_not_normalize_unrelated_array_casts(self):
++        sql = "ids = ANY (ARRAY[1, 2, 3]::integer[])"
++        self.assertEqual(MODULE._canonicalize_check_sql(sql), sql)
++
++    def test_check_constraint_diff_reports_exact_constraint(self):
++        source_item = (("name", "ck_orders_qty"), ("sqltext", "quantity > 0"))
++        restored_item = (("name", "ck_orders_qty"), ("sqltext", "quantity >= 0"))
++        source = {"objects": {"table:orders": {"check_constraints": (source_item,)}}}
++        restored = {"objects": {"table:orders": {"check_constraints": (restored_item,)}}}
++        details = MODULE._object_schema_differences(source, restored)
++        self.assertEqual(len(details), 2)
++        self.assertTrue(any("ck_orders_qty" in detail for detail in details))
++        self.assertTrue(any("quantity > 0" in detail for detail in details))
++        self.assertTrue(any("quantity >= 0" in detail for detail in details))
++
++
++if __name__ == "__main__":
++    unittest.main()
