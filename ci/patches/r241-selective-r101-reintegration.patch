@@ -105,21 +105,26 @@ diff -ruN r241_original/services/reconciliation.py r241/services/reconciliation.
 +        reader = getattr(self.repository, "get_system_safety_state", None)
 +        writer = getattr(self.repository, "transition_system_safety_state", None)
 +        pause_writer = getattr(self.repository, "set_operational_pause", None)
++        # Approval gates reject a missing, unreadable or non-READY safety state.
++        # Keep reconciliation observational when the safety singleton is absent.
++        if reader is None or writer is None:
++            return {"status": "unavailable_fail_closed", "reason": "safety controls unavailable"}
 +        try:
-+            if reader is None or writer is None:
-+                raise RuntimeError("API de transition de sécurité indisponible")
 +            state = reader()
-+            if not isinstance(state, dict):
-+                raise RuntimeError("État de sécurité illisible")
-+            if str(state.get("status")) != "READY":
-+                return {"status": "not_required"}
++        except Exception as exc:
++            return {"status": "unavailable_fail_closed", "error": type(exc).__name__}
++        if not isinstance(state, dict):
++            return {"status": "unavailable_fail_closed", "reason": "safety state unreadable"}
++        if str(state.get("status")) != "READY":
++            return {"status": "not_required"}
++        try:
 +            writer(status="RECONCILING", actor="system",
 +                   reason=f"Réconciliation non concluante ({unresolved} point(s) non résolu(s)) : {run_id}")
 +            return {"status": "demoted", "to": "RECONCILING"}
 +        except Exception as exc:
 +            report_error = type(exc).__name__
-+            # If READY cannot be withdrawn, persist the kill switch. Never swallow
-+            # a failure of both controls: the reconciliation must then fail hard.
++            # READY was positively observed. If demotion fails, persist the
++            # operational kill switch; failure of both controls must fail hard.
 +            if pause_writer is None:
 +                raise ReconciliationError(
 +                    "Impossible de retirer READY et aucune pause durable n'est disponible"
@@ -232,7 +237,7 @@ diff -ruN r241_original/tests/test_orders_router.py r241/tests/test_orders_route
 diff -ruN r241_original/tests/test_reconciliation.py r241/tests/test_reconciliation.py
 --- r241_original/tests/test_reconciliation.py	2026-12-25 00:43:41.000000000 +0000
 +++ r241/tests/test_reconciliation.py	2026-12-25 20:43:48.743413025 +0000
-@@ -57,6 +57,38 @@
+@@ -57,6 +57,46 @@
              self.assertTrue(all(run.status == "succeeded" for run in runs))
              self.assertEqual(first["reconciliation_evidence"]["status"], "succeeded")
  
@@ -267,6 +272,14 @@ diff -ruN r241_original/tests/test_reconciliation.py r241/tests/test_reconciliat
 ++        self.repo.set_operational_pause = Mock(side_effect=RuntimeError("pause unavailable"))
 ++        with self.assertRaises(ReconciliationError):
 ++            self.service.run()
+++
+++    def test_unreadable_safety_state_remains_fail_closed_without_breaking_observation(self):
+++        from unittest.mock import Mock
+++        self.repo.get_system_safety_state = Mock(side_effect=RuntimeError("safety state unavailable"))
+++        self.repo.set_operational_pause = Mock()
+++        report = self.service.run()
+++        self.assertEqual(report["safety_demotion"]["status"], "unavailable_fail_closed")
+++        self.repo.set_operational_pause.assert_not_called()
 +
      def test_missing_remote_order_is_not_marked_failed_or_retryable(self):
          report = self.service.run()
