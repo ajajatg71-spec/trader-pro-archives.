@@ -1,0 +1,49 @@
+--- a/compose.yaml
++++ b/compose.yaml
+@@ -104,6 +104,46 @@
+     security_opt:
+       - no-new-privileges:true
+ 
++  customer_email_worker:
++    # Opt-in only. No provider, database credentials or email keys are bundled.
++    profiles:
++      - customer-worker
++    build:
++      context: .
++      dockerfile: Dockerfile
++    container_name: trader-pro-customer-email-worker
++    restart: "on-failure:5"
++    init: true
++    stop_grace_period: 2m
++    depends_on:
++      postgres:
++        condition: service_healthy
++    command: ["python", "scripts/run_customer_email_worker.py"]
++    environment:
++      # Dedicated least-privilege worker role only; never DATABASE_URL/admin credentials.
++      TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_URL: ${TRADER_CUSTOMER_EMAIL_WORKER_DATABASE_URL:-}
++      TRADER_CUSTOMER_EMAIL_PROVIDER_FACTORY: ${TRADER_CUSTOMER_EMAIL_PROVIDER_FACTORY:-}
++      TRADER_CUSTOMER_EMAIL_AES_KEYRING: ${TRADER_CUSTOMER_EMAIL_AES_KEYRING:-}
++      TRADER_WORKER_INSTANCE_ID: ${TRADER_WORKER_INSTANCE_ID:-}
++      TRADER_WORKER_BATCH_LIMIT: ${TRADER_WORKER_BATCH_LIMIT:-10}
++      TRADER_WORKER_IDLE_POLL_SECONDS: ${TRADER_WORKER_IDLE_POLL_SECONDS:-5}
++      TRADER_WORKER_ERROR_BACKOFF_SECONDS: ${TRADER_WORKER_ERROR_BACKOFF_SECONDS:-15}
++      TRADER_WORKER_MAX_CONSECUTIVE_FAILURES: ${TRADER_WORKER_MAX_CONSECUTIVE_FAILURES:-5}
++      TZ: UTC
++    healthcheck:
++      test: ["CMD", "python", "scripts/probe_customer_email_worker_health.py"]
++      interval: 30s
++      timeout: 5s
++      retries: 3
++      start_period: 60s
++    read_only: true
++    tmpfs:
++      - /tmp:rw,noexec,nosuid,size=64m
++    cap_drop:
++      - ALL
++    security_opt:
++      - no-new-privileges:true
++
+ volumes:
+   trader_pro_pgdata:
+   trader_pro_state:

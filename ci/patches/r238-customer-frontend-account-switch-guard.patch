@@ -1,0 +1,56 @@
+--- a/customer_frontend/src/main.tsx
++++ b/customer_frontend/src/main.tsx
+@@ -1,4 +1,4 @@
+-import React, { useCallback, useEffect, useMemo, useState } from 'react';
++import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+ import type { FormEvent } from 'react';
+ import { createRoot } from 'react-dom/client';
+ import {
+@@ -78,6 +78,9 @@
+   const [hypotheses, setHypotheses] = useState('');
+   const [protocol, setProtocol] = useState('1.0');
+   const [researchBusy, setResearchBusy] = useState(false);
++  // Prevent a slower response for a previously selected account from
++  // overwriting the currently selected account's dashboard data.
++  const accountLoadVersion = useRef(0);
+ 
+   const selected = useMemo(() => accounts.find(item => item.id === accountId) ?? null, [accounts, accountId]);
+   const latest = equity[0] ?? null;
+@@ -97,6 +100,7 @@
+   }, [accountId]);
+ 
+   const loadAccountData = useCallback(async (id: string) => {
++    const requestVersion = ++accountLoadVersion.current;
+     if (!id) {
+       setPositions([]); setOrders([]); setEquity([]);
+       return;
+@@ -104,6 +108,9 @@
+     const [positionResult, orderResult, equityResult] = await Promise.all([
+       customerApi.positions(id), customerApi.orders(id), customerApi.equityHistory(id),
+     ]);
++    // Account switching can leave older HTTP requests in flight. Only the
++    // newest selection is allowed to publish data into the shared UI state.
++    if (requestVersion !== accountLoadVersion.current) return;
+     setPositions(positionResult.items);
+     setOrders(orderResult.items);
+     setEquity(equityResult.items);
+@@ -153,7 +160,10 @@
+         else setError(message);
+       }
+     }).finally(() => { if (active) setRefreshing(false); });
+-    return () => { active = false; };
++    return () => {
++      active = false;
++      accountLoadVersion.current += 1;
++    };
+   }, [user, accountId, loadAccountData]);
+ 
+   const login = async (email: string, password: string) => {
+@@ -173,6 +183,7 @@
+     try { await customerApi.logout(); }
+     catch (e) { setError(e instanceof Error ? e.message : 'Déconnexion impossible'); }
+     finally {
++      accountLoadVersion.current += 1;
+       setUser(null); setAccounts([]); setAccountId(''); setPositions([]); setOrders([]); setEquity([]); setFamilies([]); setBusy(false);
+     }
+   };

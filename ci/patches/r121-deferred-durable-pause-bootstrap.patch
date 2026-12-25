@@ -1,0 +1,44 @@
+--- a/app.py
++++ b/app.py
+@@ -280,13 +280,23 @@
+ 
+ app.state.readiness_probe = _readiness_probe
+ 
+-# Restore the durable operational pause before accepting requests. A database
+-# read failure aborts startup rather than silently clearing an emergency stop.
+-if DB_ORDER_REPOSITORY is not None:
+-    _durable_pause = DB_ORDER_REPOSITORY.get_operational_pause()
+-    ST["paused"] = bool(_durable_pause["paused"])
+-    if _durable_pause.get("reason"):
+-        ST["pause_reason"] = _durable_pause["reason"]
++def _restore_durable_operational_pause() -> None:
++    """Restore the PostgreSQL kill switch during ASGI startup, never at import time."""
++    if DB_ENGINE is None:
++        return
++    if DB_ORDER_REPOSITORY is None:
++        raise RuntimeError("Dépôt PostgreSQL du coupe-circuit indisponible ; démarrage refusé")
++    durable_pause = DB_ORDER_REPOSITORY.get_operational_pause()
++    if not isinstance(durable_pause, dict) or type(durable_pause.get("paused")) is not bool:
++        raise RuntimeError("État durable du coupe-circuit invalide ; démarrage refusé")
++    reason = durable_pause.get("reason")
++    if reason is not None and not isinstance(reason, str):
++        raise RuntimeError("Motif durable du coupe-circuit invalide ; démarrage refusé")
++    ST["paused"] = durable_pause["paused"]
++    if reason:
++        ST["pause_reason"] = reason[:2000]
++    else:
++        ST.pop("pause_reason", None)
+ 
+ def persist_strategy_order_status(order_id, status, **details):
+     if DB_PERSISTENCE is not None:
+@@ -802,6 +812,10 @@
+         readiness = check_database(DB_ENGINE)
+         if not readiness["reachable"]:
+             raise RuntimeError("DATABASE_URL est configurée mais PostgreSQL est inaccessible")
++        # Restore the cross-process emergency stop only after the database is
++        # reachable and during the ASGI lifespan, before the app accepts requests.
++        # Missing/unreadable state aborts startup; it is never interpreted as unpaused.
++        _restore_durable_operational_pause()
+         # Do not auto-create schema: migrations must be applied explicitly with Alembic.
+         if DB_PERSISTENCE is None:
+             raise RuntimeError("Persistance PostgreSQL indisponible")

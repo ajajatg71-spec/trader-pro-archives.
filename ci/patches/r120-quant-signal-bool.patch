@@ -1,0 +1,32 @@
+--- a/services/quantitative.py
++++ b/services/quantitative.py
+@@ -620,11 +620,8 @@
+         for name, value in normalized_signals.items():
+             if name not in scoring.W or value is None:
+                 continue
+-            try:
+-                numeric = float(value)
+-            except (TypeError, ValueError, OverflowError) as exc:
+-                raise QuantitativeError(f"Signal non numérique : {name}") from exc
+-            if not math.isfinite(numeric) or not -1.0 <= numeric <= 1.0:
++            numeric = self._finite_float(value, f"le signal {name}")
++            if not -1.0 <= numeric <= 1.0:
+                 raise QuantitativeError(f"Signal hors limites [-1, 1] : {name}")
+             normalized_signals[name] = numeric
+         snapshot = self.snapshot(closes)
+--- a/tests/test_quantitative_engine.py
++++ b/tests/test_quantitative_engine.py
+@@ -96,6 +96,13 @@
+             with self.subTest(invalid=invalid), self.assertRaises(QuantitativeError):
+                 self.engine.evaluate([10, 11, 12], {"tech": invalid}, held=False)
+ 
++    def test_evaluation_rejects_boolean_known_signals(self):
++        # bool is an int subclass in Python; accepting True here would turn a
++        # malformed upstream flag into a maximum bullish score contribution.
++        for invalid in (True, False):
++            with self.subTest(invalid=invalid), self.assertRaises(QuantitativeError):
++                self.engine.evaluate([10, 11, 12], {"tech": invalid}, held=False)
++
+     def test_unknown_signals_do_not_affect_validation_or_score(self):
+         base = self.engine.evaluate([10, 11, 12], {"tech": 0.25}, held=False)
+         extended = self.engine.evaluate(

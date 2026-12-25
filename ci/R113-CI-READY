@@ -1,0 +1,21 @@
+R113 overlay transfer complete; run disposable PostgreSQL validation only.
+Run R113 overlay after R99 PostgreSQL baseline PASS (run 14: 11 integration tests, backup/restore verified, 1025 pytest pass, 849 unittest pass). Phase 10 frontend lockfile/typecheck/Vite/Docker validation enabled in workflow.
+R99 PostgreSQL baseline PASS: run 15 (46220079497), PostgreSQL 16.16, Alembic upgrade, 11/11 PostgreSQL integration tests, pg_dump/pg_restore and complete regression suites passed. Trigger R113 overlay validation now.
+R113 retry: corrected overlay chunk source directory to ci/overlay-r113-chunks after run 3 exposed stale workflow path.
+R113 overlay assembly repaired: 19 ordered Base64 segments verified against the package source; rerun disposable PostgreSQL 16 validation after the successful R99 baseline.
+R113 retry: all 12 PostgreSQL integration tests passed; repair restore-schema comparison by canonicalizing order-insensitive inspector collections and logging exact mismatched table attributes. No schema/data checks removed.
+R113 retry: deterministic restore-schema patch context corrected; verified unified-diff hunk counts and exact overlay source; rerun isolated validation.
+R113 diagnostic retry: 12/12 PostgreSQL integration tests pass; preserve strict restore-schema comparison and report exact per-check-constraint definition differences.
+R113 retry after removing the non-applicable test-file hunk; retain only verified verifier source changes. The workflow dry-run must confirm both patch files apply before PostgreSQL validation.
+R113 follow-up: normalize only PostgreSQL's redundant ::character varying::text display cast in CHECK-constraint metadata; preserve the constraint definition and all schema/data verification.
+R113 retry: correct unified-diff hunk counts/offsets in CHECK metadata normalization patch; overlay checksum and prior 12 PostgreSQL integration tests remain unchanged.
+R113 retry: preserve strict CHECK definition comparison while canonicalizing only PostgreSQL 16's equivalent varchar[] to text[] cast deparse forms.
+R113 retry: narrow schema canonicalization hunk to the four existing inspector collection fields; normalize only redundant varchar-to-text casts.
+R113 retry: remove stale test-file hunk from restore diagnostics patch; retain bounded CHECK constraint diagnostic code only.
+R113 retry: replace cast-normalization patch with exact unified diff generated from the overlay baseline; local patch dry-run and verifier tests pass.
+R113 retry: correct unified-diff context counts in schema diagnostics patch (third and fourth hunks).
+R113 retry: restore third hunk to six context lines; the patch parser requires exact unified-diff counts.
+R113 retry: deterministic and check-canonicalization patches replaced with exact locally validated diffs against the reconstructed R113 source; patch chain dry-run and 19 verifier tests pass.
+R113 retry: correct all three patch hunk counts (determinism tests, constraint canonicalization tests, and diagnostics) after CI exposed malformed unified diffs.
+R113 retry: canonicalization patch test hunk reduced to one exact anchor line; all hunk counts verified.
+R113 retry: move restore-helper unit coverage into a new isolated test module; eliminate brittle hunks against the historical verifier test layout.

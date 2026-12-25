@@ -1,0 +1,242 @@
+--- a/db/models.py
++++ b/db/models.py
+@@ -3,6 +3,6 @@
+ import uuid
+ from decimal import Decimal
+-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, LargeBinary, Numeric, String, Text, UniqueConstraint, Uuid, func, text
++from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, LargeBinary, Numeric, String, Text, UniqueConstraint, Uuid, func, text
+ from sqlalchemy.orm import Mapped, mapped_column, relationship
+ from sqlalchemy.types import JSON
+ from .base import Base
+@@ -455,2 +455,3 @@
+     last_error_code: Mapped[str | None] = mapped_column(String(48))
++    last_worker_id: Mapped[str | None] = mapped_column(String(128))
+     __table_args__ = (
+@@ -468,2 +468,5 @@
+         CheckConstraint("(status = 'sent' AND sent_at IS NOT NULL) OR (status <> 'sent' AND sent_at IS NULL)", name="ck_customer_email_outbox_sent_state"),
++        CheckConstraint("last_error_code IS NULL OR last_error_code IN ('provider_timeout','account_not_eligible','invalid_payload','provider_error','account_transition_cancelled')", name="ck_customer_email_outbox_last_error_code"),
++        CheckConstraint("last_worker_id IS NULL OR length(last_worker_id) BETWEEN 1 AND 128", name="ck_customer_email_outbox_last_worker_id"),
++        Index("ix_customer_email_outbox_last_worker_status", "last_worker_id", "status", "available_at"),
+         Index("ix_customer_email_outbox_due", "status", "available_at", "created_at"),
+@@ -501,5 +501,54 @@
+         CheckConstraint(
+             "last_error_code IS NULL OR last_error_code IN ('batch_failed','provider_unavailable','configuration_invalid','database_unavailable')",
+             name="ck_customer_worker_heartbeat_error_code",
+         ),
+     )
++
++
++class CustomerExportJobRecord(Base):
++    """Owner-scoped D6 export lifecycle metadata; never stores plaintext or object paths."""
++    __tablename__ = "customer_export_jobs"
++    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
++    user_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
++    status: Mapped[str] = mapped_column(String(16), nullable=False, default="queued", server_default="queued")
++    schema_version: Mapped[str] = mapped_column(String(64), nullable=False)
++    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
++    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
++    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
++    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
++    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
++    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
++    object_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
++    encryption_key_version: Mapped[str | None] = mapped_column(String(64))
++    ciphertext_sha256: Mapped[str | None] = mapped_column(String(64))
++    ciphertext_size_bytes: Mapped[int | None] = mapped_column(BigInteger)
++    download_token_digest: Mapped[str | None] = mapped_column(String(64))
++    download_token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
++    download_token_consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
++    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
++    lease_owner: Mapped[str | None] = mapped_column(String(128))
++    lease_token: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
++    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
++    failure_code: Mapped[str | None] = mapped_column(String(48))
++    __table_args__ = (
++        CheckConstraint("status IN ('queued','running','ready','failed','revoked','expired')", name="ck_customer_export_jobs_status"),
++        CheckConstraint("attempt_count BETWEEN 0 AND 20", name="ck_customer_export_jobs_attempt_count"),
++        CheckConstraint("(status = 'running' AND lease_owner IS NOT NULL AND lease_token IS NOT NULL AND lease_expires_at IS NOT NULL) OR (status <> 'running' AND lease_owner IS NULL AND lease_token IS NULL AND lease_expires_at IS NULL)", name="ck_customer_export_jobs_lease_state"),
++        CheckConstraint("length(schema_version) BETWEEN 1 AND 64", name="ck_customer_export_jobs_schema_version"),
++        CheckConstraint("encryption_key_version IS NULL OR length(encryption_key_version) BETWEEN 1 AND 64", name="ck_customer_export_jobs_key_version"),
++        CheckConstraint("ciphertext_sha256 IS NULL OR length(ciphertext_sha256) = 64", name="ck_customer_export_jobs_ciphertext_hash"),
++        CheckConstraint("ciphertext_size_bytes IS NULL OR ciphertext_size_bytes > 0", name="ck_customer_export_jobs_ciphertext_size"),
++        CheckConstraint("download_token_digest IS NULL OR length(download_token_digest) = 64", name="ck_customer_export_jobs_download_digest"),
++        CheckConstraint("(download_token_digest IS NULL AND download_token_expires_at IS NULL AND download_token_consumed_at IS NULL) OR (download_token_digest IS NOT NULL AND download_token_expires_at IS NOT NULL)", name="ck_customer_export_jobs_download_token_pair"),
++        CheckConstraint("status <> 'ready' OR (object_id IS NOT NULL AND encryption_key_version IS NOT NULL AND ciphertext_sha256 IS NOT NULL AND ciphertext_size_bytes > 0 AND completed_at IS NOT NULL AND expires_at IS NOT NULL)", name="ck_customer_export_jobs_ready_artifact"),
++        CheckConstraint("failure_code IS NULL OR (status = 'failed' AND failure_code IN ('source_unavailable','export_too_large','encryption_failed','storage_unavailable','worker_failed'))", name="ck_customer_export_jobs_failure_code"),
++        CheckConstraint("(status = 'revoked' AND revoked_at IS NOT NULL) OR (status <> 'revoked' AND revoked_at IS NULL)", name="ck_customer_export_jobs_revoked_state"),
++        Index("ix_customer_export_jobs_user_status_requested", "user_id", "status", "requested_at"),
++        Index("ix_customer_export_jobs_queue", "status", "requested_at"),
++        Index("ix_customer_export_jobs_lease", "status", "lease_expires_at"),
++        Index(
++            "uq_customer_export_jobs_one_active_per_owner", "user_id", unique=True,
++            postgresql_where=text("status IN ('queued','running')"),
++            sqlite_where=text("status IN ('queued','running')"),
++        ),
++    )
+--- a/customer_email_worker.py
++++ b/customer_email_worker.py
+@@ -15,1 +15,1 @@
+-from sqlalchemy import select
++from sqlalchemy import select, text
+@@ -27,1 +27,10 @@
+ _LOGGER = logging.getLogger("trader_pro.customer_email_worker")
++
++def _set_worker_context(db, worker_id: str) -> None:
++    """Set lease identity on PostgreSQL; keep SQLite tests portable."""
++    bind = db.get_bind()
++    if getattr(getattr(bind, "dialect", None), "name", None) == "postgresql":
++        db.execute(
++            text("SELECT set_config('app.worker_id', :worker_id, true)"),
++            {"worker_id": worker_id},
++        )
+@@ -91,2 +91,3 @@
+     with session_factory.begin() as db:
+-        rows = claim_customer_emails(db, worker_id=worker_id, limit=limit, lease_seconds=lease_seconds)
++        _set_worker_context(db, worker_id)
++        rows = claim_customer_emails(db, worker_id=worker_id, limit=limit, lease_seconds=lease_seconds)
+@@ -107,6 +107,10 @@
+         try:
+             with session_factory() as db:
+-                user = db.get(UserRecord, claim.user_id)
++                _set_worker_context(db, worker_id)
++                user = db.execute(
++                    select(UserRecord.id, UserRecord.status, UserRecord.email_normalized, UserRecord.email_verified_at)
++                    .where(UserRecord.id == claim.user_id)
++                ).one_or_none()
+                 eligible = user is not None and (
+                     (claim.purpose == "email_verification" and user.status == "pending_verification")
+                     or (claim.purpose == "password_reset" and user.status == "active" and user.email_verified_at is not None)
+--- a/customer_email_worker.py
++++ b/customer_email_worker.py
+@@ -128,3 +128,4 @@
+             if not eligible or not recipient:
+                 with session_factory.begin() as db:
++                    _set_worker_context(db, worker_id)
+                     mark_customer_email_failed(
+@@ -154,3 +155,4 @@
+             except Exception:
+                 with session_factory.begin() as db:
++                    _set_worker_context(db, worker_id)
+                     mark_customer_email_failed(
+@@ -170,3 +172,4 @@
+             except Exception:
+                 with session_factory.begin() as db:
++                    _set_worker_context(db, worker_id)
+                     status = mark_customer_email_failed(
+@@ -178,2 +181,3 @@
+             with session_factory.begin() as db:
++                _set_worker_context(db, worker_id)
+                 mark_customer_email_sent(
+--- a/customer_export_archive.py
++++ b/customer_export_archive.py
+@@ -33,17 +33,32 @@
+ _FORBIDDEN_FIELD_NAMES = {
+     "password_hash", "broker_credentials", "user_sessions", "customer_action_tokens",
+     "customer_email_outbox", "auth_attempts", "operator_totp_state", "system_safety_state",
+     "raw_payload", "pending_payload", "api_key", "api_secret", "secret_key",
++    "database_url", "connection_string",
+ }
+ 
++_FORBIDDEN_FIELD_FRAGMENTS = (
++    "password", "secret", "credential", "token", "privatekey", "signingkey",
++    "authorization", "cookie", "csrf", "totp", "mfa",
++)
++
++
++def _normalized_field_name(value: str) -> str:
++    """Normalize key spelling so camelCase and punctuation cannot bypass checks."""
++    return re.sub(r"[^a-z0-9]", "", value.lower())
++
++
++_FORBIDDEN_NORMALIZED_NAMES = {_normalized_field_name(name) for name in _FORBIDDEN_FIELD_NAMES}
+ 
+ def _reject_forbidden_fields(value: Any) -> None:
+     """Reject secret-bearing keys anywhere in the export payload."""
+     if isinstance(value, Mapping):
+         for key, child in value.items():
+-            if isinstance(key, str) and key.lower() in _FORBIDDEN_FIELD_NAMES:
+-                raise CustomerExportArchiveError("Export payload contains a forbidden security field")
++            if isinstance(key, str):
++                normalized = _normalized_field_name(key)
++                if normalized in _FORBIDDEN_NORMALIZED_NAMES or any(fragment in normalized for fragment in _FORBIDDEN_FIELD_FRAGMENTS):
++                    raise CustomerExportArchiveError("Export payload contains a forbidden security field")
+             _reject_forbidden_fields(child)
+     elif isinstance(value, (list, tuple)):
+         for child in value:
+             _reject_forbidden_fields(child)
+--- /dev/null
++++ b/customer_email_worker_supervisor.py
+@@ -0,0 +1,73 @@
++"""Signal adapter for a supervisor-managed customer email worker process.
++
++The hosting platform owns restart policy. This adapter only turns SIGTERM and
++SIGINT into a graceful stop request and requires an orchestrator-supplied,
++non-personal instance identifier.
++"""
++from __future__ import annotations
++
++from contextlib import contextmanager
++import os
++import re
++import signal
++from threading import Event, current_thread, main_thread
++from typing import Iterator, Mapping
++
++from customer_email_worker import CustomerEmailProvider
++from customer_email_worker_runtime import (
++    WorkerLoopSettings,
++    run_customer_email_worker_loop,
++)
++
++_WORKER_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
++
++
++def resolve_worker_instance_id(env: Mapping[str, str] | None = None) -> str:
++    """Require a stable technical instance ID from the process orchestrator."""
++    source = os.environ if env is None else env
++    value = source.get("TRADER_WORKER_INSTANCE_ID", "")
++    if not isinstance(value, str) or not _WORKER_ID_RE.fullmatch(value) or "@" in value:
++        raise ValueError("TRADER_WORKER_INSTANCE_ID must be a non-personal stable identifier")
++    return value
++
++
++@contextmanager
++def worker_signal_stop_event() -> Iterator[Event]:
++    """Translate SIGTERM/SIGINT into the loop's cooperative stop event."""
++    if current_thread() is not main_thread():
++        raise RuntimeError("Worker signal handlers must be installed by the main process thread")
++
++    stop_event = Event()
++    previous_handlers = {}
++
++    def request_stop(_signum, _frame) -> None:
++        stop_event.set()
++
++    try:
++        for signum in (signal.SIGTERM, signal.SIGINT):
++            previous_handlers[signum] = signal.signal(signum, request_stop)
++        yield stop_event
++    finally:
++        for signum, previous_handler in previous_handlers.items():
++            signal.signal(signum, previous_handler)
++
++
++def run_supervised_customer_email_worker(
++    *,
++    session_factory,
++    provider: CustomerEmailProvider,
++    encryption_keys: Mapping[str, bytes],
++    env: Mapping[str, str] | None = None,
++    settings: WorkerLoopSettings = WorkerLoopSettings(),
++) -> dict[str, int]:
++    """Run until SIGTERM/SIGINT; the external supervisor owns restart policy."""
++    worker_id = resolve_worker_instance_id(env)
++    with worker_signal_stop_event() as stop_event:
++        return run_customer_email_worker_loop(
++            session_factory=session_factory,
++            provider=provider,
++            worker_id=worker_id,
++            encryption_keys=encryption_keys,
++            stop_event=stop_event,
++            settings=settings,
++        )

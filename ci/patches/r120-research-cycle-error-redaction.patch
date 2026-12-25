@@ -1,0 +1,14 @@
+--- a/research_v1/strategies/cycle.py
++++ b/research_v1/strategies/cycle.py
+@@ -79,7 +79,13 @@
+         try:
+             raw = list(make(d["kind"], name, d["params"], d["universe"]).evaluate(Context(now, {s: data[s] for s in d["universe"] if s in data}, pos, eq)))
+         except Exception as e:
+-            m["errors"] += 1; errors.append({"strategy": name, "error": f"{type(e).__name__}: {e}"}); continue
++            # Keep diagnostics useful without returning provider/DB/secret-bearing
++            # exception messages to callers of the research cycle.
++            m["errors"] += 1
++            errors.append({"strategy": name, "error": "Erreur interne de stratégie",
++                           "error_code": "STRATEGY_INTERNAL_ERROR",
++                           "error_type": type(e).__name__})
++            continue

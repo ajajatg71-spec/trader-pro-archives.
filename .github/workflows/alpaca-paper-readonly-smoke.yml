@@ -1,0 +1,86 @@
+name: Trader Pro Alpaca Paper Read-only Smoke
+
+on:
+  # Manual only: run against the exact successful R120 source, or reuse its
+  # artifact only when the sole later change is this workflow file.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  alpaca-paper-readonly:
+    name: Verify Trader Pro Alpaca Paper connectivity without trading
+    if: github.ref == 'refs/heads/ci/r120-saas-readiness'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the selected validation ref
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download a checksum-verified R120 source artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          response="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/r120-saas-inventory.yml/runs?branch=${GITHUB_REF_NAME}&status=completed&per_page=20")"
+          run_json="$(printf '%s' "$response" | jq -c '[.workflow_runs[] | select(.conclusion == "success")][0] // empty')"
+          run_id="$(printf '%s' "$run_json" | jq -r '.id // empty')"
+          run_sha="$(printf '%s' "$run_json" | jq -r '.head_sha // empty')"
+          if [[ -z "$run_id" || -z "$run_sha" ]]; then
+            echo "::error::No successful R120 source artifact is available for this branch."
+            exit 1
+          fi
+
+          # Reuse an older source artifact only if every intervening commit
+          # changed this workflow alone. Any application or payload change
+          # requires a fresh successful R120 reconstruction.
+          comparison="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${run_sha}...${GITHUB_SHA}")"
+          if [[ "$(printf '%s' "$comparison" | jq -r '.too_large // false')" == "true" \
+             || "$(printf '%s' "$comparison" | jq -r '.files | type')" != "array" ]]; then
+            echo "::error::Cannot verify source-artifact ancestry and changed paths."
+            exit 1
+          fi
+          unsafe_paths="$(printf '%s' "$comparison" | jq -r '.files[]?.filename | select(. != ".github/workflows/alpaca-paper-readonly-smoke.yml")')"
+          if [[ -n "$unsafe_paths" ]]; then
+            echo "::error::The successful R120 artifact is stale for this source revision."
+            exit 1
+          fi
+
+          artifact_dir="$RUNNER_TEMP/r120-source-artifact"
+          source_dir="$RUNNER_TEMP/trader-pro-source"
+          mkdir -p "$artifact_dir" "$source_dir"
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" \
+            --name trader-pro-r120-complete-source-pg18 --dir "$artifact_dir"
+          test -s "$artifact_dir/r120-complete-source.tar.gz"
+          test -s "$artifact_dir/r120-complete-source.tar.gz.sha256"
+          (
+            cd "$artifact_dir"
+            sha256sum --check r120-complete-source.tar.gz.sha256
+          )
+          tar -xzf "$artifact_dir/r120-complete-source.tar.gz" -C "$source_dir"
+          test -s "$source_dir/scripts/verify_alpaca_paper_readonly.py"
+          test -s "$source_dir/requirements.txt"
+          echo "TRADER_PRO_SOURCE=$source_dir" >> "$GITHUB_ENV"
+
+      - name: Install the pinned Trader Pro runtime dependencies
+        run: python -m pip install --disable-pip-version-check -r "$TRADER_PRO_SOURCE/requirements.txt"
+
+      - name: Read-only Alpaca Paper API smoke test through Trader Pro broker adapter
+        env:
+          BROKER: alpaca
+          ALPACA_BASE_URL: https://paper-api.alpaca.markets
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+        run: |
+          cd "$TRADER_PRO_SOURCE"
+          python scripts/verify_alpaca_paper_readonly.py

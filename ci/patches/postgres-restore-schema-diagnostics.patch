@@ -1,0 +1,38 @@
+--- a/scripts/verify_postgres_restore.py
++++ b/scripts/verify_postgres_restore.py
+@@ -187,7 +187,9 @@
+ 
+ 
+ def _object_schema_differences(source: dict[str, Any], restored: dict[str, Any]) -> list[str]:
+-    """Report table-level schema attributes that differ, without exposing row data."""
++    """Report exact logical schema paths and bounded details for constraint mismatches."""
++    from collections import Counter
++
+     differences: list[str] = []
+     source_objects = source.get("objects", {})
+     restored_objects = restored.get("objects", {})
+@@ -198,8 +200,24 @@
+             differences.append(object_name)
+             continue
+         for attribute in sorted(set(left) | set(right)):
+-            if left.get(attribute) != right.get(attribute):
++            left_value = left.get(attribute)
++            right_value = right.get(attribute)
++            if left_value == right_value:
++                continue
++            if attribute == "check_constraints":
++                left_counts = Counter(left_value or ())
++                right_counts = Counter(right_value or ())
++                for item in sorted(set(left_counts) | set(right_counts), key=repr):
++                    if left_counts[item] != right_counts[item]:
++                        rendered = repr(item)
++                        if len(rendered) > 240:
++                            rendered = rendered[:237] + "..."
++                        differences.append(
++                            f"{object_name}.{attribute}: source_count={left_counts[item]}, "
++                            f"restored_count={right_counts[item]}, item={rendered}"
++                        )
++            else:
+                 differences.append(f"{object_name}.{attribute}")
+     return differences
+ 

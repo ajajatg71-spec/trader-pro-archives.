@@ -1,0 +1,27 @@
+--- a/customer_host_boundary.py
++++ b/customer_host_boundary.py
+@@ -17,1 +17,0 @@
+-    "/assets/",
+--- a/tests/test_r120_customer_host_boundary.py
++++ b/tests/test_r120_customer_host_boundary.py
+@@ -34,1 +34,1 @@
+-        "/assets/app.js", "/customer-assets/assets/customer.js", "/", "/manifest.webmanifest", "/sw.js",
++        "/customer-assets/assets/customer.js", "/", "/manifest.webmanifest", "/sw.js",
+@@ -41,1 +41,1 @@
+-        "/login", "/api/login", "/api/orders",
++        "/login", "/api/login", "/api/orders", "/assets/app.js",
+--- a/tests/test_r215_customer_frontend.py
++++ b/tests/test_r215_customer_frontend.py
+@@ -24,8 +24,10 @@
+-        return root, login, legacy
++            legacy_asset = await client.get("/assets/app.js")
++        return root, login, legacy, legacy_asset
+ 
+-    root, login, legacy = asyncio.run(request_paths())
++    root, login, legacy, legacy_asset = asyncio.run(request_paths())
+     assert root.status_code == 200
+     assert "Customer shell" in root.text
+     assert root.headers.get("cache-control") == "no-store"
+     assert login.status_code == 404
+     assert legacy.status_code == 404
++    assert legacy_asset.status_code == 404

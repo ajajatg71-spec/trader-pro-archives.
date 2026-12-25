@@ -1,0 +1,136 @@
+--- a/customer_paper_reconciliation.py
++++ b/customer_paper_reconciliation.py
+@@ -13,6 +13,18 @@
+ 
+ _CENT = Decimal("0.01")
+ _FEE_ACTIVITY_TYPES = frozenset({"FEE", "CFEE", "DIVFEE", "TAF", "REGFEE", "ORFEE"})
++# Only activity classes with an explicitly cash-denominated ledger effect may
++# enter the cash bridge. Security transfers and corporate actions must be
++# reconstructed against positions before a complete reconciliation is possible.
++_CASH_ACTIVITY_TYPES = frozenset({
++    "TRANS", "ACATC", "CSD", "CSW", "DIV", "DIVCGL", "DIVCGS", "DIVFEE",
++    "DIVFT", "DIVNRA", "DIVROC", "DIVTW", "DIVTXEX", "FEE", "CFEE",
++    "INT", "INTNRA", "INTTW", "JNL", "JNLC", "PTC", "PTR",
++})
++_POSITION_ACTIVITY_TYPES = frozenset({
++    "ACATS", "JNLS", "MA", "NC", "OPASN", "OPCA", "OPCSH", "OPEXC",
++    "OPEXP", "OPTRD", "REORG", "SPIN", "SPLIT", "FOPT",
++})
+ 
+ 
+ def _amount(value: Any, *, field: str) -> Decimal:
+@@ -151,6 +163,8 @@
+ 
+     non_trade_net = Decimal("0")
+     fee_activity_net = Decimal("0")
++    unsupported_activity_count = 0
++    position_activity_count = 0
+     activity_ids: set[str] = set()
+     for activity in activities:
+         if not isinstance(activity, dict):
+@@ -164,14 +178,25 @@
+         if activity_type == "FILL":
+             fill_activity_ids.add(activity_id)
+             fill_activity_by_id[activity_id] = activity
+-        else:
++        elif activity_type in _CASH_ACTIVITY_TYPES:
+             if activity.get("net_amount") in (None, ""):
+-                unresolved.append("non_trade_activity_amount_missing")
++                unresolved.append("cash_activity_amount_missing")
+                 continue
+-            net_amount = _amount(activity["net_amount"], field="non-trade activity amount")
++            net_amount = _amount(activity["net_amount"], field="cash activity amount")
+             non_trade_net += net_amount
+             if activity_type in _FEE_ACTIVITY_TYPES:
+                 fee_activity_net += net_amount
++        elif activity_type in _POSITION_ACTIVITY_TYPES:
++            # Never mistake a zero/missing cash amount for a fully accounted
++            # stock transfer, split, merger, option event or reorganization.
++            position_activity_count += 1
++            unsupported_activity_count += 1
++            unresolved.append("position_lifecycle_activity_unreconciled")
++        else:
++            unsupported_activity_count += 1
++            unresolved.append("unsupported_activity_type")
++            if activity.get("net_amount") in (None, ""):
++                unresolved.append("non_trade_activity_amount_missing")
+ 
+     if fill_activity_ids != fill_ids:
+         unresolved.append("fill_activity_feed_mismatch")
+@@ -210,8 +235,11 @@
+         unresolved.append("opening_cash_baseline_unavailable")
+     else:
+         opening_cash = _amount(opening_cash_baseline, field="opening cash baseline")
+-        cash_flow_delta = opening_cash + trade_cash_flow + non_trade_net - cash
+-        if not _close(opening_cash + trade_cash_flow + non_trade_net, cash):
++        # Execution fees reported on FILL records are not necessarily repeated
++        # as standalone fee activities, so subtract them exactly once here.
++        expected_cash = opening_cash + trade_cash_flow + non_trade_net - fill_fees
++        cash_flow_delta = expected_cash - cash
++        if not _close(expected_cash, cash):
+             unresolved.append("cash_activity_bridge_mismatch")
+     if not position_lifecycle_certified:
+         unresolved.append("position_lifecycle_not_certified")
+@@ -238,5 +266,7 @@
+         "cash_activity_bridge_delta": str(cash_flow_delta) if cash_flow_delta is not None else None,
+         "fill_fees": str(fill_fees),
+         "fee_activity_net_amount": str(fee_activity_net),
++        "position_lifecycle_activities_seen": position_activity_count,
++        "unsupported_activities_seen": unsupported_activity_count,
+         "positions_seen": len(position_symbols),
+     }
+--- a/tests/test_customer_paper_reconciliation.py
++++ b/tests/test_customer_paper_reconciliation.py
+@@ -25,6 +25,7 @@
+ FILLS = [{
+     "id": "fill-1", "order_id": "order-1", "symbol": "AAPL",
+     "side": "buy", "qty": "2", "price": "200.25", "fee": "0.01",
++    "time": "2026-12-14T20:01:00Z",
+ }]
+ ACTIVITIES = [
+     {"id": "fill-1", "activity_type": "FILL", "order_id": "order-1",
+@@ -153,3 +154,44 @@
+     )
+     with pytest.raises(CustomerBrokerCredentialError, match="safety limit"):
+         broker.activities(pages=1)
++
++
++@pytest.mark.parametrize("activity_type", ["ACATS", "JNLS", "MA", "NC", "OPASN", "OPCA", "OPCSH", "OPEXC", "OPEXP", "OPTRD", "REORG", "SPIN", "SPLIT", "FOPT"])
++def test_position_lifecycle_activity_is_never_counted_as_cash_only(activity_type):
++    activity = {"id": "corporate-1", "activity_type": activity_type, "net_amount": "0"}
++    result = reconcile_customer_paper_snapshot(
++        account=ACCOUNT, positions=POSITIONS, orders=ORDERS, fills=FILLS,
++        activities=[*ACTIVITIES, activity], opening_cash_baseline="5500.00",
++        activity_history_closed=True, activity_watermark_closed=True,
++        account_stable=True, position_lifecycle_certified=False,
++    )
++    assert result["position_lifecycle_activities_seen"] == 1
++    assert "position_lifecycle_activity_unreconciled" in result["unresolved_reasons"]
++    assert result["reconciliation_complete"] is False
++
++
++def test_unknown_activity_type_is_not_silently_added_to_cash_bridge():
++    activity = {"id": "unknown-1", "activity_type": "MISC", "net_amount": "125.00"}
++    result = reconcile_customer_paper_snapshot(
++        account=ACCOUNT, positions=POSITIONS, orders=ORDERS, fills=FILLS,
++        activities=[*ACTIVITIES, activity], opening_cash_baseline="5500.00",
++        activity_history_closed=True, activity_watermark_closed=True,
++        account_stable=True, position_lifecycle_certified=True,
++    )
++    assert "unsupported_activity_type" in result["unresolved_reasons"]
++    assert result["non_trade_activity_net_amount"] == "1.23"
++    assert result["unsupported_activities_seen"] == 1
++    assert result["reconciliation_complete"] is False
++
++
++def test_cash_activity_types_are_included_in_cash_bridge():
++    activity = {"id": "deposit-1", "activity_type": "CSD", "net_amount": "25.00"}
++    result = reconcile_customer_paper_snapshot(
++        account=ACCOUNT, positions=POSITIONS, orders=ORDERS, fills=FILLS,
++        activities=[*ACTIVITIES, activity], opening_cash_baseline="5874.28",
++        activity_history_closed=True, activity_watermark_closed=True,
++        account_stable=True, position_lifecycle_certified=True,
++    )
++    assert result["non_trade_activity_net_amount"] == "26.23"
++    assert "cash_activity_bridge_mismatch" not in result["unresolved_reasons"]
++    assert result["reconciliation_complete"] is True

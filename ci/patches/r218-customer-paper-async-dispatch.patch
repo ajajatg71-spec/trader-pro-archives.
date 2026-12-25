@@ -1,0 +1,108 @@
+--- a/routers/customer_api_v1.py
++++ b/routers/customer_api_v1.py
+@@ -129,7 +129,7 @@
+     client_ip,
+     auth_session_factory=None,
+     paper_credential_service=None,
+-    paper_sync_service=None,
++    paper_sync_dispatcher=None,
+ ) -> APIRouter:
+     """Construct an isolated customer router; caller must not mount pre-B2-E.
+ 
+@@ -137,7 +137,7 @@
+     limiter fails closed. Production wiring must use the PostgreSQL-backed
+     limiter, never the deterministic test callback.
+     """
+-    if (paper_credential_service is None) != (paper_sync_service is None):
++    if (paper_credential_service is None) != (paper_sync_dispatcher is None):
+         raise ValueError("Customer Paper services must be injected together")
+     router = APIRouter(prefix="/api/customer/v1", tags=["customer-api-v1"])
+     configured_origin = normalize_customer_origin(customer_origin)
+@@ -357,7 +357,7 @@
+     # R218: Paper provisioning and synchronization are mounted only when the
+     # trusted control-plane services are explicitly injected by deployment.
+     # The customer runtime DB role is never used to read credential envelopes.
+-    if paper_credential_service is not None and paper_sync_service is not None:
++    if paper_credential_service is not None and paper_sync_dispatcher is not None:
+         @router.post("/accounts/{account_id}/paper-credentials", status_code=status.HTTP_202_ACCEPTED)
+         def provision_paper_credentials(
+             account_id: str,
+@@ -416,19 +416,14 @@
+             except Exception as exc:
+                 raise HTTPException(503, "Service CSRF indisponible") from exc
+             try:
+-                result = paper_sync_service.sync_account(
++                result = paper_sync_dispatcher.enqueue_sync(
+                     trading_account_id=context.trading_account_id,
+                 )
+-                if not isinstance(result, dict) or result.get("status") != "succeeded":
+-                    raise RuntimeError("Unexpected Paper synchronization result")
+-                return {
+-                    "status": "accepted",
+-                    "captured_at": result.get("captured_at"),
+-                    "positions_saved": result.get("positions_saved", 0),
+-                    "orders_seen": result.get("orders_seen", 0),
+-                    "fills_seen": result.get("fills_seen", 0),
+-                    "reconciliation_complete": False,
+-                }
++                if (not isinstance(result, dict) or result.get("status") != "accepted"
++                        or not isinstance(result.get("job_id"), str) or not result["job_id"].strip()):
++                    raise RuntimeError("Unexpected Paper synchronization enqueue result")
++                return {"status": "accepted", "job_id": result["job_id"],
++                        "reconciliation_complete": False}
+             except Exception:
+                 raise HTTPException(503, "Synchronisation Paper indisponible") from None
+ 
+--- a/tests/test_r120_b2_d_customer_api.py
++++ b/tests/test_r120_b2_d_customer_api.py
+@@ -337,17 +337,16 @@
+             return {"status": "active"}
+ 
+     class SyncService:
+-        def sync_account(self, **kwargs):
+-            return {"status": "succeeded", "captured_at": "2026-12-15T12:00:00+00:00",
+-                    "positions_saved": 1, "orders_seen": 2, "fills_seen": 1,
+-                    "reconciliation_complete": False}
++        def enqueue_sync(self, **kwargs):
++            self.calls.append(kwargs)
++            return {"status": "accepted", "job_id": "paper-sync-job-001"}
+ 
+     credentials = CredentialService()
+     client_a.app.include_router(create_customer_api_v1_router(
+         session_factory=factory, auth_session_factory=factory,
+         customer_origin=ORIGIN, reserve_api_attempt=lambda key, **kwargs: True,
+         client_ip=lambda request: request.client.host if request.client else "?",
+-        paper_credential_service=credentials, paper_sync_service=SyncService(),
++        paper_credential_service=credentials, paper_sync_dispatcher=SyncService(),
+     ))
+     payload = {"provider_account_id": "paper-provider-001", "api_key_id": "PKTEST-API-KEY-001",
+                "api_secret_key": "TEST-SECRET-KEY-001"}
+@@ -385,18 +384,16 @@
+ 
+     class SyncService:
+         calls = []
+-        def sync_account(self, **kwargs):
++        def enqueue_sync(self, **kwargs):
+             self.calls.append(kwargs)
+-            return {"status": "succeeded", "captured_at": "2026-12-15T12:00:00+00:00",
+-                    "positions_saved": 1, "orders_seen": 2, "fills_seen": 1,
+-                    "reconciliation_complete": False}
++            return {"status": "accepted", "job_id": "paper-sync-job-001"}
+ 
+     sync = SyncService()
+     client_a.app.include_router(create_customer_api_v1_router(
+         session_factory=factory, auth_session_factory=factory,
+         customer_origin=ORIGIN, reserve_api_attempt=lambda key, **kwargs: True,
+         client_ip=lambda request: request.client.host if request.client else "?",
+-        paper_credential_service=CredentialService(), paper_sync_service=sync,
++        paper_credential_service=CredentialService(), paper_sync_dispatcher=sync,
+     ))
+     missing_csrf = client_a.post(
+         f"/api/customer/v1/accounts/{ids['account_a']}/sync", json={}, headers={"Origin": ORIGIN},
+@@ -416,5 +413,5 @@
+         headers={"Origin": ORIGIN, "X-CSRF-Token": csrf_a},
+     )
+     assert accepted.status_code == 202
+-    assert accepted.json()["reconciliation_complete"] is False
++    assert accepted.json() == {"status": "accepted", "job_id": "paper-sync-job-001", "reconciliation_complete": False}
+     assert sync.calls == [{"trading_account_id": uuid.UUID(ids["account_a"])}]

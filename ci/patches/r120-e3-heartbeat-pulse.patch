@@ -1,0 +1,117 @@
+--- a/customer_worker_heartbeat.py
++++ b/customer_worker_heartbeat.py
+@@ -67,11 +67,12 @@
+         )
+         db.add(row)
+     else:
++        was_running = row.status == "running"
+         row.worker_name = worker_name
+         row.status = status
+         row.last_heartbeat_at = instant
+         row.updated_at = instant
+-        if status == "running":
++        if status == "running" and not was_running:
+             row.last_started_at = instant
+     if status in {"idle", "stopped", "failed"}:
+         row.last_completed_at = instant
+--- a/customer_email_worker.py
++++ b/customer_email_worker.py
+@@ -5,8 +5,10 @@
+ """
+ from __future__ import annotations
+ 
++from contextlib import contextmanager
+ from dataclasses import dataclass
+-from typing import Mapping, Protocol
++from threading import Event, Thread
++from typing import Iterator, Mapping, Protocol
+ import logging
+ import uuid
+ 
+@@ -23,6 +25,33 @@
+ from db.models import CustomerEmailOutboxRecord, UserRecord
+ 
+ _LOGGER = logging.getLogger("trader_pro.customer_email_worker")
++
++
++@contextmanager
++def _heartbeat_pulse(*, session_factory, worker_id: str, interval_seconds: float = 30.0) -> Iterator[None]:
++    """Keep the worker liveness timestamp fresh while a provider call blocks."""
++    if not isinstance(interval_seconds, (int, float)) or isinstance(interval_seconds, bool) or interval_seconds <= 0 or interval_seconds > 300:
++        raise ValueError("Invalid worker heartbeat interval")
++    stop = Event()
++
++    def pulse() -> None:
++        while not stop.wait(interval_seconds):
++            try:
++                with session_factory.begin() as db:
++                    record_customer_worker_heartbeat(
++                        db, worker_id=worker_id, worker_name="customer_email", status="running"
++                    )
++            except Exception:
++                # Never log exception text from database/provider infrastructure.
++                _LOGGER.warning("customer_email_worker_heartbeat_pulse_failed")
++
++    thread = Thread(target=pulse, name="customer-email-heartbeat", daemon=True)
++    thread.start()
++    try:
++        yield
++    finally:
++        stop.set()
++        thread.join(timeout=min(interval_seconds + 1.0, 10.0))
+ 
+ 
+ class CustomerEmailProvider(Protocol):
+@@ -118,10 +147,11 @@
+                 continue
+ 
+             try:
+-                provider.send(
+-                    to=payload["to"], subject=payload["subject"], text_body=payload["text_body"],
+-                    idempotency_key=claim.idempotency_key,
+-                )
++                with _heartbeat_pulse(session_factory=session_factory, worker_id=worker_id):
++                    provider.send(
++                        to=payload["to"], subject=payload["subject"], text_body=payload["text_body"],
++                        idempotency_key=claim.idempotency_key,
++                    )
+             except Exception:
+                 with session_factory.begin() as db:
+                     status = mark_customer_email_failed(
+--- a/tests/test_r120_e3_worker_heartbeat.py
++++ b/tests/test_r120_e3_worker_heartbeat.py
+@@ -129,3 +129,34 @@
+                 last_error_code="unsafe raw exception",
+             ))
+             db.flush()
++
++
++def test_heartbeat_pulse_refreshes_liveness_without_restarting_worker(monkeypatch):
++    import time
++    from sqlalchemy.orm import sessionmaker
++    from sqlalchemy.pool import StaticPool
++    from customer_email_worker import _heartbeat_pulse
++
++    engine = create_engine(
++        "sqlite+pysqlite:///:memory:",
++        connect_args={"check_same_thread": False},
++        poolclass=StaticPool,
++    )
++    CustomerWorkerHeartbeatRecord.__table__.create(engine)
++    factory = sessionmaker(bind=engine, expire_on_commit=False)
++    first = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
++    with factory.begin() as db:
++        record_customer_worker_heartbeat(db, worker_id="slow-provider-worker", status="running", now=first)
++    with factory() as db:
++        started_before = db.get(CustomerWorkerHeartbeatRecord, "slow-provider-worker").last_started_at
++        heartbeat_before = db.get(CustomerWorkerHeartbeatRecord, "slow-provider-worker").last_heartbeat_at
++
++    with _heartbeat_pulse(session_factory=factory, worker_id="slow-provider-worker", interval_seconds=0.01):
++        time.sleep(0.06)
++
++    with factory() as db:
++        row = db.get(CustomerWorkerHeartbeatRecord, "slow-provider-worker")
++        assert row.last_heartbeat_at > heartbeat_before
++        assert row.last_started_at == started_before
++        assert row.status == "running"
++    engine.dispose()

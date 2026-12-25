@@ -1,0 +1,42 @@
+--- a/routers/authentication.py
++++ b/routers/authentication.py
+@@ -1,6 +1,7 @@
+ """Authentication endpoints wired through injected application services."""
+ from fastapi import APIRouter, Depends, HTTPException, Request
+ from fastapi.responses import JSONResponse
++import security
+ from pydantic import BaseModel
+ import hashlib
+ import secrets
+@@ -41,6 +42,9 @@
+ 
+     @router.post("/api/login")
+     def login(body: LoginRequest, request: Request):
++        # Never accept credentials over plaintext HTTP, including the login route.
++        if not security.is_https(request):
++            raise HTTPException(400, "HTTPS requis")
+         if request.headers.get("x-trader") != "1":
+             raise HTTPException(403, "Requête refusée")
+         ip, now = client_ip(request), time.time()
+--- a/tests/test_auth_router.py
++++ b/tests/test_auth_router.py
+@@ -51,6 +51,19 @@
+     def test_login_page_keeps_existing_content(self):
+         self.assertEqual(self.endpoints["/login"](), "existing-login-page")
+ 
++    def test_login_rejects_plaintext_http_before_rate_limit_or_password_check(self):
++        from routers.authentication import LoginRequest
++        request = Request({"type": "http", "method": "POST", "path": "/api/login",
++                           "headers": [(b"x-trader", b"1")], "query_string": b"",
++                           "server": ("test", 80), "client": ("127.0.0.1", 1234),
++                           "scheme": "http"})
++        with self.assertRaises(HTTPException) as ctx:
++            self.endpoints["/api/login"](
++                LoginRequest(password="a-long-test-password", code="123456"), request
++            )
++        self.assertEqual(ctx.exception.status_code, 400)
++        self.assertEqual(self.reserved_keys, [])
++
+     def test_login_rejects_missing_csrf_header(self):
+         from routers.authentication import LoginRequest
+         with self.assertRaises(HTTPException) as ctx:

@@ -1,0 +1,68 @@
+--- a/scripts/verify_postgres_restore.py
++++ b/scripts/verify_postgres_restore.py
+@@ -39,6 +39,12 @@
+     return str(value)
+ 
+ 
++
++
++def _stable_collection(values) -> tuple[Any, ...]:
++    """Normalize unordered catalog collections without changing ordered fields."""
++    normalized = (_stable(value) for value in values)
++    return tuple(sorted(normalized, key=repr))
+ 
+ 
+ def _sequence_runtime_state(connection, inspector) -> tuple[Any, ...]:
+@@ -72,10 +78,13 @@
+                 for column in inspector.get_columns(table, schema="public")
+             ]),
+             "primary_key": _stable(inspector.get_pk_constraint(table, schema="public")),
+-            "foreign_keys": _stable(inspector.get_foreign_keys(table, schema="public")),
+-            "unique_constraints": _stable(inspector.get_unique_constraints(table, schema="public")),
+-            "check_constraints": _stable(inspector.get_check_constraints(table, schema="public")),
+-            "indexes": _stable(inspector.get_indexes(table, schema="public")),
++            # These inspector calls return independent catalog objects. Their
++            # order is not part of PostgreSQL schema semantics and may differ
++            # after pg_dump/pg_restore, so compare canonical sorted collections.
++            "foreign_keys": _stable_collection(inspector.get_foreign_keys(table, schema="public")),
++            "unique_constraints": _stable_collection(inspector.get_unique_constraints(table, schema="public")),
++            "check_constraints": _stable_collection(inspector.get_check_constraints(table, schema="public")),
++            "indexes": _stable_collection(inspector.get_indexes(table, schema="public")),
+         }
+     for view in views:
+         schema["objects"][f"view:{view}"] = str(inspector.get_view_definition(view, schema="public") or "").strip()
+@@ -177,6 +186,23 @@
+     return differences
+ 
+ 
++def _object_schema_differences(source: dict[str, Any], restored: dict[str, Any]) -> list[str]:
++    """Report table-level schema attributes that differ, without exposing row data."""
++    differences: list[str] = []
++    source_objects = source.get("objects", {})
++    restored_objects = restored.get("objects", {})
++    for object_name in sorted(set(source_objects) | set(restored_objects)):
++        left = source_objects.get(object_name)
++        right = restored_objects.get(object_name)
++        if left is None or right is None:
++            differences.append(object_name)
++            continue
++        for attribute in sorted(set(left) | set(right)):
++            if left.get(attribute) != right.get(attribute):
++                differences.append(f"{object_name}.{attribute}")
++    return differences
++
++
+ def _data_differences(source: dict[str, str], restored: dict[str, str]) -> dict[str, tuple[str | None, str | None]]:
+     """Return per-table content fingerprint mismatches, including missing tables."""
+     return {
+@@ -200,7 +226,9 @@
+     restored_schema, restored_counts, restored_fingerprints, restored_versions = _snapshot(restore_url)
+     differences = _schema_differences(source_schema, restored_schema)
+     if differences:
+-        raise RuntimeError(f"Schéma logique différent après restauration; composants={differences}")
++        detail = _object_schema_differences(source_schema, restored_schema) if "objects" in differences else []
++        suffix = f"; détails={detail[:30]}" if detail else ""
++        raise RuntimeError(f"Schéma logique différent après restauration; composants={differences}{suffix}")
+     source_tables = set(source_schema["tables"])
+     mismatches = {
+         table: (source_counts[table], restored_counts[table])

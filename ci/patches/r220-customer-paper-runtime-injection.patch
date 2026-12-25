@@ -1,0 +1,138 @@
+--- a/app.py
++++ b/app.py
+@@ -1011,6 +1011,12 @@
+ from customer_deployment import get_customer_api_deployment_settings
+ CUSTOMER_API_SETTINGS = get_customer_api_deployment_settings(os.environ)
+ CUSTOMER_API_ENABLED = CUSTOMER_API_SETTINGS is not None
++_raw_paper_services_flag = os.getenv("TRADER_CUSTOMER_PAPER_SERVICES_ENABLED", "false").strip().lower()
++if _raw_paper_services_flag not in {"true", "false", "1", "0", "yes", "no"}:
++    raise RuntimeError("TRADER_CUSTOMER_PAPER_SERVICES_ENABLED must be explicitly true or false")
++CUSTOMER_PAPER_SERVICES_ENABLED = _raw_paper_services_flag in {"true", "1", "yes"}
++if CUSTOMER_PAPER_SERVICES_ENABLED and not CUSTOMER_API_ENABLED:
++    raise RuntimeError("Customer Paper services require the isolated customer API to be enabled")
+ CUSTOMER_RUNTIME_ENGINE = None
+ CUSTOMER_DATA_SESSION_FACTORY = None
+ if CUSTOMER_API_ENABLED:
+@@ -1024,12 +1030,24 @@
+         CUSTOMER_RUNTIME_ENGINE, CUSTOMER_DATA_SESSION_FACTORY = build_customer_runtime_session_factory(
+             CUSTOMER_DATABASE_URL
+         )
++        paper_service_kwargs = {}
++        if CUSTOMER_PAPER_SERVICES_ENABLED:
++            from customer_paper_runtime import build_customer_paper_control_services
++            paper_credential_service, paper_sync_dispatcher = build_customer_paper_control_services(
++                session_factory=DB_SESSION_FACTORY,
++                env=os.environ,
++            )
++            paper_service_kwargs = {
++                "paper_credential_service": paper_credential_service,
++                "paper_sync_dispatcher": paper_sync_dispatcher,
++            }
+         app.include_router(create_customer_api_v1_router(
+             session_factory=CUSTOMER_DATA_SESSION_FACTORY,
+             auth_session_factory=DB_SESSION_FACTORY,
+             customer_origin=CUSTOMER_ORIGIN,
+             reserve_api_attempt=DB_ORDER_REPOSITORY.reserve_user_auth_attempt,
+             client_ip=client_ip,
++            **paper_service_kwargs,
+         ))
+         app.add_event_handler("shutdown", CUSTOMER_RUNTIME_ENGINE.dispose)
+     except Exception as exc:
+--- a/compose.yaml
++++ b/compose.yaml
+@@ -91,6 +91,10 @@
+       TRADER_CUSTOMER_EMAIL_DELIVERY_READY: ${TRADER_CUSTOMER_APP_EMAIL_DELIVERY_READY:-false}
+       TRADER_CUSTOMER_ACTION_HMAC_KEYRING: ${TRADER_CUSTOMER_ACTION_HMAC_KEYRING:-}
+       TRADER_CUSTOMER_EMAIL_AES_KEYRING: ${TRADER_CUSTOMER_EMAIL_AES_KEYRING:-}
++      # Paper provisioning/sync routes remain unmounted unless the operator
++      # enables them and supplies an approved KMS adapter factory.
++      TRADER_CUSTOMER_PAPER_SERVICES_ENABLED: ${TRADER_CUSTOMER_PAPER_SERVICES_ENABLED:-false}
++      TRADER_CUSTOMER_PAPER_KEY_MANAGER_FACTORY: ${TRADER_CUSTOMER_PAPER_KEY_MANAGER_FACTORY:-}
+       TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
+       TRADER_STATE_DIR: /tmp/customer-trader-state
+       TZ: UTC
+--- /dev/null
++++ b/customer_paper_runtime.py
+@@ -0,0 +1,82 @@
++"""Fail-closed construction of customer Alpaca Paper read-only services.
++
++The cloud KMS implementation is supplied by the deployment as a module:factory
++reference. This module deliberately has no environment-key fallback and never
++uses the legacy process-global Alpaca broker.
++"""
++from __future__ import annotations
++
++import importlib
++import os
++import re
++from collections.abc import Mapping
++
++from customer_broker_credentials import (
++    AlpacaPaperCredentialVerifier,
++    CustomerBrokerCredentialService,
++)
++from customer_paper_sync import CustomerPaperReadOnlySyncService
++from customer_paper_sync_queue import CustomerPaperSyncDispatcher
++
++_FACTORY_RE = re.compile(
++    r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*:[A-Za-z_][A-Za-z0-9_]*$"
++)
++_FACTORY_ENV = "TRADER_CUSTOMER_PAPER_KEY_MANAGER_FACTORY"
++
++
++def _load_key_manager(env: Mapping[str, str] | None = None):
++    source = env if env is not None else os.environ
++    spec = source.get(_FACTORY_ENV, "")
++    if not isinstance(spec, str) or not _FACTORY_RE.fullmatch(spec.strip()):
++        raise RuntimeError("Customer Paper KMS factory is not configured")
++    module_name, factory_name = spec.strip().split(":", 1)
++    try:
++        factory = getattr(importlib.import_module(module_name), factory_name)
++        if not callable(factory):
++            raise TypeError
++        # Factory contract: factory(env=<read-only deployment mapping>) -> KMS adapter.
++        manager = factory(env=source)
++        if (not callable(getattr(manager, "generate_data_key", None))
++                or not callable(getattr(manager, "decrypt_data_key", None))):
++            raise TypeError
++        return manager
++    except Exception:
++        # Do not expose provider details, credential material or environment values.
++        raise RuntimeError("Customer Paper KMS adapter is unavailable or incompatible") from None
++
++
++def build_customer_paper_control_services(
++    *, session_factory, env: Mapping[str, str] | None = None,
++):
++    """Build the trusted API provisioning service and durable sync dispatcher.
++
++    Call only after the isolated customer API feature gate has been validated.
++    Missing KMS configuration fails application startup rather than mounting a
++    partially functional credential or sync endpoint.
++    """
++    if session_factory is None:
++        raise ValueError("Customer Paper control-plane session factory is required")
++    key_manager = _load_key_manager(env)
++    credential_service = CustomerBrokerCredentialService(
++        session_factory,
++        key_manager=key_manager,
++        paper_verifier=AlpacaPaperCredentialVerifier(),
++    )
++    dispatcher = CustomerPaperSyncDispatcher(session_factory)
++    return credential_service, dispatcher
++
++
++def build_readonly_sync_service(*, control_session_factory, env: Mapping[str, str] | None = None):
++    """Worker factory used by R219; exposes GET-only Paper reads and DB sync."""
++    if control_session_factory is None:
++        raise ValueError("Customer Paper worker control-plane session factory is required")
++    key_manager = _load_key_manager(env)
++    credential_service = CustomerBrokerCredentialService(
++        control_session_factory,
++        key_manager=key_manager,
++        paper_verifier=AlpacaPaperCredentialVerifier(),
++    )
++    return CustomerPaperReadOnlySyncService(
++        session_factory=control_session_factory,
++        credential_service=credential_service,
++    )

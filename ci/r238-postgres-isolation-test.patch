@@ -1,0 +1,89 @@
+--- a/tests/test_r221_customer_paper_control_role_postgres.py
++++ b/tests/test_r221_customer_paper_control_role_postgres.py
+@@ -21,7 +21,7 @@
+ )
+ 
+ 
+-def test_control_role_is_account_scoped_and_least_privilege():
++def test_control_role_is_account_scoped_and_r238_broker_events_are_fenced():
+     admin_url = os.environ["DATABASE_URL"]
+     worker_id = f"r221-ci-worker-{uuid.uuid4().hex[:12]}"
+     login = worker_database_role_name("paper_control", worker_id)
+@@ -94,6 +94,32 @@
+                             :now, :now, :worker_id, :token, :expires)
+                 """), {"id": job, "owner": owner, "account": account, "now": now,
+                         "worker_id": worker_id, "token": token, "expires": now + timedelta(minutes=5)})
++            event_a_id = conn.execute(text("""
++                INSERT INTO broker_event_inbox
++                  (trading_account_id, event_id, event_type, broker_order_id, client_order_id,
++                   order_id, payload_sha256, sync_job_id, payload, status)
++                VALUES (:account, :event_id, 'order_update', :broker, :client,
++                        :order_id, :digest, :job, '{}', 'awaiting_sync')
++                RETURNING id
++            """), {"account": account_a, "event_id": f"r238-event-a-{uuid.uuid4().hex}",
++                    "broker": f"r238-broker-a-{order_a}", "client": f"r238-client-a-{order_a}",
++                    "order_id": order_a, "digest": "a" * 64, "job": job_a}).scalar_one()
++            event_b_id = conn.execute(text("""
++                INSERT INTO broker_event_inbox
++                  (trading_account_id, event_id, event_type, broker_order_id, client_order_id,
++                   order_id, payload_sha256, sync_job_id, payload, status)
++                VALUES (:account, :event_id, 'order_update', :broker, :client,
++                        :order_id, :digest, :job, '{}', 'awaiting_sync')
++                RETURNING id
++            """), {"account": account_b, "event_id": f"r238-event-b-{uuid.uuid4().hex}",
++                    "broker": f"r238-broker-b-{order_b}", "client": f"r238-client-b-{order_b}",
++                    "order_id": order_b, "digest": "b" * 64, "job": job_b}).scalar_one()
++            for event_id, account, order_id in ((event_a_id, account_a, order_a), (event_b_id, account_b, order_b)):
++                conn.execute(text("""
++                    INSERT INTO broker_event_quarantine
++                      (broker_event_id, trading_account_id, order_id, reason_code, safe_details)
++                    VALUES (:event, :account, :order_id, 'unsupported_event', '{}')
++                """), {"event": event_id, "account": account, "order_id": order_id})
+ 
+         login_url = make_url(admin_url).set(username=login, password=password)
+         login_engine = create_engine(login_url, pool_pre_ping=True)
+@@ -122,6 +148,19 @@
+             assert conn.execute(text("SELECT trading_account_id FROM broker_credentials")).scalars().all() == [account_a]
+             assert conn.execute(text("SELECT trading_account_id FROM orders")).scalars().all() == [account_a]
+             assert conn.execute(text("SELECT trading_account_id FROM fills")).scalars().all() == [account_a]
++            # R238 proof: the real PostgreSQL policies bind inbox and quarantine
++            # visibility to the authenticated worker, account, job and live lease.
++            assert conn.execute(text("SELECT id FROM broker_event_inbox ORDER BY id")).scalars().all() == [event_a_id]
++            assert conn.execute(text("SELECT broker_event_id FROM broker_event_quarantine ORDER BY broker_event_id")).scalars().all() == [event_a_id]
++            assert conn.execute(text("SELECT id FROM broker_event_inbox WHERE id=:id"), {"id": event_b_id}).scalars().all() == []
++            assert conn.execute(text("UPDATE broker_event_inbox SET status='processed', processed_at=:now WHERE id=:id"),
++                                {"now": now, "id": event_b_id}).rowcount == 0
++            with pytest.raises(DBAPIError):
++                with conn.begin_nested():
++                    conn.execute(text("""INSERT INTO broker_event_quarantine
++                        (broker_event_id, trading_account_id, order_id, reason_code, safe_details)
++                        VALUES (:event, :account, :order_id, 'unsupported_event', '{}')"""),
++                        {"event": event_b_id, "account": account_b, "order_id": order_b})
+             assert conn.execute(text("SELECT id FROM orders WHERE id=:id FOR UPDATE"), {"id": order_a}).scalars().all() == [order_a]
+             assert conn.execute(text("SELECT id FROM fills WHERE trading_account_id=:id FOR UPDATE"), {"id": account_a}).scalars().all()
+             # The worker may reconcile its own local order projection only;
+@@ -183,10 +222,24 @@
+                     )
+             finally:
+                 session.close()
++        # Expired-lease denial is checked against the R238 event policies themselves.
++        with admin.begin() as conn:
++            conn.execute(text("UPDATE customer_paper_sync_jobs SET lease_expires_at=:expired WHERE id=:job"),
++                         {"expired": now - timedelta(minutes=1), "job": job_a})
++        with login_engine.begin() as conn:
++            conn.exec_driver_sql("SET LOCAL ROLE trader_customer_paper_control_worker")
++            conn.execute(text("SELECT set_config('app.customer_paper_account_id', :id, true)"), {"id": str(account_a)})
++            conn.execute(text("SELECT set_config('app.customer_paper_worker_id', :id, true)"), {"id": worker_id})
++            conn.execute(text("SELECT set_config('app.customer_paper_worker_job_id', :id, true)"), {"id": str(job_a)})
++            conn.execute(text("SELECT set_config('app.customer_paper_worker_lease_token', :id, true)"), {"id": str(token_a)})
++            assert conn.execute(text("SELECT id FROM broker_event_inbox")).scalars().all() == []
++            assert conn.execute(text("SELECT id FROM broker_event_quarantine")).scalars().all() == []
+     finally:
+         if login_engine is not None:
+             login_engine.dispose()
+         with admin.begin() as conn:
++            conn.execute(text("DELETE FROM broker_event_quarantine WHERE broker_event_id IN (SELECT id FROM broker_event_inbox WHERE sync_job_id IN (:a, :b))"), {"a": job_a, "b": job_b})
++            conn.execute(text("DELETE FROM broker_event_inbox WHERE sync_job_id IN (:a, :b)"), {"a": job_a, "b": job_b})
+             conn.execute(text("DELETE FROM customer_paper_sync_jobs WHERE id IN (:a, :b)"), {"a": job_a, "b": job_b})
+             conn.execute(text("DELETE FROM customer_worker_principals WHERE worker_id=:worker_id"), {"worker_id": worker_id})
+             conn.execute(text("DELETE FROM audit_events WHERE trading_account_id IN (:a, :b)"), {"a": account_a, "b": account_b})

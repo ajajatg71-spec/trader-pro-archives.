@@ -1,0 +1,56 @@
+--- a/app.py
++++ b/app.py
+@@ -365,8 +365,20 @@
+ # future failover. In SIM this is explicitly labelled as simulation; no second
+ # real provider is implied or configured here.
+ _market_data_readers = [("simulation" if SIM else "alpaca", broker.bars3)]
+-# Twelve Data is an optional, independent secondary source. It is activated only
+-# when the operator explicitly supplies its key; no undocumented public feed is used.
++# Massive is a strictly opt-in read-only secondary source. It remains disabled
++# by default; its daily bars must pass the same XNYS freshness gate as Alpaca.
++_massive_flag = os.getenv("TRADER_MARKET_DATA_MASSIVE_ENABLED", "false").strip().lower()
++if _massive_flag not in {"true", "false", "1", "0"}:
++    raise SystemExit("TRADER_MARKET_DATA_MASSIVE_ENABLED doit être true ou false")
++if not SIM and _massive_flag in {"true", "1"}:
++    from services.providers.massive_historical import configured_massive_stock_reader
++    _massive_reader = configured_massive_stock_reader()
++    if _massive_reader is None:
++        raise SystemExit("La source Massive a été activée mais son lecteur n'a pas été créé")
++    _market_data_readers.append(("massive", _massive_reader))
++
++# Twelve Data remains an optional, independent secondary source. It is
++# activated only when the operator explicitly supplies its key.
+ _ohlcv_reader = None
+ if not SIM and os.getenv("TWELVEDATA_API_KEY", "").strip():
+     from services.providers.twelvedata import TwelveDataDailyBars
+@@ -396,5 +408,10 @@
+         "providers": providers,
+         "last_selected_source": snapshot["last_selected_source"],
+         "last_selection_at": snapshot["last_selection_at"].isoformat() if snapshot["last_selection_at"] else None,
+-        "note": ("Source secondaire Twelve Data configurée mais non encore validée sur données réelles." if "twelvedata" in providers else "Aucune source secondaire réelle configurée; définir TWELVEDATA_API_KEY pour activer Twelve Data."),
++        "note": (
++            "Sources secondaires configurées: " + ", ".join(name for name in ("massive", "twelvedata") if name in providers)
++            + ". Vérifier leurs états et leur cohérence avec Alpaca avant usage opérationnel."
++            if any(name in providers for name in ("massive", "twelvedata"))
++            else "Aucune source secondaire réelle configurée; Massive et Twelve Data restent désactivés sans configuration explicite."
++        ),
+     }
+--- a/services/market_data.py
++++ b/services/market_data.py
+@@ -477,5 +477,15 @@
+         raise MarketDataError("Horodatages de marché dupliqués ou désordonnés")
+ 
+     last_stamp = parsed[-1]
+-    local_session_date = last_stamp.astimezone(exchange_tz).date()
++    last_local_stamp = last_stamp.astimezone(exchange_tz)
++    # Massive's current daily aggregate contract dates the bar at 21:00 ET
++    # on the evening before that session's overnight trading starts. Keep the
++    # original vendor timestamp intact, but derive its documented XNYS session
++    # label for freshness checks. Other providers still use their timestamp's
++    # exchange-local calendar date directly.
++    if (bars.source == "massive" and last_local_stamp.hour == 21
++            and last_local_stamp.minute == 0 and last_local_stamp.second == 0):
++        local_session_date = last_local_stamp.date() + timedelta(days=1)
++    else:
++        local_session_date = last_local_stamp.date()
+     current_local_date = current.astimezone(exchange_tz).date()
