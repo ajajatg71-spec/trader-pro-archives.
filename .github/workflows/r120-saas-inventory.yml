@@ -3033,7 +3033,7 @@ jobs:
             tests/test_orders_router.py \
             tests/test_reconciliation.py \
             tests/test_state_service.py
-          echo "R101 safety corrections applied and 123 focused regression tests passed on the reconstructed R241 source." >> "$GITHUB_STEP_SUMMARY"
+          echo "R101 safety corrections applied and 124 focused regression tests passed on the reconstructed R241 source." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Package sanitized reconstructed source for isolated security review
         shell: bash
