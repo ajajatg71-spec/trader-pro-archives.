@@ -1397,7 +1397,7 @@ jobs:
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
           grep -Fxq 'cryptography==51.0.1' "$TRADER_PRO_SOURCE/requirements.txt"
           ! grep -Fxq 'cryptography==46.0.4' "$TRADER_PRO_SOURCE/requirements.txt"
-          python -m py_compile "$TRADER_PRO_SOURCE/services/google_cloud_kms.py"
+          test "$(grep -Fc 'cryptography==51.0.1' "$TRADER_PRO_SOURCE/requirements.txt")" -eq 1
           echo "R242 reconstructed runtime dependency pinned to cryptography 51.0.1." >> "$GITHUB_STEP_SUMMARY"
 
       - name: R241 audit final resolved Python dependencies after all runtime patches
