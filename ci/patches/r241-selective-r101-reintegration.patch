@@ -1,0 +1,440 @@
+diff -ruN r241_original/.pytest_cache/.gitignore r241/.pytest_cache/.gitignore
+--- r241_original/.pytest_cache/.gitignore	1970-01-01 00:00:00.000000000 +0000
++++ r241/.pytest_cache/.gitignore	2026-12-25 20:42:59.503611265 +0000
+@@ -0,0 +1,2 @@
++# Created by pytest automatically.
++*
+diff -ruN r241_original/.pytest_cache/CACHEDIR.TAG r241/.pytest_cache/CACHEDIR.TAG
+--- r241_original/.pytest_cache/CACHEDIR.TAG	1970-01-01 00:00:00.000000000 +0000
++++ r241/.pytest_cache/CACHEDIR.TAG	2026-12-25 20:42:59.503679428 +0000
+@@ -0,0 +1,4 @@
++Signature: 8a477f597d28d172789f06886806bc55
++# This file is a cache directory tag created by pytest.
++# For information about cache directory tags, see:
++#	https://bford.info/cachedir/spec.html
+diff -ruN r241_original/.pytest_cache/README.md r241/.pytest_cache/README.md
+--- r241_original/.pytest_cache/README.md	1970-01-01 00:00:00.000000000 +0000
++++ r241/.pytest_cache/README.md	2026-12-25 20:42:59.503563874 +0000
+@@ -0,0 +1,8 @@
++# pytest cache directory #
++
++This directory contains data from the pytest's cache plugin,
++which provides the `--lf` and `--ff` options, as well as the `cache` fixture.
++
++**Do not** commit this to version control.
++
++See [the docs](https://docs.pytest.org/en/stable/how-to/cache.html) for more information.
+diff -ruN r241_original/.pytest_cache/v/cache/lastfailed r241/.pytest_cache/v/cache/lastfailed
+--- r241_original/.pytest_cache/v/cache/lastfailed	1970-01-01 00:00:00.000000000 +0000
++++ r241/.pytest_cache/v/cache/lastfailed	2026-12-25 20:44:14.495965398 +0000
+@@ -0,0 +1 @@
++{}
+\ No newline at end of file
+diff -ruN r241_original/.pytest_cache/v/cache/nodeids r241/.pytest_cache/v/cache/nodeids
+--- r241_original/.pytest_cache/v/cache/nodeids	1970-01-01 00:00:00.000000000 +0000
++++ r241/.pytest_cache/v/cache/nodeids	2026-12-25 20:45:42.789206644 +0000
+@@ -0,0 +1,123 @@
++[
++  "tests/test_execution_health.py::ExecutionHealthTests::test_broker_confirmed_cancel_clears_pending_cancel_warning",
++  "tests/test_execution_health.py::ExecutionHealthTests::test_fill_mismatch_is_critical_even_if_order_is_terminal",
++  "tests/test_execution_health.py::ExecutionHealthTests::test_fully_reconciled_terminal_order_is_healthy",
++  "tests/test_execution_health.py::ExecutionHealthTests::test_pending_cancel_is_reported_until_broker_confirmation",
++  "tests/test_execution_health.py::ExecutionHealthTests::test_terminal_local_order_missing_from_broker_is_reported",
++  "tests/test_execution_health.py::ExecutionHealthTests::test_truncated_snapshot_is_warning_not_healthy",
++  "tests/test_execution_health.py::ExecutionHealthTests::test_unknown_submission_without_broker_match_is_critical_and_never_retryable",
++  "tests/test_order_service.py::OrderServiceTests::test_approval_blocks_when_open_buy_order_has_no_notional",
++  "tests/test_order_service.py::OrderServiceTests::test_approval_blocks_when_open_order_snapshot_may_be_truncated",
++  "tests/test_order_service.py::OrderServiceTests::test_approval_fails_closed_when_global_state_is_not_ready",
++  "tests/test_order_service.py::OrderServiceTests::test_approval_uses_all_open_orders_not_only_first_fifty",
++  "tests/test_order_service.py::OrderServiceTests::test_approve_fails_closed_on_malformed_durable_pause_state",
++  "tests/test_order_service.py::OrderServiceTests::test_approve_fails_closed_when_durable_pause_read_fails",
++  "tests/test_order_service.py::OrderServiceTests::test_approve_preserves_client_order_id_and_removes_pending",
++  "tests/test_order_service.py::OrderServiceTests::test_approve_rechecks_durable_pause_from_another_process",
++  "tests/test_order_service.py::OrderServiceTests::test_approve_rechecks_risk_and_blocks_order",
++  "tests/test_order_service.py::OrderServiceTests::test_approve_rejects_missing_order",
++  "tests/test_order_service.py::OrderServiceTests::test_approve_rejects_when_paused",
++  "tests/test_order_service.py::OrderServiceTests::test_approve_triggers_daily_loss_halt",
++  "tests/test_order_service.py::OrderServiceTests::test_approve_triggers_drawdown_halt",
++  "tests/test_order_service.py::OrderServiceTests::test_approve_triggers_weekly_loss_halt",
++  "tests/test_order_service.py::OrderServiceTests::test_atomic_buy_budget_conflict_does_not_trip_global_kill_switch",
++  "tests/test_order_service.py::OrderServiceTests::test_atomic_claim_receives_portfolio_and_symbol_reservation_ceilings",
++  "tests/test_order_service.py::OrderServiceTests::test_atomic_durable_claim_blocks_submission_when_pause_wins_race",
++  "tests/test_order_service.py::OrderServiceTests::test_atomic_sell_conflict_does_not_trip_global_kill_switch",
++  "tests/test_order_service.py::OrderServiceTests::test_automatic_emergency_halt_is_persisted",
++  "tests/test_order_service.py::OrderServiceTests::test_blocked_institutional_decision_is_audited",
++  "tests/test_order_service.py::OrderServiceTests::test_broker_timeout_is_recorded_as_unknown_not_definite_failure",
++  "tests/test_order_service.py::OrderServiceTests::test_cancel_failure_is_audited_and_reported_as_gateway_error",
++  "tests/test_order_service.py::OrderServiceTests::test_cancel_persists_pending_cancel_after_broker_accepts_request",
++  "tests/test_order_service.py::OrderServiceTests::test_cancel_refuses_to_call_broker_when_local_order_snapshot_unavailable",
++  "tests/test_order_service.py::OrderServiceTests::test_cash_only_funding_guard_allows_cash_covered_buy_without_buying_power",
++  "tests/test_order_service.py::OrderServiceTests::test_cash_only_funding_guard_blocks_when_cash_is_missing",
++  "tests/test_order_service.py::OrderServiceTests::test_cash_only_funding_guard_ignores_margin_buying_power",
++  "tests/test_order_service.py::OrderServiceTests::test_cash_only_funding_guard_subtracts_open_buy_reservations",
++  "tests/test_order_service.py::OrderServiceTests::test_existing_durable_intent_blocks_second_broker_submission",
++  "tests/test_order_service.py::OrderServiceTests::test_explicit_pause_target_is_idempotent",
++  "tests/test_order_service.py::OrderServiceTests::test_institutional_risk_engine_blocks_before_broker_submission",
++  "tests/test_order_service.py::OrderServiceTests::test_invalid_broker_quantity_is_recorded_as_unknown",
++  "tests/test_order_service.py::OrderServiceTests::test_liquidity_controls_block_without_configured_provider",
++  "tests/test_order_service.py::OrderServiceTests::test_liquidity_provider_failure_blocks_before_broker",
++  "tests/test_order_service.py::OrderServiceTests::test_liquidity_reader_refreshes_market_fields_before_risk_gate",
++  "tests/test_order_service.py::OrderServiceTests::test_malformed_broker_success_response_is_recorded_as_unknown",
++  "tests/test_order_service.py::OrderServiceTests::test_manual_pause_persists_before_in_memory_state_changes",
++  "tests/test_order_service.py::OrderServiceTests::test_non_mapping_broker_success_response_is_recorded_as_unknown",
++  "tests/test_order_service.py::OrderServiceTests::test_open_order_snapshot_rejects_broker_id_reused_across_sides",
++  "tests/test_order_service.py::OrderServiceTests::test_order_persistence_failure_blocks_broker_submission",
++  "tests/test_order_service.py::OrderServiceTests::test_order_persistence_is_written_before_broker_submission",
++  "tests/test_order_service.py::OrderServiceTests::test_pause_keeps_pending_cancel_when_broker_cancel_request_fails",
++  "tests/test_order_service.py::OrderServiceTests::test_pause_persistence_failure_keeps_existing_state",
++  "tests/test_order_service.py::OrderServiceTests::test_pause_reader_failure_never_toggles_to_resume",
++  "tests/test_order_service.py::OrderServiceTests::test_pause_remains_active_when_open_order_snapshot_fails",
++  "tests/test_order_service.py::OrderServiceTests::test_pause_requests_cancellation_for_open_broker_orders_after_durable_pause",
++  "tests/test_order_service.py::OrderServiceTests::test_pause_uses_bounded_paginated_snapshot_limit",
++  "tests/test_order_service.py::OrderServiceTests::test_pretrade_approval_is_audited_before_broker_submission",
++  "tests/test_order_service.py::OrderServiceTests::test_pretrade_audit_failure_blocks_broker_submission",
++  "tests/test_order_service.py::OrderServiceTests::test_reject_cancel_pause_and_order_listing",
++  "tests/test_order_service.py::OrderServiceTests::test_sell_approval_blocks_on_malformed_external_open_sell_snapshot",
++  "tests/test_order_service.py::OrderServiceTests::test_sell_approval_blocks_when_broker_reports_open_sell_for_same_symbol",
++  "tests/test_order_service.py::OrderServiceTests::test_sell_atomic_claim_receives_external_open_sell_snapshot",
++  "tests/test_order_service.py::OrderServiceTests::test_strategy_approval_persists_submitting_then_submitted",
++  "tests/test_order_service.py::OrderServiceTests::test_strategy_broker_timeout_persists_submission_unknown_not_failed",
++  "tests/test_order_service.py::OrderServiceTests::test_strategy_rejection_is_persisted_before_pending_removal",
++  "tests/test_orders_router.py::OrdersRouterTests::test_lifecycle_routes_delegate_with_order_id",
++  "tests/test_orders_router.py::OrdersRouterTests::test_list_orders_delegates_to_reader",
++  "tests/test_orders_router.py::OrdersRouterTests::test_pause_accepts_explicit_idempotent_target",
++  "tests/test_orders_router.py::OrdersRouterTests::test_plan_accepts_valid_budget",
++  "tests/test_orders_router.py::OrdersRouterTests::test_plan_rejects_non_positive_budget",
++  "tests/test_orders_router.py::OrdersRouterTests::test_rebalance_and_pause_delegate",
++  "tests/test_reconciliation.py::ReconciliationTests::test_broker_id_match_with_different_client_id_is_rejected_before_recovery",
++  "tests/test_reconciliation.py::ReconciliationTests::test_broker_read_failure_does_not_write_snapshot",
++  "tests/test_reconciliation.py::ReconciliationTests::test_cancelled_order_can_become_filled_when_broker_confirms_race",
++  "tests/test_reconciliation.py::ReconciliationTests::test_duplicate_fill_ids_abort_before_any_database_write",
++  "tests/test_reconciliation.py::ReconciliationTests::test_duplicate_remote_client_ids_abort_before_writes",
++  "tests/test_reconciliation.py::ReconciliationTests::test_duplicate_remote_client_ids_with_whitespace_are_rejected",
++  "tests/test_reconciliation.py::ReconciliationTests::test_fill_quantity_mismatch_makes_financial_reconciliation_inconclusive",
++  "tests/test_reconciliation.py::ReconciliationTests::test_fill_side_mismatch_is_not_ingested",
++  "tests/test_reconciliation.py::ReconciliationTests::test_fill_symbol_mismatch_is_not_ingested",
++  "tests/test_reconciliation.py::ReconciliationTests::test_fill_with_invalid_numeric_fields_aborts_before_any_database_write",
++  "tests/test_reconciliation.py::ReconciliationTests::test_fill_with_naive_timestamp_aborts_before_any_database_write",
++  "tests/test_reconciliation.py::ReconciliationTests::test_fill_without_execution_timestamp_aborts_before_any_database_write",
++  "tests/test_reconciliation.py::ReconciliationTests::test_fill_without_side_aborts_before_any_database_write",
++  "tests/test_reconciliation.py::ReconciliationTests::test_fill_without_timestamp_aborts_before_any_database_write",
++  "tests/test_reconciliation.py::ReconciliationTests::test_financial_ledger_matches_cash_positions_and_equity",
++  "tests/test_reconciliation.py::ReconciliationTests::test_financial_reconciliation_flags_cash_and_position_mismatch",
++  "tests/test_reconciliation.py::ReconciliationTests::test_financial_reconciliation_is_opt_in_without_opening_cash",
++  "tests/test_reconciliation.py::ReconciliationTests::test_financial_reconciliation_refuses_incomplete_fill_history",
++  "tests/test_reconciliation.py::ReconciliationTests::test_financial_reconciliation_rejects_infinite_tolerance",
++  "tests/test_reconciliation.py::ReconciliationTests::test_financial_reconciliation_rejects_nonfinite_opening_cash",
++  "tests/test_reconciliation.py::ReconciliationTests::test_inconclusive_reconciliation_demotes_ready_safety_state",
++  "tests/test_reconciliation.py::ReconciliationTests::test_late_fill_after_cancellation_is_ingested_on_next_reconciliation",
++  "tests/test_reconciliation.py::ReconciliationTests::test_malformed_remote_fill_record_aborts_before_any_database_write",
++  "tests/test_reconciliation.py::ReconciliationTests::test_malformed_remote_order_record_aborts_before_any_database_write",
++  "tests/test_reconciliation.py::ReconciliationTests::test_malformed_remote_position_record_aborts_before_any_database_write",
++  "tests/test_reconciliation.py::ReconciliationTests::test_matches_order_and_records_fill_once",
++  "tests/test_reconciliation.py::ReconciliationTests::test_missing_remote_order_is_not_marked_failed_or_retryable",
++  "tests/test_reconciliation.py::ReconciliationTests::test_nonfinite_account_equity_aborts_before_stale_recovery",
++  "tests/test_reconciliation.py::ReconciliationTests::test_nonfinite_position_market_value_aborts_before_stale_recovery",
++  "tests/test_reconciliation.py::ReconciliationTests::test_order_dict_missing_identity_fields_aborts_before_writes",
++  "tests/test_reconciliation.py::ReconciliationTests::test_partial_fill_during_cancel_is_recorded_and_quantity_reconciled",
++  "tests/test_reconciliation.py::ReconciliationTests::test_partial_fill_missing_activity_is_reported_as_quantity_mismatch",
++  "tests/test_reconciliation.py::ReconciliationTests::test_position_with_invalid_or_duplicate_quantity_aborts_before_writes",
++  "tests/test_reconciliation.py::ReconciliationTests::test_previously_recorded_fill_missing_from_broker_history_is_inconclusive",
++  "tests/test_reconciliation.py::ReconciliationTests::test_reconciliation_recovers_stale_submission_as_unknown_without_retry",
++  "tests/test_reconciliation.py::ReconciliationTests::test_remote_filled_status_with_incomplete_filled_qty_aborts_before_writes",
++  "tests/test_reconciliation.py::ReconciliationTests::test_short_position_with_negative_quantity_and_market_value_is_persisted",
++  "tests/test_reconciliation.py::ReconciliationTests::test_sim_broker_full_financial_reconciliation",
++  "tests/test_reconciliation.py::ReconciliationTests::test_snapshot_persistence_failure_does_not_recover_stale_submission",
++  "tests/test_reconciliation.py::ReconciliationTests::test_stale_broker_snapshot_cannot_regress_terminal_order",
++  "tests/test_reconciliation.py::ReconciliationTests::test_stale_strategy_submission_is_marked_unknown_and_not_restored",
++  "tests/test_reconciliation.py::ReconciliationTests::test_strategy_proposal_is_closed_when_broker_order_is_confirmed",
++  "tests/test_reconciliation.py::ReconciliationTests::test_symbol_or_side_mismatch_aborts_without_snapshot",
++  "tests/test_reconciliation.py::ReconciliationTests::test_truncated_order_snapshot_is_explicit_warning",
++  "tests/test_reconciliation.py::ReconciliationTests::test_unmatched_fill_is_reported_not_guessed",
++  "tests/test_reconciliation.py::ReconciliationTests::test_unrelated_remote_order_with_filled_qty_above_requested_aborts_before_writes",
++  "tests/test_reconciliation.py::ReconciliationTests::test_unrelated_remote_order_with_nonfinite_quantity_aborts_before_writes",
++  "tests/test_state_service.py::StateServiceTests::test_history_is_append_only_and_redacts_secret",
++  "tests/test_state_service.py::StateServiceTests::test_history_serializes_datetime_date_and_decimal_without_precision_loss",
++  "tests/test_state_service.py::StateServiceTests::test_load_merges_defaults_and_persisted_values",
++  "tests/test_state_service.py::StateServiceTests::test_missing_history_returns_empty_list",
++  "tests/test_state_service.py::StateServiceTests::test_save_and_reload_round_trip"
++]
+\ No newline at end of file
+diff -ruN r241_original/app.py r241/app.py
+--- r241_original/app.py	2026-12-25 00:46:35.000000000 +0000
++++ r241/app.py	2026-12-25 20:42:27.915603089 +0000
+@@ -402,8 +402,8 @@
+ def cancel_order(oid):
+     return ORDER_SERVICE.cancel(oid)
+ 
+-def toggle_pause():
+-    return ORDER_SERVICE.toggle_pause()
++def toggle_pause(desired=None):
++    return ORDER_SERVICE.toggle_pause(desired)
+ 
+ app.include_router(create_orders_router(
+     guard_dependency=guard,
+@@ -903,6 +903,12 @@
+         # reachable and during the ASGI lifespan, before the app accepts requests.
+         # Missing/unreadable state aborts startup; it is never interpreted as unpaused.
+         _restore_durable_operational_pause()
++        # A restart may have interrupted broker event delivery; READY never survives it.
++        # The operator must authorize READY again using a fresh complete reconciliation.
++        if DB_ORDER_REPOSITORY.get_system_safety_state().get("status") == "READY":
++            DB_ORDER_REPOSITORY.transition_system_safety_state(
++                status="RECONCILING", actor="system",
++                reason="Redémarrage du service : réconciliation requise avant tout ordre")
+         # Do not auto-create schema: migrations must be applied explicitly with Alembic.
+         if DB_PERSISTENCE is None:
+             raise RuntimeError("Persistance PostgreSQL indisponible")
+diff -ruN r241_original/history.jsonl r241/history.jsonl
+--- r241_original/history.jsonl	1970-01-01 00:00:00.000000000 +0000
++++ r241/history.jsonl	2026-12-25 20:44:31.102599486 +0000
+@@ -0,0 +1,4 @@
++{"t": "2026-12-25 20:44:31", "kind": "strategy_activated", "msg": "momentum"}
++{"t": "2026-12-25 20:44:31", "kind": "strategy_activated", "msg": "trend_following"}
++{"t": "2026-12-25 20:44:31", "kind": "strategy_activated", "msg": "mean_reversion"}
++{"t": "2026-12-25 20:44:31", "kind": "strategy_activated", "msg": "breakout"}
+diff -ruN r241_original/routers/orders.py r241/routers/orders.py
+--- r241_original/routers/orders.py	2026-11-26 02:26:22.000000000 +0000
++++ r241/routers/orders.py	2026-12-25 20:42:27.914285597 +0000
+@@ -43,7 +43,8 @@
+         return cancellation_handler(oid)
+ 
+     @router.post("/api/pause")
+-    def pause(_=Depends(guard_dependency)):
+-        return pause_handler()
++    def pause(paused: bool | None = None, _=Depends(guard_dependency)):
++        # Explicit target state makes repeated requests idempotent.
++        return pause_handler() if paused is None else pause_handler(paused)
+ 
+     return router
+diff -ruN r241_original/services/execution_health.py r241/services/execution_health.py
+--- r241_original/services/execution_health.py	2026-11-26 02:26:22.000000000 +0000
++++ r241/services/execution_health.py	2026-12-25 20:42:14.753404696 +0000
+@@ -50,6 +50,15 @@
+                 "action": "lookup_by_client_order_id_and_review_before_any_retry",
+                 "automatic_retry": False,
+             })
++        elif remote is None:
++            exceptions.append({
++                "client_order_id": client_id,
++                "category": "broker_terminal_order_unconfirmed",
++                "local_status": local_status,
++                "severity": "warning",
++                "action": "confirm_order_and_fills_with_broker_history",
++                "automatic_retry": False,
++            })
+         elif status in _UNCERTAIN:
+             reason = _UNCERTAIN[status]
+             exceptions.append({
+diff -ruN r241_original/services/orders.py r241/services/orders.py
+--- r241_original/services/orders.py	2026-12-25 00:44:31.000000000 +0000
++++ r241/services/orders.py	2026-12-25 20:42:27.912878730 +0000
+@@ -584,7 +584,12 @@
+                         pass
+         return report
+ 
+-    def toggle_pause(self) -> dict[str, Any]:
++    def toggle_pause(self, desired: bool | None = None) -> dict[str, Any]:
++        """Toggle the kill switch, or set it idempotently when `desired` is given.
++
++        An explicit desired state makes repeated taps/retries safe: asking for a
++        pause twice can never resume trading.
++        """
+         with self.lock:
+             # Prefer the durable state when available; stale worker memory must not
+             # accidentally resume trading after another worker changed the switch.
+@@ -599,6 +604,9 @@
+                     self.state["paused"] = True
+                     self.state["pause_reason"] = "État durable indisponible : reprise interdite"
+                     raise OrderServiceError(503, "État durable du coupe-circuit indisponible") from exc
++            if desired is not None and bool(desired) == current_paused:
++                self.state["paused"] = current_paused
++                return {"paused": current_paused, "cancellation": None, "unchanged": True}
+             paused = not current_paused
+             # Durable state + audit must succeed before the in-memory switch changes.
+             if self.operational_pause_writer is not None:
+diff -ruN r241_original/services/reconciliation.py r241/services/reconciliation.py
+--- r241_original/services/reconciliation.py	2026-12-25 00:43:41.000000000 +0000
++++ r241/services/reconciliation.py	2026-12-25 20:45:15.627208790 +0000
+@@ -469,8 +469,41 @@
+         except OrderRepositoryError as exc:
+             raise ReconciliationError("Preuve durable de réconciliation non persistée") from exc
+         report["reconciliation_evidence"] = proof
++        if not complete:
++            report["safety_demotion"] = self._demote_ready_after_inconclusive(run_id, unresolved)
+         return report
+ 
++    def _demote_ready_after_inconclusive(self, run_id: str, unresolved: int) -> dict[str, Any]:
++        """Fail closed: an inconclusive reconciliation withdraws READY.
++
++        Only READY is touched (DEGRADED/HALTED are already restrictive). Returning
++        to READY still requires an operator and a fresh, complete proof.
++        """
++        reader = getattr(self.repository, "get_system_safety_state", None)
++        writer = getattr(self.repository, "transition_system_safety_state", None)
++        if reader is None or writer is None:
++            return {"status": "not_supported"}
++        try:
++            if str(reader().get("status")) != "READY":
++                return {"status": "not_required"}
++            writer(status="RECONCILING", actor="system",
++                   reason=f"Réconciliation non concluante ({unresolved} point(s) non résolu(s)) : {run_id}")
++            return {"status": "demoted", "to": "RECONCILING"}
++        except Exception as exc:  # transition failure must not leave approvals enabled
++            report_error = type(exc).__name__
++            pause_writer = getattr(self.repository, "set_operational_pause", None)
++            if pause_writer is not None:
++                try:
++                    pause_writer(paused=True,
++                        reason=f"Réconciliation non concluante ; déclassement impossible ({report_error})",
++                        actor="system")
++                    return {"status": "failed", "error": report_error, "durable_pause": True}
++                except Exception as pause_exc:
++                    return {"status": "failed", "error": report_error,
++                            "durable_pause": False, "pause_error": type(pause_exc).__name__}
++            return {"status": "failed", "error": report_error}
++
++
+     def _reconcile_financials(self, *, opening_cash: Any, broker_account: dict,
+                               broker_positions: list[dict], cash_tolerance: Any,
+                               quantity_tolerance: Any, fills_complete: bool) -> dict[str, Any]:
+diff -ruN r241_original/services/state.py r241/services/state.py
+--- r241_original/services/state.py	2026-11-26 02:26:22.000000000 +0000
++++ r241/services/state.py	2026-12-25 20:43:48.742704068 +0000
+@@ -5,11 +5,25 @@
+ import os
+ import threading
+ import time
++from datetime import date, datetime
++from decimal import Decimal
+ from typing import Any
+ 
+ import store
+ 
+ 
++def _history_json_default(value: Any) -> Any:
++    """Serialize audit fields (e.g. reconciliation reports) without losing detail."""
++    if isinstance(value, (datetime, date)):
++        return value.isoformat()
++    if isinstance(value, Decimal):
++        return str(value)  # keep exact financial precision
++    if isinstance(value, (set, frozenset, tuple)):
++        return list(value)
++    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
++
++
++
+ class StateService:
+     """Owns the legacy JSON state and history files behind a small service API.
+ 
+@@ -61,7 +75,7 @@
+             **fields,
+         }
+         with self.lock, open(self.history_path, "a", encoding="utf-8") as stream:
+-            stream.write(json.dumps(record, ensure_ascii=False) + "\n")
++            stream.write(json.dumps(record, ensure_ascii=False, default=_history_json_default) + "\n")
+ 
+     def tail(self, count: int) -> list[dict[str, Any]]:
+         try:
+diff -ruN r241_original/tests/test_execution_health.py r241/tests/test_execution_health.py
+--- r241_original/tests/test_execution_health.py	2026-11-26 02:26:22.000000000 +0000
++++ r241/tests/test_execution_health.py	2026-12-25 20:43:15.208109548 +0000
+@@ -41,6 +41,15 @@
+         self.assertEqual(result["status"], "critical")
+         self.assertEqual(result["exceptions"][0]["category"], "fill_ledger_mismatch")
+ 
++    def test_terminal_local_order_missing_from_broker_is_reported(self):
++        result = build_execution_health(
++            local_orders=[{"client_order_id": "c-terminal", "status": "filled", "broker_order_id": "b-terminal"}],
++            order_by_client={}, order_by_broker={}, report={},
++        )
++        self.assertEqual(result["status"], "warning")
++        self.assertEqual(result["exceptions"][0]["category"], "broker_terminal_order_unconfirmed")
++        self.assertFalse(result["exceptions"][0]["automatic_retry"])
++
+     def test_fully_reconciled_terminal_order_is_healthy(self):
+         result = build_execution_health(
+             local_orders=[{"client_order_id": "c4", "status": "filled"}],
+diff -ruN r241_original/tests/test_order_service.py r241/tests/test_order_service.py
+--- r241_original/tests/test_order_service.py	2026-11-27 00:50:38.000000000 +0000
++++ r241/tests/test_order_service.py	2026-12-25 20:43:15.208767878 +0000
+@@ -388,6 +388,16 @@
+         self.assertTrue(result["paused"])
+         self.assertEqual(events[0], {"paused": True, "reason": "Pause manuelle", "actor": "operator"})
+ 
++    def test_explicit_pause_target_is_idempotent(self):
++        events = []
++        self.service.operational_pause_writer = lambda **kw: events.append(kw)
++        first = self.service.toggle_pause(True)
++        second = self.service.toggle_pause(True)
++        self.assertTrue(first["paused"])
++        self.assertTrue(second["paused"])
++        self.assertTrue(second["unchanged"])
++        self.assertEqual(len(events), 1)
++
+     def test_pause_persistence_failure_keeps_existing_state(self):
+         self.service.operational_pause_writer = Mock(side_effect=RuntimeError("database down"))
+         with self.assertRaises(OrderServiceError):
+diff -ruN r241_original/tests/test_orders_router.py r241/tests/test_orders_router.py
+--- r241_original/tests/test_orders_router.py	2026-11-26 02:26:22.000000000 +0000
++++ r241/tests/test_orders_router.py	2026-12-25 20:43:15.208874939 +0000
+@@ -48,6 +48,10 @@
+         self.reject.assert_called_once_with("order-2")
+         self.cancel.assert_called_once_with("order-3")
+ 
++    def test_pause_accepts_explicit_idempotent_target(self):
++        self.endpoints["/api/pause"](True)
++        self.pause.assert_called_once_with(True)
++
+     def test_rebalance_and_pause_delegate(self):
+         self.assertEqual(self.endpoints["/api/rebalance"](), {"n": 2})
+         self.assertEqual(self.endpoints["/api/pause"](), {"paused": True})
+diff -ruN r241_original/tests/test_reconciliation.py r241/tests/test_reconciliation.py
+--- r241_original/tests/test_reconciliation.py	2026-12-25 00:43:41.000000000 +0000
++++ r241/tests/test_reconciliation.py	2026-12-25 20:43:48.743413025 +0000
+@@ -57,6 +57,18 @@
+             self.assertTrue(all(run.status == "succeeded" for run in runs))
+             self.assertEqual(first["reconciliation_evidence"]["status"], "succeeded")
+ 
++    def test_inconclusive_reconciliation_demotes_ready_safety_state(self):
++        from unittest.mock import Mock
++        self.repo.get_system_safety_state = Mock(return_value={"status": "READY"})
++        self.repo.transition_system_safety_state = Mock(return_value={"status": "RECONCILING"})
++        report = self.service.run()
++        self.assertEqual(report["reconciliation_evidence"]["status"], "inconclusive")
++        self.assertEqual(report["safety_demotion"], {"status": "demoted", "to": "RECONCILING"})
++        self.repo.transition_system_safety_state.assert_called_once()
++        kwargs = self.repo.transition_system_safety_state.call_args.kwargs
++        self.assertEqual(kwargs["status"], "RECONCILING")
++        self.assertEqual(kwargs["actor"], "system")
++
+     def test_missing_remote_order_is_not_marked_failed_or_retryable(self):
+         report = self.service.run()
+         self.assertEqual(report["orders_missing_remote"], ["cid-1"])
+diff -ruN r241_original/tests/test_state_service.py r241/tests/test_state_service.py
+--- r241_original/tests/test_state_service.py	2026-11-26 02:26:22.000000000 +0000
++++ r241/tests/test_state_service.py	2026-12-25 20:43:15.207967634 +0000
+@@ -2,6 +2,8 @@
+ import tempfile
+ import threading
+ import unittest
++from datetime import date, datetime, timezone
++from decimal import Decimal
+ from pathlib import Path
+ 
+ from services.state import StateService
+@@ -48,6 +50,14 @@
+     def test_missing_history_returns_empty_list(self):
+         self.assertEqual(self.service.tail(20), [])
+ 
++    def test_history_serializes_datetime_date_and_decimal_without_precision_loss(self):
++        self.service.append_history("reconciliation", "completed", completed_at=datetime(2026, 12, 25, tzinfo=timezone.utc),
++                                    business_date=date(2026, 12, 25), cash=Decimal("123.450067"))
++        row = self.service.tail(1)[0]
++        self.assertEqual(row["completed_at"], "2026-12-25T00:00:00+00:00")
++        self.assertEqual(row["business_date"], "2026-12-25")
++        self.assertEqual(row["cash"], "123.450067")
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
