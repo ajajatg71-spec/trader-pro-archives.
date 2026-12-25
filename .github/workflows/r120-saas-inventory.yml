@@ -3014,24 +3014,24 @@ jobs:
           test -s "$patch_file"
           patch --dry-run --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
           patch --directory="$TRADER_PRO_SOURCE" --strip=1 --input="$patch_file"
-          python -m py_compile \\
-            "$TRADER_PRO_SOURCE/app.py" \\
-            "$TRADER_PRO_SOURCE/routers/orders.py" \\
-            "$TRADER_PRO_SOURCE/services/execution_health.py" \\
-            "$TRADER_PRO_SOURCE/services/orders.py" \\
-            "$TRADER_PRO_SOURCE/services/reconciliation.py" \\
-            "$TRADER_PRO_SOURCE/services/state.py" \\
-            "$TRADER_PRO_SOURCE/tests/test_execution_health.py" \\
-            "$TRADER_PRO_SOURCE/tests/test_order_service.py" \\
-            "$TRADER_PRO_SOURCE/tests/test_orders_router.py" \\
-            "$TRADER_PRO_SOURCE/tests/test_reconciliation.py" \\
+          python -m py_compile \
+            "$TRADER_PRO_SOURCE/app.py" \
+            "$TRADER_PRO_SOURCE/routers/orders.py" \
+            "$TRADER_PRO_SOURCE/services/execution_health.py" \
+            "$TRADER_PRO_SOURCE/services/orders.py" \
+            "$TRADER_PRO_SOURCE/services/reconciliation.py" \
+            "$TRADER_PRO_SOURCE/services/state.py" \
+            "$TRADER_PRO_SOURCE/tests/test_execution_health.py" \
+            "$TRADER_PRO_SOURCE/tests/test_order_service.py" \
+            "$TRADER_PRO_SOURCE/tests/test_orders_router.py" \
+            "$TRADER_PRO_SOURCE/tests/test_reconciliation.py" \
             "$TRADER_PRO_SOURCE/tests/test_state_service.py"
           cd "$TRADER_PRO_SOURCE"
-          python -m pytest -q \\
-            tests/test_execution_health.py \\
-            tests/test_order_service.py \\
-            tests/test_orders_router.py \\
-            tests/test_reconciliation.py \\
+          python -m pytest -q \
+            tests/test_execution_health.py \
+            tests/test_order_service.py \
+            tests/test_orders_router.py \
+            tests/test_reconciliation.py \
             tests/test_state_service.py
           echo "R101 safety corrections applied and 121 focused regression tests passed on the reconstructed R241 source." >> "$GITHUB_STEP_SUMMARY"
 
