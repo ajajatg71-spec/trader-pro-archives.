@@ -88,7 +88,7 @@ diff -ruN r241_original/services/orders.py r241/services/orders.py
 diff -ruN r241_original/services/reconciliation.py r241/services/reconciliation.py
 --- r241_original/services/reconciliation.py	2026-12-25 00:43:41.000000000 +0000
 +++ r241/services/reconciliation.py	2026-12-25 20:45:15.627208790 +0000
-@@ -469,8 +469,49 @@
+@@ -469,8 +469,54 @@
          except OrderRepositoryError as exc:
              raise ReconciliationError("Preuve durable de réconciliation non persistée") from exc
          report["reconciliation_evidence"] = proof
@@ -253,33 +253,33 @@ diff -ruN r241_original/tests/test_reconciliation.py r241/tests/test_reconciliat
 +        self.assertEqual(kwargs["status"], "RECONCILING")
 +        self.assertEqual(kwargs["actor"], "system")
 +
-++    def test_inconclusive_reconciliation_persists_pause_if_demotion_fails(self):
-++        from unittest.mock import Mock
-++        self.repo.get_system_safety_state = Mock(return_value={"status": "READY"})
-++        self.repo.transition_system_safety_state = Mock(side_effect=RuntimeError("transition unavailable"))
-++        self.repo.set_operational_pause = Mock()
-++        report = self.service.run()
-++        self.assertEqual(report["safety_demotion"]["status"], "failed")
-++        self.assertTrue(report["safety_demotion"]["durable_pause"])
-++        self.repo.set_operational_pause.assert_called_once()
-++        self.assertTrue(self.repo.set_operational_pause.call_args.kwargs["paused"])
-++
-++    def test_inconclusive_reconciliation_raises_if_both_safety_controls_fail(self):
-++        from unittest.mock import Mock
-++        from services.reconciliation import ReconciliationError
-++        self.repo.get_system_safety_state = Mock(return_value={"status": "READY"})
-++        self.repo.transition_system_safety_state = Mock(side_effect=RuntimeError("transition unavailable"))
-++        self.repo.set_operational_pause = Mock(side_effect=RuntimeError("pause unavailable"))
-++        with self.assertRaises(ReconciliationError):
-++            self.service.run()
-++
-++    def test_unreadable_safety_state_remains_fail_closed_without_breaking_observation(self):
-++        from unittest.mock import Mock
-++        self.repo.get_system_safety_state = Mock(side_effect=RuntimeError("safety state unavailable"))
-++        self.repo.set_operational_pause = Mock()
-++        report = self.service.run()
-++        self.assertEqual(report["safety_demotion"]["status"], "unavailable_fail_closed")
-++        self.repo.set_operational_pause.assert_not_called()
++    def test_inconclusive_reconciliation_persists_pause_if_demotion_fails(self):
++        from unittest.mock import Mock
++        self.repo.get_system_safety_state = Mock(return_value={"status": "READY"})
++        self.repo.transition_system_safety_state = Mock(side_effect=RuntimeError("transition unavailable"))
++        self.repo.set_operational_pause = Mock()
++        report = self.service.run()
++        self.assertEqual(report["safety_demotion"]["status"], "failed")
++        self.assertTrue(report["safety_demotion"]["durable_pause"])
++        self.repo.set_operational_pause.assert_called_once()
++        self.assertTrue(self.repo.set_operational_pause.call_args.kwargs["paused"])
++
++    def test_inconclusive_reconciliation_raises_if_both_safety_controls_fail(self):
++        from unittest.mock import Mock
++        from services.reconciliation import ReconciliationError
++        self.repo.get_system_safety_state = Mock(return_value={"status": "READY"})
++        self.repo.transition_system_safety_state = Mock(side_effect=RuntimeError("transition unavailable"))
++        self.repo.set_operational_pause = Mock(side_effect=RuntimeError("pause unavailable"))
++        with self.assertRaises(ReconciliationError):
++            self.service.run()
++
++    def test_unreadable_safety_state_remains_fail_closed_without_breaking_observation(self):
++        from unittest.mock import Mock
++        self.repo.get_system_safety_state = Mock(side_effect=RuntimeError("safety state unavailable"))
++        self.repo.set_operational_pause = Mock()
++        report = self.service.run()
++        self.assertEqual(report["safety_demotion"]["status"], "unavailable_fail_closed")
++        self.repo.set_operational_pause.assert_not_called()
 +
      def test_missing_remote_order_is_not_marked_failed_or_retryable(self):
          report = self.service.run()
