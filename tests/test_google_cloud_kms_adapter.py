@@ -54,7 +54,7 @@ def test_google_kms_adapter_round_trips_32_byte_dek_with_context():
     manager = GoogleCloudKMSKeyManager(key_name=KEY, client=client)
     plaintext, wrapped, version = manager.generate_data_key(encryption_context=CONTEXT)
     assert len(plaintext) == 32
-    assert wrapped == b"wrapped:" + plaintext
+    assert wrapped == b"wrapped:" + VERSION.encode("ascii") + b":" + plaintext
     assert version == VERSION
     assert manager.decrypt_data_key(
         wrapped_data_key=wrapped, key_version=version, encryption_context=CONTEXT,

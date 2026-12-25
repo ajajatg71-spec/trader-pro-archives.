@@ -20,9 +20,42 @@ import pytest
 
 
 def _docker(*args: str, check: bool = True):
-    return subprocess.run(
-        ["docker", *args], text=True, capture_output=True, check=check, timeout=90
+    try:
+        return subprocess.run(
+            ["docker", *args], text=True, capture_output=True, check=check, timeout=90
+        )
+    except subprocess.CalledProcessError as exc:
+        # Keep Docker's actual daemon/image/runtime diagnostic in CI logs.
+        # The command arguments are safe here: this test uses only synthetic data.
+        raise RuntimeError(
+            f"Docker command failed with exit code {exc.returncode}: {args!r}\n"
+            f"stdout: {(exc.stdout or '').strip()}\n"
+            f"stderr: {(exc.stderr or '').strip()}"
+        ) from exc
+
+
+def _build_local_test_image(tmp_path: Path) -> str:
+    """Build a tiny scratch image from the runner's static BusyBox; no registry pulls."""
+    busybox = os.getenv("R211_BUSYBOX_PATH") or shutil.which("busybox")
+    if not busybox:
+        pytest.fail("R211 requires a static BusyBox binary to build its registry-free test image")
+    context = tmp_path / "r211-image"
+    bin_dir = context / "bin"
+    (context / "tmp").mkdir(parents=True)
+    bin_dir.mkdir()
+    shutil.copy2(busybox, bin_dir / "busybox")
+    for applet in ("sh", "id", "sha256sum", "touch", "cat", "grep", "chown", "chmod"):
+        (bin_dir / applet).symlink_to("busybox")
+    (context / "Dockerfile").write_text(
+        "FROM scratch\n"
+        "COPY bin/ /bin/\n"
+        "COPY tmp/ /tmp/\n"
+        'ENV PATH="/bin"\n'
+        'ENTRYPOINT ["/bin/sh"]\n'
     )
+    image = "r211-isolation:" + uuid.uuid4().hex[:12]
+    _docker("build", "--tag", image, str(context))
+    return image
 
 
 def test_r211_synthetic_holdout_volume_is_isolated(tmp_path):
@@ -31,6 +64,7 @@ def test_r211_synthetic_holdout_volume_is_isolated(tmp_path):
             pytest.fail("Docker is required for the R211 isolation proof")
         pytest.skip("Docker is unavailable")
     _docker("info")
+    image = _build_local_test_image(tmp_path)
     volume = "r211-holdout-" + uuid.uuid4().hex
     evaluator_name = "r211-evaluator-" + uuid.uuid4().hex
     worker_name = "r211-worker-" + uuid.uuid4().hex
@@ -43,9 +77,9 @@ def test_r211_synthetic_holdout_volume_is_isolated(tmp_path):
         _docker("volume", "create", volume)
         # Initialize a separate Docker-managed volume, then lock ownership and modes.
         _docker("run", "--rm", "--user", "0:0", "--mount",
-                f"type=volume,source={volume},target=/vault", "public.ecr.aws/docker/library/alpine:3.20",
-                "sh", "-ec",
-                "printf '%s\\n' 'TRADER-PRO-R211-SYNTHETIC-CANARY-NOT-REAL-HOLDOUT' > /vault/canary.bin; "
+                f"type=volume,source={volume},target=/vault", image,
+                "-ec",
+                "printf '%s\n' 'TRADER-PRO-R211-SYNTHETIC-CANARY-NOT-REAL-HOLDOUT' > /vault/canary.bin; "
                 "chown 21001:21001 /vault /vault/canary.bin; "
                 "chmod 0500 /vault; chmod 0400 /vault/canary.bin")
         vol_info = json.loads(_docker("volume", "inspect", volume).stdout)[0]
@@ -55,7 +89,7 @@ def test_r211_synthetic_holdout_volume_is_isolated(tmp_path):
         # Evaluator gets the volume read-only under its own non-root UID.
         _docker("create", "--name", evaluator_name, "--user", "21001:21001",
                 "--mount", f"type=volume,source={volume},target=/holdout,readonly",
-                "public.ecr.aws/docker/library/alpine:3.20", "sh", "-ec",
+                image, "-ec",
                 "test \"$(id -u)\" = 21001; "
                 "sha256sum /holdout/canary.bin; "
                 "if touch /holdout/should-not-write 2>/dev/null; then exit 31; fi")
@@ -72,7 +106,7 @@ def test_r211_synthetic_holdout_volume_is_isolated(tmp_path):
 
         # Normal research worker receives no mount at all.
         _docker("create", "--name", worker_name, "--user", "21002:21002",
-                "public.ecr.aws/docker/library/alpine:3.20", "sh", "-ec",
+                image, "-ec",
                 "test \"$(id -u)\" = 21002; test ! -e /holdout/canary.bin; echo UNMOUNTED")
         worker = json.loads(_docker("inspect", worker_name).stdout)[0]
         assert worker.get("Mounts", []) == []
@@ -86,9 +120,10 @@ def test_r211_synthetic_holdout_volume_is_isolated(tmp_path):
         # the separate UID cannot traverse the evaluator-owned 0500 directory.
         _docker("create", "--name", probe_name, "--user", "21002:21002",
                 "--mount", f"type=volume,source={volume},target=/holdout,readonly",
-                "public.ecr.aws/docker/library/alpine:3.20", "sh", "-ec",
-                "if cat /holdout/canary.bin >/dev/null 2>/tmp/r211-denied; then exit 32; fi; "
-                "grep -qi 'permission denied' /tmp/r211-denied; echo ACCESS_DENIED")
+                image, "-ec",
+                "err=\"$(cat /holdout/canary.bin 2>&1)\" && exit 32; "
+                "case \"$err\" in *\"Permission denied\"*) echo ACCESS_DENIED ;; "
+                "*) echo \"Unexpected access failure: $err\" >&2; exit 33 ;; esac")
         probe_out = _docker("start", "--attach", probe_name).stdout.strip()
         assert "ACCESS_DENIED" in probe_out
         events.append({"event": "cross_identity_access_attempt", "uid": 21002,
@@ -123,3 +158,4 @@ def test_r211_synthetic_holdout_volume_is_isolated(tmp_path):
         for name in (evaluator_name, worker_name, probe_name):
             _docker("rm", "-f", name, check=False)
         _docker("volume", "rm", "-f", volume, check=False)
+        _docker("image", "rm", "-f", image, check=False)

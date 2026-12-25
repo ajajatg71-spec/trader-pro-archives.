@@ -93,3 +93,70 @@ def test_bridge_rejects_multiple_bars_in_one_ledger_session_date():
             "BBB": [bar(times[0], 50), bar(times[1], 51), bar(times[2], 52)]}
     with pytest.raises(ValueError, match="one bar per symbol per session date"):
         bridge._validate_bars(bars, 1)
+
+
+def test_partial_execution_model_carries_unfilled_quantity_across_sessions(monkeypatch):
+    monkeypatch.setattr(bridge, "make", lambda *args: DummyStrategy())
+    start = datetime(2025, 1, 2, 16, tzinfo=timezone.utc)
+    bars = {
+        "AAA": [bar(start + timedelta(days=i), 100 + i) for i in range(5)],
+        "BBB": [bar(start + timedelta(days=i), 50 + i) for i in range(5)],
+    }
+    # Constrain the entry bar's available volume so the intent cannot fill at once.
+    for rows in bars.values():
+        for row in rows:
+            row.v = 1
+    engine = FakeEngine()
+    result = bridge.simulate_continuous_strategy(
+        "dummy", bars, engine=engine, warmup=1, fee=0, slippage=0,
+        execution_cost_model={"max_participation": 0.1},
+    )
+    assert result["broker_access"] is False
+    assert result["orders_created"] == 0
+    assert result["fills"]
+    assert all(fill["qty"] <= 0.1 + 1e-12 for fill in result["fills"])
+    # The target order is 50% of the initial $1,000 equity at the next open
+    # ($102); three sessions each permit exactly 0.1 shares at 10% participation.
+    expected_order_qty = 500.0 / 102.0
+    assert sum(fill["qty"] for fill in result["fills"]) == pytest.approx(0.3)
+    pending = result["portfolio_state"]["pending_intents"]
+    assert len(pending) == 1
+    assert pending[0]["_remaining_qty"] == pytest.approx(expected_order_qty - 0.3)
+    assert result["decisions"][-1]["carried_partial_intents"] == 1
+
+
+def test_bridge_stops_when_ledger_refuses_a_fill(monkeypatch):
+    monkeypatch.setattr(bridge, "make", lambda *args: DummyStrategy())
+    start = datetime(2025, 1, 2, 16, tzinfo=timezone.utc)
+    bars = {"AAA": [bar(start + timedelta(days=i), 100+i) for i in range(4)],
+            "BBB": [bar(start + timedelta(days=i), 50+i) for i in range(4)]}
+
+    class RefusingEngine(FakeEngine):
+        def execute_fill(self, fill, **kwargs):
+            return False
+
+    with pytest.raises(RuntimeError, match="refused fill"):
+        bridge.simulate_continuous_strategy(
+            "dummy", bars, engine=RefusingEngine(), warmup=1, fee=0, slippage=0,
+        )
+
+
+def test_partial_order_charges_minimum_commission_once_and_uses_unique_fill_ids(monkeypatch):
+    monkeypatch.setattr(bridge, 'make', lambda *args: DummyStrategy())
+    start = datetime(2025, 1, 2, 16, tzinfo=timezone.utc)
+    bars = {'AAA': [bar(start + timedelta(days=i), 100+i) for i in range(5)],
+            'BBB': [bar(start + timedelta(days=i), 50+i) for i in range(5)]}
+    for rows in bars.values():
+        for row in rows:
+            row.v = 1000
+    bars['AAA'][2].v = 1  # first fill is capacity-limited
+    engine = FakeEngine()
+    result = bridge.simulate_continuous_strategy(
+        'dummy', bars, engine=engine, warmup=1, fee=0.0005, slippage=0,
+        execution_cost_model={'max_participation': 0.1, 'min_commission': 5.0},
+    )
+    aaa_fills = [fill for fill in result['fills'] if fill['symbol'] == 'AAA']
+    assert len(aaa_fills) >= 2
+    assert len({fill['fill_id'] for fill in aaa_fills}) == len(aaa_fills)
+    assert sum(fill['fees'] for fill in aaa_fills) == pytest.approx(5.0)
+    assert result['portfolio_state']['pending_intents'] == []

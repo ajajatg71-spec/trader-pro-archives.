@@ -2,6 +2,10 @@
 
 Projet de refonte institutionnelle du moteur Trader Pro V1 vers une architecture modulaire, PostgreSQL, moteur de marché/quantitatif/stratégies/risque/exécution et interface React/PWA.
 
+## Intégration moteur externe
+
+- **NautilusTrader :** [note d'améliorations ciblées](ci/ADR-NAUTILUS-TRADER-INTEGRATION-2026-12-22.md). Source d'inspiration uniquement : améliorations natives de Trader Pro, sans copie, dépendance ni deuxième moteur.
+
 ## État de référence
 
 - **R222 — réconciliation comptable Paper (17 décembre 2026) :** [rapport de la première passe](ci/R222-PAPER-ACCOUNTING-RECONCILIATION-2026-12-17.md). Les contrôles restent inconclusifs tant que le solde d’ouverture, le watermark des événements tardifs et le cycle de vie des positions ne sont pas démontrés.
