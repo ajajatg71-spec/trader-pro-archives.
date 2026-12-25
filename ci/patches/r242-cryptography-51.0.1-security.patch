@@ -1,0 +1,5 @@
+--- a/requirements.txt
++++ b/requirements.txt
+@@
+-cryptography==46.0.4
++cryptography==51.0.1
