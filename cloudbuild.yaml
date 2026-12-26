@@ -1,0 +1,42 @@
+# R241 source-package preflight only.
+# This intentionally does NOT run application tests, access databases, deploy,
+# or contact Alpaca/Neon/PostHog. Full R241 validation remains in its
+# dedicated PostgreSQL/holdout workflows.
+steps:
+  - id: verify-r241-validation-inputs
+    name: python:3.12-slim
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        set -o pipefail
+        archive="Trader-Pro-2.0-R99-neon-cloud-preflight-2026-11-26.zip"
+        patch="ci/patches/r241-selective-r101-reintegration.patch"
+
+        test -s "$archive"
+        test -s "$patch"
+
+        echo "0c7fd14d173db29080786a8397ef736584ab9792d273a4ff677ddc6844a3740  $archive" | sha256sum --check -
+
+        python - "$patch" <<'PY'
+        import pathlib
+        import re
+        import sys
+
+        path = pathlib.Path(sys.argv[1])
+        text = path.read_text(encoding="utf-8")
+        headers = re.findall(r"^diff -ruN (\S+) (\S+)$", text, re.M)
+        if len(headers) != 11:
+            raise SystemExit(f"Expected 11 R241 patch file pairs; found {len(headers)}")
+        for old, new in headers:
+            if not old.startswith("r241_original/") or not new.startswith("r241/"):
+                raise SystemExit(f"Unexpected patch target: {old} -> {new}")
+            if ".." in pathlib.PurePosixPath(old).parts or ".." in pathlib.PurePosixPath(new).parts:
+                raise SystemExit(f"Unsafe patch path: {old} -> {new}")
+        print(f"R241 selective R101 patch structure verified: {len(headers)} file pairs")
+        PY
+
+        echo "PREFLIGHT ONLY: no application or PostgreSQL tests were executed."
+timeout: 300s
+options:
+  logging: CLOUD_LOGGING_ONLY
