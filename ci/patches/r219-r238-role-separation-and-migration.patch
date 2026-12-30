@@ -1,0 +1,214 @@
+From 8e163b7de400b82b545ee17d7d9e5f085a15e031 Mon Sep 17 00:00:00 2001
+From: ajajatg71-spec <359726454+ajajatg71-spec@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:34:21 +0000
+Subject: [PATCH] Fix R219/R238 role separation and embed R238 control-worker
+ heartbeat/queue policies in migration
+
+---
+ ...1_account_bound_broker_event_quarantine.py | 152 ++++++++++++++++++
+ customer_paper_sync_queue.py                  |  21 ++-
+ 2 files changed, 169 insertions(+), 4 deletions(-)
+
+diff --git a/alembic/versions/f238b3e4c901_account_bound_broker_event_quarantine.py b/alembic/versions/f238b3e4c901_account_bound_broker_event_quarantine.py
+index a326e83..4acc552 100644
+--- a/alembic/versions/f238b3e4c901_account_bound_broker_event_quarantine.py
++++ b/alembic/versions/f238b3e4c901_account_bound_broker_event_quarantine.py
+@@ -75,9 +75,161 @@ def upgrade() -> None:
+     quarantine_scope = f"trading_account_id = NULLIF(current_setting('app.customer_paper_account_id', true), '')::uuid AND {active_lease}"
+     op.execute(f"CREATE POLICY r238_paper_control_quarantine_select ON public.broker_event_quarantine FOR SELECT TO trader_customer_paper_control_worker USING ({quarantine_scope})")
+     op.execute(f"CREATE POLICY r238_paper_control_quarantine_insert ON public.broker_event_quarantine FOR INSERT TO trader_customer_paper_control_worker WITH CHECK ({quarantine_scope})")
++    # R238: dedicated heartbeat policy/grants for the control worker role.
++    # Preserves R219's r219_paper_worker_heartbeat_self policy untouched.
++    op.execute("GRANT SELECT, INSERT, UPDATE ON public.customer_paper_worker_heartbeats TO trader_customer_paper_control_worker")
++    op.execute("DROP POLICY IF EXISTS r238_paper_control_worker_heartbeat_self ON public.customer_paper_worker_heartbeats")
++    op.execute("""
++        CREATE POLICY r238_paper_control_worker_heartbeat_self
++        ON public.customer_paper_worker_heartbeats
++        FOR ALL TO trader_customer_paper_control_worker
++        USING (worker_id = NULLIF(current_setting('app.customer_paper_worker_id', true), ''))
++        WITH CHECK (worker_id = NULLIF(current_setting('app.customer_paper_worker_id', true), ''))
++    """)
++    # R238: least-privilege queue access for the control worker role.
++    op.execute("GRANT SELECT ON public.customer_paper_sync_jobs TO trader_customer_paper_control_worker")
++    op.execute("""GRANT UPDATE (
++        status, attempt_count, available_at, updated_at, lease_owner, lease_token,
++        lease_expires_at, last_worker_id, failure_code, captured_at,
++        positions_saved, orders_seen, fills_seen, sync_requested
++      ) ON public.customer_paper_sync_jobs TO trader_customer_paper_control_worker""")
++    op.execute("DROP POLICY IF EXISTS r238_paper_control_worker_select ON public.customer_paper_sync_jobs")
++    op.execute("DROP POLICY IF EXISTS r238_paper_control_worker_update ON public.customer_paper_sync_jobs")
++    op.execute("""CREATE POLICY r238_paper_control_worker_select
++      ON public.customer_paper_sync_jobs FOR SELECT TO trader_customer_paper_control_worker
++      USING (
++        (status='pending' AND available_at <= clock_timestamp())
++        OR (status='in_progress' AND (
++          lease_expires_at <= clock_timestamp()
++          OR (
++            lease_owner = NULLIF(current_setting('app.customer_paper_worker_id', true), '')
++            AND trading_account_id = NULLIF(current_setting('app.customer_paper_account_id', true), '')::uuid
++          )
++        ))
++        OR (
++          status='in_progress'
++          AND lease_owner = NULLIF(current_setting('app.customer_paper_worker_id', true), '')
++          AND last_worker_id = NULLIF(current_setting('app.customer_paper_worker_id', true), '')
++        )
++        OR (
++          last_worker_id = NULLIF(current_setting('app.customer_paper_worker_id', true), '')
++          AND trading_account_id = NULLIF(current_setting('app.customer_paper_account_id', true), '')::uuid
++        )
++      )""")
++    op.execute("""CREATE POLICY r238_paper_control_worker_update
++      ON public.customer_paper_sync_jobs FOR UPDATE TO trader_customer_paper_control_worker
++      USING (
++        (status='pending' AND available_at <= clock_timestamp())
++        OR (status='in_progress' AND (
++          lease_expires_at <= clock_timestamp()
++          OR (
++            lease_owner = NULLIF(current_setting('app.customer_paper_worker_id', true), '')
++            AND trading_account_id = NULLIF(current_setting('app.customer_paper_account_id', true), '')::uuid
++          )
++        ))
++      )
++      WITH CHECK (
++        (status='in_progress' AND lease_owner = NULLIF(current_setting('app.customer_paper_worker_id', true), ''))
++        OR last_worker_id = NULLIF(current_setting('app.customer_paper_worker_id', true), '')
++      )""")
++    op.execute("""
++      CREATE OR REPLACE FUNCTION public.r238_guard_customer_paper_control_queue_update()
++      RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public
++      AS $r238$
++      DECLARE v_worker_id text;
++      BEGIN
++        IF current_user <> 'trader_customer_paper_control_worker' THEN RETURN NEW; END IF;
++        v_worker_id := NULLIF(current_setting('app.customer_paper_worker_id', true), '');
++        IF v_worker_id IS NULL THEN RAISE EXCEPTION 'Paper control worker instance context is required'; END IF;
++        IF NEW.id IS DISTINCT FROM OLD.id
++           OR NEW.owner_user_id IS DISTINCT FROM OLD.owner_user_id
++           OR NEW.trading_account_id IS DISTINCT FROM OLD.trading_account_id
++           OR NEW.created_at IS DISTINCT FROM OLD.created_at
++           OR NEW.updated_at < OLD.updated_at THEN
++          RAISE EXCEPTION 'Paper control worker cannot alter queue identity';
++        END IF;
++        IF (OLD.status='pending' AND OLD.available_at <= clock_timestamp())
++           OR (OLD.status='in_progress' AND OLD.lease_expires_at <= clock_timestamp()) THEN
++          IF NEW.status <> 'in_progress' OR NEW.lease_owner IS DISTINCT FROM v_worker_id
++             OR NEW.lease_token IS NULL OR NEW.lease_token IS NOT DISTINCT FROM OLD.lease_token
++             OR NEW.lease_expires_at IS NULL OR NEW.lease_expires_at <= clock_timestamp()
++             OR NEW.attempt_count <> OLD.attempt_count+1
++             OR NEW.available_at IS DISTINCT FROM OLD.available_at OR NEW.failure_code IS NOT NULL
++             OR NEW.captured_at IS DISTINCT FROM OLD.captured_at
++             OR NEW.positions_saved IS DISTINCT FROM OLD.positions_saved
++             OR NEW.orders_seen IS DISTINCT FROM OLD.orders_seen
++             OR NEW.fills_seen IS DISTINCT FROM OLD.fills_seen
++             OR NEW.sync_requested IS DISTINCT FROM OLD.sync_requested THEN
++            RAISE EXCEPTION 'Invalid R238 Paper control worker claim transition';
++          END IF;
++          NEW.last_worker_id := v_worker_id; RETURN NEW;
++        END IF;
++        IF OLD.status='in_progress' AND OLD.lease_owner=v_worker_id
++           AND OLD.lease_expires_at > clock_timestamp()
++           AND NEW.status='in_progress' AND NEW.lease_owner=OLD.lease_owner
++           AND NEW.lease_token=OLD.lease_token THEN
++          IF NEW.lease_expires_at IS NULL OR NEW.lease_expires_at <= OLD.lease_expires_at
++             OR NEW.attempt_count <> OLD.attempt_count
++             OR NEW.available_at IS DISTINCT FROM OLD.available_at
++             OR NEW.failure_code IS DISTINCT FROM OLD.failure_code
++             OR NEW.captured_at IS DISTINCT FROM OLD.captured_at
++             OR NEW.positions_saved IS DISTINCT FROM OLD.positions_saved
++             OR NEW.orders_seen IS DISTINCT FROM OLD.orders_seen
++             OR NEW.fills_seen IS DISTINCT FROM OLD.fills_seen
++             OR NEW.sync_requested IS DISTINCT FROM OLD.sync_requested THEN
++            RAISE EXCEPTION 'Invalid R238 Paper control worker lease renewal';
++          END IF;
++          NEW.last_worker_id := v_worker_id; RETURN NEW;
++        END IF;
++        IF OLD.status='in_progress' AND OLD.lease_owner=v_worker_id
++           AND OLD.lease_expires_at > clock_timestamp() THEN
++          IF NEW.lease_owner IS NOT NULL OR NEW.lease_token IS NOT NULL
++             OR NEW.lease_expires_at IS NOT NULL OR NEW.attempt_count <> OLD.attempt_count THEN
++            RAISE EXCEPTION 'Invalid R238 Paper control worker completion transition';
++          END IF;
++          IF OLD.sync_requested THEN
++            IF NEW.status <> 'pending' OR NEW.sync_requested
++               OR NEW.failure_code IS NOT NULL OR NEW.available_at > clock_timestamp()
++               OR NEW.captured_at IS NOT NULL OR NEW.positions_saved IS NOT NULL
++               OR NEW.orders_seen IS NOT NULL OR NEW.fills_seen IS NOT NULL THEN
++              RAISE EXCEPTION 'Invalid R238 follow-up sync transition';
++            END IF;
++          ELSE
++            IF NEW.sync_requested OR NEW.status NOT IN ('pending','succeeded','dead_letter')
++               OR (NEW.status='pending' AND (NEW.failure_code IS NULL
++                 OR NEW.available_at <= clock_timestamp() OR NEW.captured_at IS NOT NULL
++                 OR NEW.positions_saved IS NOT NULL OR NEW.orders_seen IS NOT NULL OR NEW.fills_seen IS NOT NULL))
++               OR (NEW.status='dead_letter' AND NEW.failure_code IS NULL)
++               OR (NEW.status='succeeded' AND (NEW.failure_code IS NOT NULL OR NEW.captured_at IS NULL
++                 OR NEW.positions_saved IS NULL OR NEW.orders_seen IS NULL OR NEW.fills_seen IS NULL))
++               OR (NEW.status <> 'succeeded' AND (NEW.captured_at IS NOT NULL
++                 OR NEW.positions_saved IS NOT NULL OR NEW.orders_seen IS NOT NULL OR NEW.fills_seen IS NOT NULL)) THEN
++              RAISE EXCEPTION 'Invalid R238 Paper control worker completion transition';
++            END IF;
++          END IF;
++          NEW.last_worker_id := v_worker_id; RETURN NEW;
++        END IF;
++        RAISE EXCEPTION 'Paper control worker may only mutate due or currently leased jobs';
++      END
++      $r238$""")
++    op.execute("DROP TRIGGER IF EXISTS trg_r238_paper_control_queue_transition ON public.customer_paper_sync_jobs")
++    op.execute("""CREATE TRIGGER trg_r238_paper_control_queue_transition
++      BEFORE UPDATE ON public.customer_paper_sync_jobs FOR EACH ROW
++      EXECUTE FUNCTION public.r238_guard_customer_paper_control_queue_update()""")
+ 
+ 
+ def downgrade() -> None:
++    op.execute("DROP TRIGGER IF EXISTS trg_r238_paper_control_queue_transition ON public.customer_paper_sync_jobs")
++    op.execute("DROP FUNCTION IF EXISTS public.r238_guard_customer_paper_control_queue_update()")
++    op.execute("DROP POLICY IF EXISTS r238_paper_control_worker_update ON public.customer_paper_sync_jobs")
++    op.execute("DROP POLICY IF EXISTS r238_paper_control_worker_select ON public.customer_paper_sync_jobs")
++    op.execute("""REVOKE UPDATE (
++        status, attempt_count, available_at, updated_at, lease_owner, lease_token,
++        lease_expires_at, last_worker_id, failure_code, captured_at,
++        positions_saved, orders_seen, fills_seen, sync_requested
++      ), SELECT ON TABLE public.customer_paper_sync_jobs FROM trader_customer_paper_control_worker""")
++    op.execute("DROP POLICY IF EXISTS r238_paper_control_worker_heartbeat_self ON public.customer_paper_worker_heartbeats")
++    op.execute("REVOKE SELECT, INSERT, UPDATE ON TABLE public.customer_paper_worker_heartbeats FROM trader_customer_paper_control_worker")
+     op.execute("DROP POLICY IF EXISTS r238_paper_control_quarantine_insert ON public.broker_event_quarantine")
+     op.execute("DROP POLICY IF EXISTS r238_paper_control_quarantine_select ON public.broker_event_quarantine")
+     op.execute("DROP POLICY IF EXISTS r238_paper_control_event_update ON public.broker_event_inbox")
+diff --git a/customer_paper_sync_queue.py b/customer_paper_sync_queue.py
+index d3feebe..b6b197d 100644
+--- a/customer_paper_sync_queue.py
++++ b/customer_paper_sync_queue.py
+@@ -71,12 +71,25 @@ def _validate_worker_id(worker_id: str) -> str:
+ 
+ 
+ def _set_paper_worker_context(db: Session, worker_id: str, trading_account_id: uuid.UUID | None = None) -> None:
+-    """Enter the no-login worker role and bind RLS to this process instance."""
++    """Enter the single least-privilege worker role authorized for session_user and bind RLS."""
+     worker_id = _validate_worker_id(worker_id)
+     if db.get_bind().dialect.name == "postgresql":
+-        # Runtime login is a separate, non-inheriting member of this NOLOGIN
+-        # role. SET LOCAL makes the limited role transaction-scoped.
+-        db.execute(text("SET LOCAL ROLE trader_customer_paper_control_worker"))
++        # Respect strict separation between R221/R238 control workers and R219
++        # queue workers. A login may only SET LOCAL ROLE into the single
++        # NOLOGIN role it was explicitly granted (fail closed otherwise).
++        can_control = bool(
++            db.scalar(text("SELECT pg_has_role(session_user, 'trader_customer_paper_control_worker', 'MEMBER')"))
++        )
++        can_queue = bool(
++            db.scalar(text("SELECT pg_has_role(session_user, 'trader_customer_paper_worker', 'MEMBER')"))
++        )
++        if can_control:
++            target_role = "trader_customer_paper_control_worker"
++        elif can_queue:
++            target_role = "trader_customer_paper_worker"
++        else:
++            raise PermissionError("session_user is not authorized for any Paper worker role")
++        db.execute(text(f"SET LOCAL ROLE {target_role}"))
+         if trading_account_id is not None and not isinstance(trading_account_id, uuid.UUID):
+             raise ValueError("Invalid Paper worker account scope")
+         db.execute(
+-- 
+2.56.1
+
