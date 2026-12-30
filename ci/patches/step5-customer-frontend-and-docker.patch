@@ -1,0 +1,3672 @@
+From 4cbf111ba36de4a7bbc34ab1f70eda23cd0ad962 Mon Sep 17 00:00:00 2001
+From: ajajatg71-spec <359726454+ajajatg71-spec@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:11:05 +0000
+Subject: [PATCH] Complete customer_frontend flows, pin Vite 6.4.6, and build
+ customer UI in Docker
+
+---
+ .dockerignore                            |    1 +
+ Dockerfile                               |    9 +
+ customer_frontend/package-lock.json      | 1767 ++++++++++++++++++++++
+ customer_frontend/package.json           |    2 +-
+ customer_frontend/src/api.ts             |  164 +-
+ customer_frontend/src/main.tsx           | 1041 +++++++++++--
+ customer_frontend/src/style.css          |  388 ++++-
+ tests/test_customer_frontend_contract.py |   68 +
+ 8 files changed, 3271 insertions(+), 169 deletions(-)
+ create mode 100644 customer_frontend/package-lock.json
+ create mode 100644 tests/test_customer_frontend_contract.py
+
+diff --git a/.dockerignore b/.dockerignore
+index 5c078e1..01581ae 100644
+--- a/.dockerignore
++++ b/.dockerignore
+@@ -26,6 +26,7 @@ venv/
+ node_modules/
+ **/node_modules/
+ frontend/dist/
++customer_frontend/dist/
+ 
+ # Repository metadata and generated archives/reports.
+ .git/
+diff --git a/Dockerfile b/Dockerfile
+index 84e4ee1..5571b1a 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -6,6 +6,14 @@ RUN npm ci --no-audit --no-fund
+ COPY frontend/ ./
+ RUN npm run build
+ 
++# Build the isolated SaaS customer frontend in a reproducible Node stage.
++FROM node:22-alpine AS customer-frontend-build
++WORKDIR /customer-web
++COPY customer_frontend/package.json customer_frontend/package-lock.json ./
++RUN npm ci --no-audit --no-fund
++COPY customer_frontend/ ./
++RUN npm run build
++
+ # Runtime image contains only Python dependencies, backend and compiled assets.
+ FROM python:3.12-slim AS runtime
+ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 TRADER_STATE_DIR=/var/lib/trader-pro
+@@ -16,6 +24,7 @@ RUN pip install --no-cache-dir -r requirements.txt \
+     && useradd --system --uid 10001 --gid trader --home-dir /app --no-create-home trader
+ COPY . ./
+ COPY --from=frontend-build /web/dist ./frontend/dist
++COPY --from=customer-frontend-build /customer-web/dist ./customer_frontend/dist
+ # Keep application code root-owned; only the dedicated persistent state directory is writable.
+ RUN mkdir -p /var/lib/trader-pro/backups \
+     && chown -R 10001:10001 /var/lib/trader-pro
+diff --git a/customer_frontend/package-lock.json b/customer_frontend/package-lock.json
+new file mode 100644
+index 0000000..75a02ec
+--- /dev/null
++++ b/customer_frontend/package-lock.json
+@@ -0,0 +1,1767 @@
++{
++  "name": "trader-pro-web",
++  "version": "2.0.0",
++  "lockfileVersion": 3,
++  "requires": true,
++  "packages": {
++    "": {
++      "name": "trader-pro-web",
++      "version": "2.0.0",
++      "dependencies": {
++        "@vitejs/plugin-react": "4.4.1",
++        "lucide-react": "0.468.0",
++        "react": "19.1.1",
++        "react-dom": "19.1.1",
++        "typescript": "5.8.3",
++        "vite": "6.4.6"
++      },
++      "devDependencies": {
++        "@types/react": "19.1.8",
++        "@types/react-dom": "19.1.7"
++      }
++    },
++    "node_modules/@babel/code-frame": {
++      "version": "7.29.20",
++      "resolved": "https://registry.npmjs.org/@babel/code-frame/-/code-frame-7.29.20.tgz",
++      "integrity": "sha512-ftjFDL2cqMzvvK/x59SijatQjZM4E3T3bPdE7SyLerjEKvoVwQ6KZHGNqadPM75GWCIWNf6oH5HhF+0zP1bVIA==",
++      "license": "MIT",
++      "dependencies": {
++        "@babel/helper-validator-identifier": "^7.29.20",
++        "js-tokens": "^4.0.0",
++        "picocolors": "^1.1.1"
++      },
++      "engines": {
++        "node": ">=6.9.0"
++      }
++    },
++    "node_modules/@babel/compat-data": {
++      "version": "7.29.17",
++      "resolved": "https://registry.npmjs.org/@babel/compat-data/-/compat-data-7.29.17.tgz",
++      "integrity": "sha512-pC/HCNB1loXYCLB9S7FDieWKJiXH8LJTUGFvVAm+7hWUKBjL07EcvVITNH9KlXdS/TTSbChZHZCYx/yag6LbRw==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=6.9.0"
++      }
++    },
++    "node_modules/@babel/core": {
++      "version": "7.29.21",
++      "resolved": "https://registry.npmjs.org/@babel/core/-/core-7.29.21.tgz",
++      "integrity": "sha512-WD4kaNmOSQGaxkOK22xRSuTBuiMmzUkyikrdDB7chb6WGJjhK+WGoKDWzZYMP7cq7/NLKLhRILEjkS04CgDSxg==",
++      "license": "MIT",
++      "dependencies": {
++        "@babel/code-frame": "^7.29.20",
++        "@babel/generator": "^7.29.21",
++        "@babel/helper-compilation-targets": "^7.29.17",
++        "@babel/helper-module-transforms": "^7.29.20",
++        "@babel/helpers": "^7.29.20",
++        "@babel/parser": "^7.29.21",
++        "@babel/template": "^7.29.17",
++        "@babel/traverse": "^7.29.20",
++        "@babel/types": "^7.29.20",
++        "@jridgewell/remapping": "^2.3.5",
++        "convert-source-map": "^2.0.0",
++        "debug": "^4.1.0",
++        "gensync": "^1.0.0-beta.2",
++        "json5": "^2.2.3",
++        "semver": "^6.3.1"
++      },
++      "engines": {
++        "node": ">=6.9.0"
++      },
++      "funding": {
++        "type": "opencollective",
++        "url": "https://opencollective.com/babel"
++      }
++    },
++    "node_modules/@babel/generator": {
++      "version": "7.29.21",
++      "resolved": "https://registry.npmjs.org/@babel/generator/-/generator-7.29.21.tgz",
++      "integrity": "sha512-XTvECOgxeSxxAn7QIbxC9yVz/FfQ1V3OTu/KXvPMT3oueG3BOHToGVlvRRt2FYV+dXiecxQ5Cc+MbcbQ8QKaBw==",
++      "license": "MIT",
++      "dependencies": {
++        "@babel/parser": "^7.29.21",
++        "@babel/types": "^7.29.20",
++        "@jridgewell/gen-mapping": "^0.3.12",
++        "@jridgewell/trace-mapping": "^0.3.28",
++        "jsesc": "^3.0.2"
++      },
++      "engines": {
++        "node": ">=6.9.0"
++      }
++    },
++    "node_modules/@babel/helper-compilation-targets": {
++      "version": "7.29.17",
++      "resolved": "https://registry.npmjs.org/@babel/helper-compilation-targets/-/helper-compilation-targets-7.29.17.tgz",
++      "integrity": "sha512-6uFqkZstBw0lSRaEr/7HNuqURHubX4BvnN0FbbIBNFa5/nUcKLp5AFubCcUlbik9mI/Ztsz3mdjjpqoF3dVqrA==",
++      "license": "MIT",
++      "dependencies": {
++        "@babel/compat-data": "^7.29.17",
++        "@babel/helper-validator-option": "^7.29.17",
++        "browserslist": "^4.24.0",
++        "lru-cache": "^5.1.1",
++        "semver": "^6.3.1"
++      },
++      "engines": {
++        "node": ">=6.9.0"
++      }
++    },
++    "node_modules/@babel/helper-globals": {
++      "version": "7.29.17",
++      "resolved": "https://registry.npmjs.org/@babel/helper-globals/-/helper-globals-7.29.17.tgz",
++      "integrity": "sha512-SeQUwFlH8hH1vjUmBFeqwxt6Nsjp01MKEZOtZPJ86lpA4GBdb/o0dShjC+Awf7v74/+84KIL1RiJ4TOJj6gU+A==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=6.9.0"
++      }
++    },
++    "node_modules/@babel/helper-module-imports": {
++      "version": "7.29.17",
++      "resolved": "https://registry.npmjs.org/@babel/helper-module-imports/-/helper-module-imports-7.29.17.tgz",
++      "integrity": "sha512-bLxkfvUEHeWShbadKTm7EfDCkosXZh6PjWEa9bYiCuob24c0nm388ara2Hz6KisGaXe+XCsi6VyfJNSJjeUUwg==",
++      "license": "MIT",
++      "dependencies": {
++        "@babel/traverse": "^7.29.17",
++        "@babel/types": "^7.29.17"
++      },
++      "engines": {
++        "node": ">=6.9.0"
++      }
++    },
++    "node_modules/@babel/helper-module-transforms": {
++      "version": "7.29.20",
++      "resolved": "https://registry.npmjs.org/@babel/helper-module-transforms/-/helper-module-transforms-7.29.20.tgz",
++      "integrity": "sha512-rKaxCI9DAri2gcz+ha+Ck14stgOhrMtJ6GDbh5I2J21YjaR6pjlRG3hCrTmXk0NVmcDJXH0OYQgPanW3k9SI9A==",
++      "license": "MIT",
++      "dependencies": {
++        "@babel/helper-module-imports": "^7.29.17",
++        "@babel/helper-validator-identifier": "^7.29.20",
++        "@babel/traverse": "^7.29.20"
++      },
++      "engines": {
++        "node": ">=6.9.0"
++      },
++      "peerDependencies": {
++        "@babel/core": "^7.0.0"
++      }
++    },
++    "node_modules/@babel/helper-plugin-utils": {
++      "version": "7.29.17",
++      "resolved": "https://registry.npmjs.org/@babel/helper-plugin-utils/-/helper-plugin-utils-7.29.17.tgz",
++      "integrity": "sha512-pdztM6tDPJu52CYy07frAD1XpDAvndtxPhPyehcarNv5Pyq5hutWmTVXd0XIPaI749vUIJ+vxG6KYWoVExn+lg==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=6.9.0"
++      }
++    },
++    "node_modules/@babel/helper-string-parser": {
++      "version": "7.29.20",
++      "resolved": "https://registry.npmjs.org/@babel/helper-string-parser/-/helper-string-parser-7.29.20.tgz",
++      "integrity": "sha512-sPRQqeKNPZPktD7DhGmytVyH0Ay2SSAMww5db18ElaHSYjeQAJU6sDteBQSNRK9lJyOMPReVD5AzsFDAE2vhew==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=6.9.0"
++      }
++    },
++    "node_modules/@babel/helper-validator-identifier": {
++      "version": "7.29.20",
++      "resolved": "https://registry.npmjs.org/@babel/helper-validator-identifier/-/helper-validator-identifier-7.29.20.tgz",
++      "integrity": "sha512-k1kpe/n+l8pQW3pgxjRZQbnesfk1DSQpVV7pQ98VEe0EtK4LD79cFg576z6epzA/5WsKv5Gm866TD2tkH2+kvA==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=6.9.0"
++      }
++    },
++    "node_modules/@babel/helper-validator-option": {
++      "version": "7.29.17",
++      "resolved": "https://registry.npmjs.org/@babel/helper-validator-option/-/helper-validator-option-7.29.17.tgz",
++      "integrity": "sha512-Pr+bjfbd4TYVax16KyHVyElTnid5nbWQWQvA/dPlESoKVZ8B4eTAUhoqug/mtD9hWAEgIQIOyvjUBMI9HjdrGw==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=6.9.0"
++      }
++    },
++    "node_modules/@babel/helpers": {
++      "version": "7.29.20",
++      "resolved": "https://registry.npmjs.org/@babel/helpers/-/helpers-7.29.20.tgz",
++      "integrity": "sha512-4XQ2h72x+yjcaUL1YSrHhd/OOzR5AKC6eIVS1goz1/4oGAMzRAyAiHPUKzHPmia/HWVna43J4IC148e6jEMIUg==",
++      "license": "MIT",
++      "dependencies": {
++        "@babel/template": "^7.29.17",
++        "@babel/types": "^7.29.20"
++      },
++      "engines": {
++        "node": ">=6.9.0"
++      }
++    },
++    "node_modules/@babel/parser": {
++      "version": "7.29.21",
++      "resolved": "https://registry.npmjs.org/@babel/parser/-/parser-7.29.21.tgz",
++      "integrity": "sha512-PBD4t1z/yythmTKxpfqMBzoILri96GfWiGk/oB9N6D9dRdX+8MRgv7SWuS2JKGMgqzPv8OmCRjQndxa0y9km7Q==",
++      "license": "MIT",
++      "dependencies": {
++        "@babel/types": "^7.29.20"
++      },
++      "bin": {
++        "parser": "bin/babel-parser.js"
++      },
++      "engines": {
++        "node": ">=6.0.0"
++      }
++    },
++    "node_modules/@babel/plugin-transform-react-jsx-self": {
++      "version": "7.29.7",
++      "resolved": "https://registry.npmjs.org/@babel/plugin-transform-react-jsx-self/-/plugin-transform-react-jsx-self-7.29.7.tgz",
++      "integrity": "sha512-TL0hMc9xzy86VD31nUiwzd5otRAcyEPcsegCxolO0PvcXuH1v0kECe/UIznYFihpkvU5wg/jk4v0TTEFfm53fw==",
++      "license": "MIT",
++      "dependencies": {
++        "@babel/helper-plugin-utils": "^7.29.7"
++      },
++      "engines": {
++        "node": ">=6.9.0"
++      },
++      "peerDependencies": {
++        "@babel/core": "^7.0.0-0"
++      }
++    },
++    "node_modules/@babel/plugin-transform-react-jsx-source": {
++      "version": "7.29.7",
++      "resolved": "https://registry.npmjs.org/@babel/plugin-transform-react-jsx-source/-/plugin-transform-react-jsx-source-7.29.7.tgz",
++      "integrity": "sha512-06IyK09H3wi4cGbhDBwp5gUGo0IKtnYa8tyTiephirPCK6fbobVGiXMMI5zLQ4aKEYP3wZ3ArU44o+8KMrSG/Q==",
++      "license": "MIT",
++      "dependencies": {
++        "@babel/helper-plugin-utils": "^7.29.7"
++      },
++      "engines": {
++        "node": ">=6.9.0"
++      },
++      "peerDependencies": {
++        "@babel/core": "^7.0.0-0"
++      }
++    },
++    "node_modules/@babel/template": {
++      "version": "7.29.17",
++      "resolved": "https://registry.npmjs.org/@babel/template/-/template-7.29.17.tgz",
++      "integrity": "sha512-D4nOLKOzIBwn7/Z78h3UPEwzFObmPVTukBJ9+63BijgMVeLj6mQ77FJb6YCZ4QBo6VjAk/yj4QnpKusTcBy6vA==",
++      "license": "MIT",
++      "dependencies": {
++        "@babel/code-frame": "^7.29.17",
++        "@babel/parser": "^7.29.17",
++        "@babel/types": "^7.29.17"
++      },
++      "engines": {
++        "node": ">=6.9.0"
++      }
++    },
++    "node_modules/@babel/traverse": {
++      "version": "7.29.20",
++      "resolved": "https://registry.npmjs.org/@babel/traverse/-/traverse-7.29.20.tgz",
++      "integrity": "sha512-yJWBUn9KwtMmRXwyAd0fSntKcxke1Mre5zP58Img03DpZnp1Rz/w4OFAn0y/7Jz3EaaonB8ENwe68URV8d8Rhg==",
++      "license": "MIT",
++      "dependencies": {
++        "@babel/code-frame": "^7.29.20",
++        "@babel/generator": "^7.29.20",
++        "@babel/helper-globals": "^7.29.17",
++        "@babel/parser": "^7.29.20",
++        "@babel/template": "^7.29.17",
++        "@babel/types": "^7.29.20",
++        "debug": "^4.3.1"
++      },
++      "engines": {
++        "node": ">=6.9.0"
++      }
++    },
++    "node_modules/@babel/types": {
++      "version": "7.29.20",
++      "resolved": "https://registry.npmjs.org/@babel/types/-/types-7.29.20.tgz",
++      "integrity": "sha512-Ba/6lOf3owPUZdMZL2e28M8VRCJ9MTC8Kni0sIdTAneihvp+frPRIuVDBMktmpx2Wpk74ZH7OYQ+SZq+KN58Kg==",
++      "license": "MIT",
++      "dependencies": {
++        "@babel/helper-string-parser": "^7.29.20",
++        "@babel/helper-validator-identifier": "^7.29.20"
++      },
++      "engines": {
++        "node": ">=6.9.0"
++      }
++    },
++    "node_modules/@esbuild/aix-ppc64": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/aix-ppc64/-/aix-ppc64-0.25.12.tgz",
++      "integrity": "sha512-Hhmwd6CInZ3dwpuGTF8fJG6yoWmsToE+vYgD4nytZVxcu1ulHpUQRAB1UJ8+N1Am3Mz4+xOByoQoSZf4D+CpkA==",
++      "cpu": [
++        "ppc64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "aix"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/android-arm": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/android-arm/-/android-arm-0.25.12.tgz",
++      "integrity": "sha512-VJ+sKvNA/GE7Ccacc9Cha7bpS8nyzVv0jdVgwNDaR4gDMC/2TTRc33Ip8qrNYUcpkOHUT5OZ0bUcNNVZQ9RLlg==",
++      "cpu": [
++        "arm"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "android"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/android-arm64": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/android-arm64/-/android-arm64-0.25.12.tgz",
++      "integrity": "sha512-6AAmLG7zwD1Z159jCKPvAxZd4y/VTO0VkprYy+3N2FtJ8+BQWFXU+OxARIwA46c5tdD9SsKGZ/1ocqBS/gAKHg==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "android"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/android-x64": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/android-x64/-/android-x64-0.25.12.tgz",
++      "integrity": "sha512-5jbb+2hhDHx5phYR2By8GTWEzn6I9UqR11Kwf22iKbNpYrsmRB18aX/9ivc5cabcUiAT/wM+YIZ6SG9QO6a8kg==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "android"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/darwin-arm64": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/darwin-arm64/-/darwin-arm64-0.25.12.tgz",
++      "integrity": "sha512-N3zl+lxHCifgIlcMUP5016ESkeQjLj/959RxxNYIthIg+CQHInujFuXeWbWMgnTo4cp5XVHqFPmpyu9J65C1Yg==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "darwin"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/darwin-x64": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/darwin-x64/-/darwin-x64-0.25.12.tgz",
++      "integrity": "sha512-HQ9ka4Kx21qHXwtlTUVbKJOAnmG1ipXhdWTmNXiPzPfWKpXqASVcWdnf2bnL73wgjNrFXAa3yYvBSd9pzfEIpA==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "darwin"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/freebsd-arm64": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/freebsd-arm64/-/freebsd-arm64-0.25.12.tgz",
++      "integrity": "sha512-gA0Bx759+7Jve03K1S0vkOu5Lg/85dou3EseOGUes8flVOGxbhDDh/iZaoek11Y8mtyKPGF3vP8XhnkDEAmzeg==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "freebsd"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/freebsd-x64": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/freebsd-x64/-/freebsd-x64-0.25.12.tgz",
++      "integrity": "sha512-TGbO26Yw2xsHzxtbVFGEXBFH0FRAP7gtcPE7P5yP7wGy7cXK2oO7RyOhL5NLiqTlBh47XhmIUXuGciXEqYFfBQ==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "freebsd"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-arm": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-arm/-/linux-arm-0.25.12.tgz",
++      "integrity": "sha512-lPDGyC1JPDou8kGcywY0YILzWlhhnRjdof3UlcoqYmS9El818LLfJJc3PXXgZHrHCAKs/Z2SeZtDJr5MrkxtOw==",
++      "cpu": [
++        "arm"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-arm64": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-arm64/-/linux-arm64-0.25.12.tgz",
++      "integrity": "sha512-8bwX7a8FghIgrupcxb4aUmYDLp8pX06rGh5HqDT7bB+8Rdells6mHvrFHHW2JAOPZUbnjUpKTLg6ECyzvas2AQ==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-ia32": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-ia32/-/linux-ia32-0.25.12.tgz",
++      "integrity": "sha512-0y9KrdVnbMM2/vG8KfU0byhUN+EFCny9+8g202gYqSSVMonbsCfLjUO+rCci7pM0WBEtz+oK/PIwHkzxkyharA==",
++      "cpu": [
++        "ia32"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-loong64": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-loong64/-/linux-loong64-0.25.12.tgz",
++      "integrity": "sha512-h///Lr5a9rib/v1GGqXVGzjL4TMvVTv+s1DPoxQdz7l/AYv6LDSxdIwzxkrPW438oUXiDtwM10o9PmwS/6Z0Ng==",
++      "cpu": [
++        "loong64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-mips64el": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-mips64el/-/linux-mips64el-0.25.12.tgz",
++      "integrity": "sha512-iyRrM1Pzy9GFMDLsXn1iHUm18nhKnNMWscjmp4+hpafcZjrr2WbT//d20xaGljXDBYHqRcl8HnxbX6uaA/eGVw==",
++      "cpu": [
++        "mips64el"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-ppc64": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-ppc64/-/linux-ppc64-0.25.12.tgz",
++      "integrity": "sha512-9meM/lRXxMi5PSUqEXRCtVjEZBGwB7P/D4yT8UG/mwIdze2aV4Vo6U5gD3+RsoHXKkHCfSxZKzmDssVlRj1QQA==",
++      "cpu": [
++        "ppc64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-riscv64": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-riscv64/-/linux-riscv64-0.25.12.tgz",
++      "integrity": "sha512-Zr7KR4hgKUpWAwb1f3o5ygT04MzqVrGEGXGLnj15YQDJErYu/BGg+wmFlIDOdJp0PmB0lLvxFIOXZgFRrdjR0w==",
++      "cpu": [
++        "riscv64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-s390x": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-s390x/-/linux-s390x-0.25.12.tgz",
++      "integrity": "sha512-MsKncOcgTNvdtiISc/jZs/Zf8d0cl/t3gYWX8J9ubBnVOwlk65UIEEvgBORTiljloIWnBzLs4qhzPkJcitIzIg==",
++      "cpu": [
++        "s390x"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-x64": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.25.12.tgz",
++      "integrity": "sha512-uqZMTLr/zR/ed4jIGnwSLkaHmPjOjJvnm6TVVitAa08SLS9Z0VM8wIRx7gWbJB5/J54YuIMInDquWyYvQLZkgw==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/netbsd-arm64": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/netbsd-arm64/-/netbsd-arm64-0.25.12.tgz",
++      "integrity": "sha512-xXwcTq4GhRM7J9A8Gv5boanHhRa/Q9KLVmcyXHCTaM4wKfIpWkdXiMog/KsnxzJ0A1+nD+zoecuzqPmCRyBGjg==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "netbsd"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/netbsd-x64": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/netbsd-x64/-/netbsd-x64-0.25.12.tgz",
++      "integrity": "sha512-Ld5pTlzPy3YwGec4OuHh1aCVCRvOXdH8DgRjfDy/oumVovmuSzWfnSJg+VtakB9Cm0gxNO9BzWkj6mtO1FMXkQ==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "netbsd"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/openbsd-arm64": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/openbsd-arm64/-/openbsd-arm64-0.25.12.tgz",
++      "integrity": "sha512-fF96T6KsBo/pkQI950FARU9apGNTSlZGsv1jZBAlcLL1MLjLNIWPBkj5NlSz8aAzYKg+eNqknrUJ24QBybeR5A==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "openbsd"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/openbsd-x64": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/openbsd-x64/-/openbsd-x64-0.25.12.tgz",
++      "integrity": "sha512-MZyXUkZHjQxUvzK7rN8DJ3SRmrVrke8ZyRusHlP+kuwqTcfWLyqMOE3sScPPyeIXN/mDJIfGXvcMqCgYKekoQw==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "openbsd"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/openharmony-arm64": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/openharmony-arm64/-/openharmony-arm64-0.25.12.tgz",
++      "integrity": "sha512-rm0YWsqUSRrjncSXGA7Zv78Nbnw4XL6/dzr20cyrQf7ZmRcsovpcRBdhD43Nuk3y7XIoW2OxMVvwuRvk9XdASg==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "openharmony"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/sunos-x64": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/sunos-x64/-/sunos-x64-0.25.12.tgz",
++      "integrity": "sha512-3wGSCDyuTHQUzt0nV7bocDy72r2lI33QL3gkDNGkod22EsYl04sMf0qLb8luNKTOmgF/eDEDP5BFNwoBKH441w==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "sunos"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/win32-arm64": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/win32-arm64/-/win32-arm64-0.25.12.tgz",
++      "integrity": "sha512-rMmLrur64A7+DKlnSuwqUdRKyd3UE7oPJZmnljqEptesKM8wx9J8gx5u0+9Pq0fQQW8vqeKebwNXdfOyP+8Bsg==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "win32"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/win32-ia32": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/win32-ia32/-/win32-ia32-0.25.12.tgz",
++      "integrity": "sha512-HkqnmmBoCbCwxUKKNPBixiWDGCpQGVsrQfJoVGYLPT41XWF8lHuE5N6WhVia2n4o5QK5M4tYr21827fNhi4byQ==",
++      "cpu": [
++        "ia32"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "win32"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/win32-x64": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/@esbuild/win32-x64/-/win32-x64-0.25.12.tgz",
++      "integrity": "sha512-alJC0uCZpTFrSL0CCDjcgleBXPnCrEAhTBILpeAp7M/OFgoqtAetfBzX0xM00MUsVVPpVjlPuMbREqnZCXaTnA==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "win32"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@jridgewell/gen-mapping": {
++      "version": "0.3.13",
++      "resolved": "https://registry.npmjs.org/@jridgewell/gen-mapping/-/gen-mapping-0.3.13.tgz",
++      "integrity": "sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==",
++      "license": "MIT",
++      "dependencies": {
++        "@jridgewell/sourcemap-codec": "^1.5.0",
++        "@jridgewell/trace-mapping": "^0.3.24"
++      }
++    },
++    "node_modules/@jridgewell/remapping": {
++      "version": "2.3.5",
++      "resolved": "https://registry.npmjs.org/@jridgewell/remapping/-/remapping-2.3.5.tgz",
++      "integrity": "sha512-LI9u/+laYG4Ds1TDKSJW2YPrIlcVYOwi2fUC6xB43lueCjgxV4lffOCZCtYFiH6TNOX+tQKXx97T4IKHbhyHEQ==",
++      "license": "MIT",
++      "dependencies": {
++        "@jridgewell/gen-mapping": "^0.3.5",
++        "@jridgewell/trace-mapping": "^0.3.24"
++      }
++    },
++    "node_modules/@jridgewell/resolve-uri": {
++      "version": "3.1.3",
++      "resolved": "https://registry.npmjs.org/@jridgewell/resolve-uri/-/resolve-uri-3.1.3.tgz",
++      "integrity": "sha512-lhTtjtoEArWBjismtfS761S9Hlyn+nIZqOZVYoZ1Xn82PMNMVnk+jj/NhC4fAXGTs7ydONcJiR5vyQBTMDu27g==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=6.0.0"
++      }
++    },
++    "node_modules/@jridgewell/sourcemap-codec": {
++      "version": "1.6.0",
++      "resolved": "https://registry.npmjs.org/@jridgewell/sourcemap-codec/-/sourcemap-codec-1.6.0.tgz",
++      "integrity": "sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw==",
++      "license": "MIT"
++    },
++    "node_modules/@jridgewell/trace-mapping": {
++      "version": "0.3.31",
++      "resolved": "https://registry.npmjs.org/@jridgewell/trace-mapping/-/trace-mapping-0.3.31.tgz",
++      "integrity": "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==",
++      "license": "MIT",
++      "dependencies": {
++        "@jridgewell/resolve-uri": "^3.1.0",
++        "@jridgewell/sourcemap-codec": "^1.4.14"
++      }
++    },
++    "node_modules/@rollup/rollup-android-arm-eabi": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-android-arm-eabi/-/rollup-android-arm-eabi-4.71.1.tgz",
++      "integrity": "sha512-fjrqCsxCK3mDnavo+hryrEbNpQFq2OzxPdYRPbJMnZ6462VKyv2Y+z8fWh/CZq+ET/vFmluDCRn8qkxt3ZpPUQ==",
++      "cpu": [
++        "arm"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "android"
++      ]
++    },
++    "node_modules/@rollup/rollup-android-arm64": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-android-arm64/-/rollup-android-arm64-4.71.1.tgz",
++      "integrity": "sha512-iKhyIycmVFTY0brmT7Ht/LzO4yUQQdKowWI7CXpjGXX4RmD7NpifO158LbEneDuOKVnjXCxbBahuNV/CG+oAdg==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "android"
++      ]
++    },
++    "node_modules/@rollup/rollup-android-x64": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-android-x64/-/rollup-android-x64-4.71.1.tgz",
++      "integrity": "sha512-73+KsBIRg5Q7C8G88LV4kyj5ZNKBa7iUim2/GwcsH3rCUIlDQSORU9DfPvjx2NZhVB1fQBoTxrVOUigS3jcjiQ==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "android"
++      ]
++    },
++    "node_modules/@rollup/rollup-darwin-arm64": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-darwin-arm64/-/rollup-darwin-arm64-4.71.1.tgz",
++      "integrity": "sha512-FHyAoBKingANmbD/b0Wjq9MxK4oy3x2j/0ewMthgyG06A44gb7h+BZIVw34hmSvlJdmjxYUWgHfqYSSzw6fqRQ==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "darwin"
++      ]
++    },
++    "node_modules/@rollup/rollup-darwin-x64": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-darwin-x64/-/rollup-darwin-x64-4.71.1.tgz",
++      "integrity": "sha512-wliuy7lnWh/x108qibnsa/5uRLKSFUhglV9AKMl8yHCzTpINbj95QjfJXSzsWhrTQQj8mA82lBRukQazRxv3mA==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "darwin"
++      ]
++    },
++    "node_modules/@rollup/rollup-freebsd-arm64": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-freebsd-arm64/-/rollup-freebsd-arm64-4.71.1.tgz",
++      "integrity": "sha512-/xJZcBAzP+H60LJ4OjZDvsGUoPsDvGgLsabetXTxyiE7uyPSFEM58A0wCQVIWCBL3093xqQ3WQ+m0tVl4PvdrA==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "freebsd"
++      ]
++    },
++    "node_modules/@rollup/rollup-freebsd-x64": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-freebsd-x64/-/rollup-freebsd-x64-4.71.1.tgz",
++      "integrity": "sha512-NteDe2ZJQTNr9zGYnHn/RleLshjjlMp0/aaz9T7PTAl3KnDRx42iSXWqRZrDwJds05y9W3XnaqDii8sox/GAVQ==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "freebsd"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-arm-gnueabihf": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-arm-gnueabihf/-/rollup-linux-arm-gnueabihf-4.71.1.tgz",
++      "integrity": "sha512-b3Ac6ceH7MONNLygO0hFACEfm+t4hfquu3Qo9i+Bq34l0Gg1zffBdcut639wx4UhISLnzr+wAN3BmmsWSJcYXw==",
++      "cpu": [
++        "arm"
++      ],
++      "libc": [
++        "glibc"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-arm-musleabihf": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-arm-musleabihf/-/rollup-linux-arm-musleabihf-4.71.1.tgz",
++      "integrity": "sha512-ehe7bdOI3lF+t0A1MBfKmfJeB1MsA/+iu7NIGwijFRxfXHD018sfnpTSczhlejfeD5gor40jmgxveBdoaXxL4w==",
++      "cpu": [
++        "arm"
++      ],
++      "libc": [
++        "musl"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-arm64-gnu": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-arm64-gnu/-/rollup-linux-arm64-gnu-4.71.1.tgz",
++      "integrity": "sha512-6Iwen4xKerrzWHUwwyxIERx8YiPce3KXD0buLNrhyx+ErEFBXS7B/c3sMA5q6C2LBy+Qh3G7SgN7wbWgN5QiOQ==",
++      "cpu": [
++        "arm64"
++      ],
++      "libc": [
++        "glibc"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-arm64-musl": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-arm64-musl/-/rollup-linux-arm64-musl-4.71.1.tgz",
++      "integrity": "sha512-NA+pAfbiFwYlME7qE/BHKWht7/y3wCxpkwSmiJ5OW2+Ofux2hY0smWbSye42Dby8CggXHIDzghUfcI3cvjtSbg==",
++      "cpu": [
++        "arm64"
++      ],
++      "libc": [
++        "musl"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-loong64-gnu": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-loong64-gnu/-/rollup-linux-loong64-gnu-4.71.1.tgz",
++      "integrity": "sha512-uJxkfNn9TprNzxdvn1E/0oaYzpAkeu9EfIGK6wsAiZj13Xc0neV3/pyBfGkXfF/Ay+le7qBjfhSMVk/V15X9Xw==",
++      "cpu": [
++        "loong64"
++      ],
++      "libc": [
++        "glibc"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-loong64-musl": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-loong64-musl/-/rollup-linux-loong64-musl-4.71.1.tgz",
++      "integrity": "sha512-Tzs+MKtKCwKcHLw1Sd3iRJxK3Lb2dqjbkhA2BPvTjph/UvRBhUwqOjo3hzLxT7j2gh87f1G72JGP0kD6x4KH6w==",
++      "cpu": [
++        "loong64"
++      ],
++      "libc": [
++        "musl"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-ppc64-gnu": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-ppc64-gnu/-/rollup-linux-ppc64-gnu-4.71.1.tgz",
++      "integrity": "sha512-b8RrQWKF917qd6tiViqEiIJcEEKHKEoHhaErAwgCdyifYRmAZLG/FWyYGyTas0h6Q1lrU1OuSXqQLL1AzY544g==",
++      "cpu": [
++        "ppc64"
++      ],
++      "libc": [
++        "glibc"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-ppc64-musl": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-ppc64-musl/-/rollup-linux-ppc64-musl-4.71.1.tgz",
++      "integrity": "sha512-VVndaQZhb1ZSOuh/GeHqyRVJJ+ThYkLfY+drKgOuN6cMo1HTBcbLp5o5QiOXcIA87OpcHqqSLJjhOwKXaDSPVw==",
++      "cpu": [
++        "ppc64"
++      ],
++      "libc": [
++        "musl"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-riscv64-gnu": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-riscv64-gnu/-/rollup-linux-riscv64-gnu-4.71.1.tgz",
++      "integrity": "sha512-LehnrnI6x2L3afZPZltECU5TBDLR8SDqJ9HcgC2C9dsdDUZsaQUhcMiihSt0c13NLSmhStgA7ENT/jn1nMG8Kw==",
++      "cpu": [
++        "riscv64"
++      ],
++      "libc": [
++        "glibc"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-riscv64-musl": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-riscv64-musl/-/rollup-linux-riscv64-musl-4.71.1.tgz",
++      "integrity": "sha512-20fj2AMKQkY20lD4aS12UndiHHAoruJLRPzeGWAOjXWC7OAMNpXkC3Q1bX9vc2KaoHY7z9URHY0lahp5PEGBTg==",
++      "cpu": [
++        "riscv64"
++      ],
++      "libc": [
++        "musl"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-s390x-gnu": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-s390x-gnu/-/rollup-linux-s390x-gnu-4.71.1.tgz",
++      "integrity": "sha512-HyuWTKxamkXkIsl3tubGd+lrxr3popiJ3v96hYBCHLPTbwGymjVD4d/TC5I6K61R9nxX74L92heFu0lub0s6uA==",
++      "cpu": [
++        "s390x"
++      ],
++      "libc": [
++        "glibc"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-x64-gnu": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-x64-gnu/-/rollup-linux-x64-gnu-4.71.1.tgz",
++      "integrity": "sha512-fY3Xg/5OXMbBVGsVkXfHE5qrVeKOFX02+VXhrU0mYXO2583c4cXYaXYpFLuhNFmuXt2xjff074Vwptb3SrojVg==",
++      "cpu": [
++        "x64"
++      ],
++      "libc": [
++        "glibc"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-x64-musl": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-x64-musl/-/rollup-linux-x64-musl-4.71.1.tgz",
++      "integrity": "sha512-XnU6zgMUGg/Wz17ByU7nvBv2ZZ+ckf4dbjlNHf6VoQGOq/B3/w27KOCE9tAHNdnmV79YnfNpxQc1f8bq34k3Ow==",
++      "cpu": [
++        "x64"
++      ],
++      "libc": [
++        "musl"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-openbsd-x64": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-openbsd-x64/-/rollup-openbsd-x64-4.71.1.tgz",
++      "integrity": "sha512-zXNu7ZFZpjvGblDH2urAm9Ued6wgY7lULgJ6iQQXljIuT96MkR7aouORtKhq873VWoNwzEMfIA3l2aD9fKSJPQ==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "openbsd"
++      ]
++    },
++    "node_modules/@rollup/rollup-openharmony-arm64": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-openharmony-arm64/-/rollup-openharmony-arm64-4.71.1.tgz",
++      "integrity": "sha512-qOCv9tnXy1SMLkojF1h4hLTZB02CorS3mKzN+a7/q5g7iqZBdVTXzlDk/6yPzvJdaMmamRGLnc+O5kx9ulmcPQ==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "openharmony"
++      ]
++    },
++    "node_modules/@rollup/rollup-win32-arm64-msvc": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-win32-arm64-msvc/-/rollup-win32-arm64-msvc-4.71.1.tgz",
++      "integrity": "sha512-VDXSfAHbFtFCVAUSxktlj5fjQEjoEfyp4+waR1t/AGV71hJrm/EFT2q2GwExhS7MZ7nFljMPZnld/WBTKBXePQ==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "win32"
++      ]
++    },
++    "node_modules/@rollup/rollup-win32-ia32-msvc": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-win32-ia32-msvc/-/rollup-win32-ia32-msvc-4.71.1.tgz",
++      "integrity": "sha512-auU34+gvKT+xKM3Z82q3wpBgQwVsD+XGKt7A66tuLZ126vcmrEDHEKK8ml3OOTGai9bnuqcg8z2jngv9e9nSHw==",
++      "cpu": [
++        "ia32"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "win32"
++      ]
++    },
++    "node_modules/@rollup/rollup-win32-x64-gnu": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-win32-x64-gnu/-/rollup-win32-x64-gnu-4.71.1.tgz",
++      "integrity": "sha512-1/uH2o6WnCEvlNDy58H1bxR6MCFECfBxKPTenBgnVoG5EhC15xjsRYiDri+lnZXdxLMNJ2pSEDH85tML5S9WAA==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "win32"
++      ]
++    },
++    "node_modules/@rollup/rollup-win32-x64-msvc": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-win32-x64-msvc/-/rollup-win32-x64-msvc-4.71.1.tgz",
++      "integrity": "sha512-YYcodNoko0rmfbnCZIy5m9TXIHNy1c5AxtQBANLZqvUQCVY5EmV4rZNQes15IIk/xJg9ISV0FVie4IzdWTOe8Q==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "win32"
++      ]
++    },
++    "node_modules/@types/babel__core": {
++      "version": "7.20.5",
++      "resolved": "https://registry.npmjs.org/@types/babel__core/-/babel__core-7.20.5.tgz",
++      "integrity": "sha512-qoQprZvz5wQFJwMDqeseRXWv3rqMvhgpbXFfVyWhbx9X47POIA6i/+dXefEmZKoAgOaTdaIgNSMqMIU61yRyzA==",
++      "license": "MIT",
++      "dependencies": {
++        "@babel/parser": "^7.20.7",
++        "@babel/types": "^7.20.7",
++        "@types/babel__generator": "*",
++        "@types/babel__template": "*",
++        "@types/babel__traverse": "*"
++      }
++    },
++    "node_modules/@types/babel__generator": {
++      "version": "7.27.1",
++      "resolved": "https://registry.npmjs.org/@types/babel__generator/-/babel__generator-7.27.1.tgz",
++      "integrity": "sha512-KQmpJ5FrfariHVkTg8oN3AGmEaJLXXLLHain6TMy2Y6P+Lak/Kjro0TZUsclHnNYxZVr9d96aPVJ4dj6nTQh2g==",
++      "license": "MIT",
++      "dependencies": {
++        "@babel/types": "^7.0.0"
++      }
++    },
++    "node_modules/@types/babel__template": {
++      "version": "7.4.4",
++      "resolved": "https://registry.npmjs.org/@types/babel__template/-/babel__template-7.4.4.tgz",
++      "integrity": "sha512-h/NUaSyG5EyxBIp8YRxo4RMe2/qQgvyowRwVMzhYhBCONbW8PUsg4lkFMrhgZhUe5z3L3MiLDuvyJ/CaPa2A8A==",
++      "license": "MIT",
++      "dependencies": {
++        "@babel/parser": "^7.1.0",
++        "@babel/types": "^7.0.0"
++      }
++    },
++    "node_modules/@types/babel__traverse": {
++      "version": "7.28.0",
++      "resolved": "https://registry.npmjs.org/@types/babel__traverse/-/babel__traverse-7.28.0.tgz",
++      "integrity": "sha512-8PvcXf70gTDZBgt9ptxJ8elBeBjcLOAcOtoO/mPJjtji1+CdGbHgm77om1GrsPxsiE+uXIpNSK64UYaIwQXd4Q==",
++      "license": "MIT",
++      "dependencies": {
++        "@babel/types": "^7.28.2"
++      }
++    },
++    "node_modules/@types/estree": {
++      "version": "1.0.11",
++      "resolved": "https://registry.npmjs.org/@types/estree/-/estree-1.0.11.tgz",
++      "integrity": "sha512-YBdNe5JcjYR0sPhJW1QIeRCmI11YhYvaRuGCs9+WCeTTb+Yhb2BE2XMe5/wAqF10FK5g3+q1PDhQABfT7aX0gg==",
++      "license": "MIT"
++    },
++    "node_modules/@types/react": {
++      "version": "19.1.8",
++      "resolved": "https://registry.npmjs.org/@types/react/-/react-19.1.8.tgz",
++      "integrity": "sha512-AwAfQ2Wa5bCx9WP8nZL2uMZWod7J7/JSplxbTmBQ5ms6QpqNYm672H0Vu9ZVKVngQ+ii4R/byguVEUZQyeg44g==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "csstype": "^3.0.2"
++      }
++    },
++    "node_modules/@types/react-dom": {
++      "version": "19.1.7",
++      "resolved": "https://registry.npmjs.org/@types/react-dom/-/react-dom-19.1.7.tgz",
++      "integrity": "sha512-i5ZzwYpqjmrKenzkoLM2Ibzt6mAsM7pxB6BCIouEVVmgiqaMj1TjaK7hnA36hbW5aZv20kx7Lw6hWzPWg0Rurw==",
++      "dev": true,
++      "license": "MIT",
++      "peerDependencies": {
++        "@types/react": "^19.0.0"
++      }
++    },
++    "node_modules/@vitejs/plugin-react": {
++      "version": "4.4.1",
++      "resolved": "https://registry.npmjs.org/@vitejs/plugin-react/-/plugin-react-4.4.1.tgz",
++      "integrity": "sha512-IpEm5ZmeXAP/osiBXVVP5KjFMzbWOonMs0NaQQl+xYnUAcq4oHUBsF2+p4MgKWG4YMmFYJU8A6sxRPuowllm6w==",
++      "license": "MIT",
++      "dependencies": {
++        "@babel/core": "^7.26.10",
++        "@babel/plugin-transform-react-jsx-self": "^7.25.9",
++        "@babel/plugin-transform-react-jsx-source": "^7.25.9",
++        "@types/babel__core": "^7.20.5",
++        "react-refresh": "^0.17.0"
++      },
++      "engines": {
++        "node": "^14.18.0 || >=16.0.0"
++      },
++      "peerDependencies": {
++        "vite": "^4.2.0 || ^5.0.0 || ^6.0.0"
++      }
++    },
++    "node_modules/baseline-browser-mapping": {
++      "version": "2.11.46",
++      "resolved": "https://registry.npmjs.org/baseline-browser-mapping/-/baseline-browser-mapping-2.11.46.tgz",
++      "integrity": "sha512-Jk24mGVzPSBapc3c6BQYCfVl0utM/TSF2m45rv7N751py9N6Xyfu+gDyAXEUxxREstjLmpCgHq4ucYuQaP9BQQ==",
++      "license": "Apache-2.0",
++      "bin": {
++        "baseline-browser-mapping": "dist/cli.cjs"
++      },
++      "engines": {
++        "node": ">=6.0.0"
++      }
++    },
++    "node_modules/browserslist": {
++      "version": "4.30.0",
++      "resolved": "https://registry.npmjs.org/browserslist/-/browserslist-4.30.0.tgz",
++      "integrity": "sha512-t4ozzUM4hG9tl8A7aKwCVFmXBSbKDkYeduivsnuYQ50ZremInN4uYkxAq4AnwqLxOp03cC4cMf3Dl2VkCxOUEQ==",
++      "funding": [
++        {
++          "type": "opencollective",
++          "url": "https://opencollective.com/browserslist"
++        },
++        {
++          "type": "tidelift",
++          "url": "https://tidelift.com/funding/github/npm/browserslist"
++        },
++        {
++          "type": "github",
++          "url": "https://github.com/sponsors/ai"
++        }
++      ],
++      "license": "MIT",
++      "dependencies": {
++        "baseline-browser-mapping": "^2.11.45",
++        "caniuse-lite": "^1.0.30001835",
++        "electron-to-chromium": "^1.5.513",
++        "node-releases": "^2.0.70",
++        "update-browserslist-db": "^1.4.0"
++      },
++      "bin": {
++        "browserslist": "cli.js"
++      },
++      "engines": {
++        "node": "^6 || ^7 || ^8 || ^9 || ^10 || ^11 || ^12 || >=13.7"
++      }
++    },
++    "node_modules/caniuse-lite": {
++      "version": "1.0.30001835",
++      "resolved": "https://registry.npmjs.org/caniuse-lite/-/caniuse-lite-1.0.30001835.tgz",
++      "integrity": "sha512-IG9v1v4TDMba/t3JZ1D1z1N+t2WIkFg3OnHbYwKR0tgbFbDK86BjYKUF1tPV4AzSESzvrSEDCPHvNs6oL5oyww==",
++      "funding": [
++        {
++          "type": "opencollective",
++          "url": "https://opencollective.com/browserslist"
++        },
++        {
++          "type": "tidelift",
++          "url": "https://tidelift.com/funding/github/npm/caniuse-lite"
++        },
++        {
++          "type": "github",
++          "url": "https://github.com/sponsors/ai"
++        }
++      ],
++      "license": "CC-BY-4.0"
++    },
++    "node_modules/convert-source-map": {
++      "version": "2.0.0",
++      "resolved": "https://registry.npmjs.org/convert-source-map/-/convert-source-map-2.0.0.tgz",
++      "integrity": "sha512-Kvp459HrV2FEJ1CAsi1Ku+MY3kasH19TFykTz2xWmMeq6bk2NU3XXvfJ+Q61m0xktWwt+1HSYf3JZsTms3aRJg==",
++      "license": "MIT"
++    },
++    "node_modules/csstype": {
++      "version": "3.2.4",
++      "resolved": "https://registry.npmjs.org/csstype/-/csstype-3.2.4.tgz",
++      "integrity": "sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==",
++      "dev": true,
++      "license": "MIT"
++    },
++    "node_modules/debug": {
++      "version": "4.4.3",
++      "resolved": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
++      "integrity": "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==",
++      "license": "MIT",
++      "dependencies": {
++        "ms": "^2.1.3"
++      },
++      "engines": {
++        "node": ">=6.0"
++      },
++      "peerDependenciesMeta": {
++        "supports-color": {
++          "optional": true
++        }
++      }
++    },
++    "node_modules/electron-to-chromium": {
++      "version": "1.5.515",
++      "resolved": "https://registry.npmjs.org/electron-to-chromium/-/electron-to-chromium-1.5.515.tgz",
++      "integrity": "sha512-WF3ablRiaduQgpJUG2CaaZE/mE9KoJJoe7vbcZ8SgxD1eo3iSEANlgo7UOl34qFxhsFjxq+/9AISR3ySEnrdqw==",
++      "license": "ISC"
++    },
++    "node_modules/esbuild": {
++      "version": "0.25.12",
++      "resolved": "https://registry.npmjs.org/esbuild/-/esbuild-0.25.12.tgz",
++      "integrity": "sha512-bbPBYYrtZbkt6Os6FiTLCTFxvq4tt3JKall1vRwshA3fdVztsLAatFaZobhkBC8/BrPetoa0oksYoKXoG4ryJg==",
++      "hasInstallScript": true,
++      "license": "MIT",
++      "bin": {
++        "esbuild": "bin/esbuild"
++      },
++      "engines": {
++        "node": ">=18"
++      },
++      "optionalDependencies": {
++        "@esbuild/aix-ppc64": "0.25.12",
++        "@esbuild/android-arm": "0.25.12",
++        "@esbuild/android-arm64": "0.25.12",
++        "@esbuild/android-x64": "0.25.12",
++        "@esbuild/darwin-arm64": "0.25.12",
++        "@esbuild/darwin-x64": "0.25.12",
++        "@esbuild/freebsd-arm64": "0.25.12",
++        "@esbuild/freebsd-x64": "0.25.12",
++        "@esbuild/linux-arm": "0.25.12",
++        "@esbuild/linux-arm64": "0.25.12",
++        "@esbuild/linux-ia32": "0.25.12",
++        "@esbuild/linux-loong64": "0.25.12",
++        "@esbuild/linux-mips64el": "0.25.12",
++        "@esbuild/linux-ppc64": "0.25.12",
++        "@esbuild/linux-riscv64": "0.25.12",
++        "@esbuild/linux-s390x": "0.25.12",
++        "@esbuild/linux-x64": "0.25.12",
++        "@esbuild/netbsd-arm64": "0.25.12",
++        "@esbuild/netbsd-x64": "0.25.12",
++        "@esbuild/openbsd-arm64": "0.25.12",
++        "@esbuild/openbsd-x64": "0.25.12",
++        "@esbuild/openharmony-arm64": "0.25.12",
++        "@esbuild/sunos-x64": "0.25.12",
++        "@esbuild/win32-arm64": "0.25.12",
++        "@esbuild/win32-ia32": "0.25.12",
++        "@esbuild/win32-x64": "0.25.12"
++      }
++    },
++    "node_modules/escalade": {
++      "version": "3.2.0",
++      "resolved": "https://registry.npmjs.org/escalade/-/escalade-3.2.0.tgz",
++      "integrity": "sha512-WUj2qlxaQtO4g6Pq5c29GTcWGDyd8itL8zTlipgECz3JesAiiOKotd8JU6otB3PACgG6xkJUyVhboMS+bje/jA==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=6"
++      }
++    },
++    "node_modules/fdir": {
++      "version": "6.5.0",
++      "resolved": "https://registry.npmjs.org/fdir/-/fdir-6.5.0.tgz",
++      "integrity": "sha512-tIbYtZbucOs0BRGqPJkshJUYdL+SDH7dVM8gjy+ERp3WAUjLEFJE+02kanyHtwjWOnwrKYBiwAmM0p4kLJAnXg==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=12.0.0"
++      },
++      "peerDependencies": {
++        "picomatch": "^3 || ^4"
++      },
++      "peerDependenciesMeta": {
++        "picomatch": {
++          "optional": true
++        }
++      }
++    },
++    "node_modules/fsevents": {
++      "version": "2.3.3",
++      "resolved": "https://registry.npmjs.org/fsevents/-/fsevents-2.3.3.tgz",
++      "integrity": "sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==",
++      "hasInstallScript": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "darwin"
++      ],
++      "engines": {
++        "node": "^8.16.0 || ^10.6.0 || >=11.0.0"
++      }
++    },
++    "node_modules/gensync": {
++      "version": "1.0.0-beta.2",
++      "resolved": "https://registry.npmjs.org/gensync/-/gensync-1.0.0-beta.2.tgz",
++      "integrity": "sha512-3hN7NaskYvMDLQY55gnW3NQ+mesEAepTqlg+VEbj7zzqEMBVNhzcGYYeqFo/TlYz6eQiFcp1HcsCZO+nGgS8zg==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=6.9.0"
++      }
++    },
++    "node_modules/js-tokens": {
++      "version": "4.0.0",
++      "resolved": "https://registry.npmjs.org/js-tokens/-/js-tokens-4.0.0.tgz",
++      "integrity": "sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ==",
++      "license": "MIT"
++    },
++    "node_modules/jsesc": {
++      "version": "3.1.0",
++      "resolved": "https://registry.npmjs.org/jsesc/-/jsesc-3.1.0.tgz",
++      "integrity": "sha512-/sM3dO2FOzXjKQhJuo0Q173wf2KOo8t4I8vHy6lF9poUp7bKT0/NHE8fPX23PwfhnykfqnC2xRxOnVw5XuGIaA==",
++      "license": "MIT",
++      "bin": {
++        "jsesc": "bin/jsesc"
++      },
++      "engines": {
++        "node": ">=6"
++      }
++    },
++    "node_modules/json5": {
++      "version": "2.2.3",
++      "resolved": "https://registry.npmjs.org/json5/-/json5-2.2.3.tgz",
++      "integrity": "sha512-XmOWe7eyHYH14cLdVPoyg+GOH3rYX++KpzrylJwSW98t3Nk+U8XOl8FWKOgwtzdb8lXGf6zYwDUzeHMWfxasyg==",
++      "license": "MIT",
++      "bin": {
++        "json5": "lib/cli.js"
++      },
++      "engines": {
++        "node": ">=6"
++      }
++    },
++    "node_modules/lru-cache": {
++      "version": "5.1.1",
++      "resolved": "https://registry.npmjs.org/lru-cache/-/lru-cache-5.1.1.tgz",
++      "integrity": "sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==",
++      "license": "ISC",
++      "dependencies": {
++        "yallist": "^3.0.2"
++      }
++    },
++    "node_modules/lucide-react": {
++      "version": "0.468.0",
++      "resolved": "https://registry.npmjs.org/lucide-react/-/lucide-react-0.468.0.tgz",
++      "integrity": "sha512-6koYRhnM2N0GGZIdXzSeiNwguv1gt/FAjZOiPl76roBi3xKEXa4WmfpxgQwTTL4KipXjefrnf3oV4IsYhi4JFA==",
++      "license": "ISC",
++      "peerDependencies": {
++        "react": "^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0-rc"
++      }
++    },
++    "node_modules/ms": {
++      "version": "2.1.3",
++      "resolved": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
++      "integrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
++      "license": "MIT"
++    },
++    "node_modules/nanoid": {
++      "version": "3.3.20",
++      "resolved": "https://registry.npmjs.org/nanoid/-/nanoid-3.3.20.tgz",
++      "integrity": "sha512-uKdg2G3GNCKQn9byYOpxbGqrT2fGO5KRt5J/8b3pok8rT6qxGWF6hxMyJiEYtAf+FVyYuD9hRaDqX5uPFYJ4ZQ==",
++      "funding": [
++        {
++          "type": "github",
++          "url": "https://github.com/sponsors/ai"
++        }
++      ],
++      "license": "MIT",
++      "bin": {
++        "nanoid": "bin/nanoid.cjs"
++      },
++      "engines": {
++        "node": "^10 || ^12 || ^13.7 || ^14 || >=15.0.1"
++      }
++    },
++    "node_modules/node-releases": {
++      "version": "2.0.71",
++      "resolved": "https://registry.npmjs.org/node-releases/-/node-releases-2.0.71.tgz",
++      "integrity": "sha512-cStaBkGexA4a3nKGgUOEwSMTmRkRtj6KQGFAPpa/erYWTA72Hkc63mAP1pAC+TA96cdXdGbX5mKDojzdqRR1Kg==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/picocolors": {
++      "version": "1.1.1",
++      "resolved": "https://registry.npmjs.org/picocolors/-/picocolors-1.1.1.tgz",
++      "integrity": "sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==",
++      "license": "ISC"
++    },
++    "node_modules/picomatch": {
++      "version": "4.0.7",
++      "resolved": "https://registry.npmjs.org/picomatch/-/picomatch-4.0.7.tgz",
++      "integrity": "sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=12"
++      },
++      "funding": {
++        "url": "https://github.com/sponsors/jonschlinkert"
++      }
++    },
++    "node_modules/postcss": {
++      "version": "8.5.35",
++      "resolved": "https://registry.npmjs.org/postcss/-/postcss-8.5.35.tgz",
++      "integrity": "sha512-BcO2AITrmcLMT9E6ePMePF2b8zIO3bDQrwcojnCZFncJ0V5cdITS09TOST7mj1wm/lCCMPmwkYUX3kY5zdLifA==",
++      "funding": [
++        {
++          "type": "opencollective",
++          "url": "https://opencollective.com/postcss/"
++        },
++        {
++          "type": "tidelift",
++          "url": "https://tidelift.com/funding/github/npm/postcss"
++        },
++        {
++          "type": "github",
++          "url": "https://github.com/sponsors/ai"
++        }
++      ],
++      "license": "MIT",
++      "dependencies": {
++        "nanoid": "^3.3.20",
++        "picocolors": "^1.1.1",
++        "source-map-js": "^1.3.0"
++      },
++      "engines": {
++        "node": "^10 || ^12 || >=14"
++      }
++    },
++    "node_modules/react": {
++      "version": "19.1.1",
++      "resolved": "https://registry.npmjs.org/react/-/react-19.1.1.tgz",
++      "integrity": "sha512-w8nqGImo45dmMIfljjMwOGtbmC/mk4CMYhWIicdSflH91J9TyCyczcPFXJzrZ/ZXcgGRFeP6BU0BEJTw6tZdfQ==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=0.10.0"
++      }
++    },
++    "node_modules/react-dom": {
++      "version": "19.1.1",
++      "resolved": "https://registry.npmjs.org/react-dom/-/react-dom-19.1.1.tgz",
++      "integrity": "sha512-Dlq/5LAZgF0Gaz6yiqZCf6VCcZs1ghAJyrsu84Q/GT0gV+mCxbfmKNoGRKBYMJ8IEdGPqu49YWXD02GCknEDkw==",
++      "license": "MIT",
++      "dependencies": {
++        "scheduler": "^0.26.0"
++      },
++      "peerDependencies": {
++        "react": "^19.1.1"
++      }
++    },
++    "node_modules/react-refresh": {
++      "version": "0.17.0",
++      "resolved": "https://registry.npmjs.org/react-refresh/-/react-refresh-0.17.0.tgz",
++      "integrity": "sha512-z6F7K9bV85EfseRCp2bzrpyQ0Gkw1uLoCel9XBVWPg/TjRj94SkJzUTGfOa4bs7iJvBWtQG0Wq7wnI0syw3EBQ==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=0.10.0"
++      }
++    },
++    "node_modules/rollup": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/rollup/-/rollup-4.71.1.tgz",
++      "integrity": "sha512-5Wu/klxqKQmw8Nm0fihfD8bLQjvHMxaqp1sfJlfWg1mMkKpHcvxeBte2r3Jl1H9Dedm+BheVRtF6Arfsy0+0AQ==",
++      "license": "MIT",
++      "dependencies": {
++        "@types/estree": "^1.0.11"
++      },
++      "bin": {
++        "rollup": "dist/bin/rollup"
++      },
++      "engines": {
++        "node": ">=18.0.0",
++        "npm": ">=8.0.0"
++      },
++      "optionalDependencies": {
++        "@rollup/rollup-android-arm-eabi": "4.71.1",
++        "@rollup/rollup-android-arm64": "4.71.1",
++        "@rollup/rollup-android-x64": "4.71.1",
++        "@rollup/rollup-darwin-arm64": "4.71.1",
++        "@rollup/rollup-darwin-x64": "4.71.1",
++        "@rollup/rollup-freebsd-arm64": "4.71.1",
++        "@rollup/rollup-freebsd-x64": "4.71.1",
++        "@rollup/rollup-linux-arm-gnueabihf": "4.71.1",
++        "@rollup/rollup-linux-arm-musleabihf": "4.71.1",
++        "@rollup/rollup-linux-arm64-gnu": "4.71.1",
++        "@rollup/rollup-linux-arm64-musl": "4.71.1",
++        "@rollup/rollup-linux-loong64-gnu": "4.71.1",
++        "@rollup/rollup-linux-loong64-musl": "4.71.1",
++        "@rollup/rollup-linux-ppc64-gnu": "4.71.1",
++        "@rollup/rollup-linux-ppc64-musl": "4.71.1",
++        "@rollup/rollup-linux-riscv64-gnu": "4.71.1",
++        "@rollup/rollup-linux-riscv64-musl": "4.71.1",
++        "@rollup/rollup-linux-s390x-gnu": "4.71.1",
++        "@rollup/rollup-linux-x64-gnu": "4.71.1",
++        "@rollup/rollup-linux-x64-musl": "4.71.1",
++        "@rollup/rollup-openbsd-x64": "4.71.1",
++        "@rollup/rollup-openharmony-arm64": "4.71.1",
++        "@rollup/rollup-win32-arm64-msvc": "4.71.1",
++        "@rollup/rollup-win32-ia32-msvc": "4.71.1",
++        "@rollup/rollup-win32-x64-gnu": "4.71.1",
++        "@rollup/rollup-win32-x64-msvc": "4.71.1",
++        "fsevents": "~2.3.2"
++      }
++    },
++    "node_modules/scheduler": {
++      "version": "0.26.0",
++      "resolved": "https://registry.npmjs.org/scheduler/-/scheduler-0.26.0.tgz",
++      "integrity": "sha512-NlHwttCI/l5gCPR3D1nNXtWABUmBwvZpEQiD4IXSbIDq8BzLIK/7Ir5gTFSGZDUu37K5cMNp0hFtzO38sC7gWA==",
++      "license": "MIT"
++    },
++    "node_modules/semver": {
++      "version": "6.3.2",
++      "resolved": "https://registry.npmjs.org/semver/-/semver-6.3.2.tgz",
++      "integrity": "sha512-GYrCADwpu6yV5OAvchkQ27Z5wwMxWAEMg5NNWjyHh/5DboFFqbdbvYNIvZouQpxXyeMPoTOh0vdPYKlf0ZswdQ==",
++      "license": "ISC",
++      "bin": {
++        "semver": "bin/semver.js"
++      }
++    },
++    "node_modules/source-map-js": {
++      "version": "1.3.0",
++      "resolved": "https://registry.npmjs.org/source-map-js/-/source-map-js-1.3.0.tgz",
++      "integrity": "sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q==",
++      "license": "BSD-3-Clause",
++      "engines": {
++        "node": ">=6.0.0"
++      }
++    },
++    "node_modules/tinyglobby": {
++      "version": "0.2.17",
++      "resolved": "https://registry.npmjs.org/tinyglobby/-/tinyglobby-0.2.17.tgz",
++      "integrity": "sha512-wXR/dYpcqKmfWpEdZjiKJOwCNFndD0DMnrW/cYjVGttEkBfVgcLFHoNrlj47mjOVic9yyNu65alsgF4NQyTa2g==",
++      "license": "MIT",
++      "dependencies": {
++        "fdir": "^6.5.0",
++        "picomatch": "^4.0.4"
++      },
++      "engines": {
++        "node": ">=12.0.0"
++      },
++      "funding": {
++        "url": "https://github.com/sponsors/SuperchupuDev"
++      }
++    },
++    "node_modules/typescript": {
++      "version": "5.8.3",
++      "resolved": "https://registry.npmjs.org/typescript/-/typescript-5.8.3.tgz",
++      "integrity": "sha512-p1diW6TqL9L07nNxvRMM7hMMw4c5XOo/1ibL4aAIGmSAt9slTE1Xgw5KWuof2uTOvCg9BY7ZRi+GaF+7sfgPeQ==",
++      "license": "Apache-2.0",
++      "bin": {
++        "tsc": "bin/tsc",
++        "tsserver": "bin/tsserver"
++      },
++      "engines": {
++        "node": ">=14.17"
++      }
++    },
++    "node_modules/update-browserslist-db": {
++      "version": "1.4.1",
++      "resolved": "https://registry.npmjs.org/update-browserslist-db/-/update-browserslist-db-1.4.1.tgz",
++      "integrity": "sha512-6wmRjs6dnDMdO/Lez70VsBVHFnnKnhH2klppmVds65i3Pf4U93jaxLp789FgG0lJcAdED7bvxPSK5HFDvbMlzQ==",
++      "funding": [
++        {
++          "type": "opencollective",
++          "url": "https://opencollective.com/browserslist"
++        },
++        {
++          "type": "tidelift",
++          "url": "https://tidelift.com/funding/github/npm/browserslist"
++        },
++        {
++          "type": "github",
++          "url": "https://github.com/sponsors/ai"
++        }
++      ],
++      "license": "MIT",
++      "dependencies": {
++        "escalade": "^3.2.0",
++        "picocolors": "^1.1.1"
++      },
++      "bin": {
++        "update-browserslist-db": "cli.js"
++      },
++      "peerDependencies": {
++        "browserslist": ">= 4.21.0"
++      }
++    },
++    "node_modules/vite": {
++      "version": "6.4.6",
++      "resolved": "https://registry.npmjs.org/vite/-/vite-6.4.6.tgz",
++      "integrity": "sha512-RtsraAwEG68idOA6iUOoIpOlcSKROnf815aIq9qHTSrDNpLoBrBa12suyfcEd8qn0xwOVQI1Yhm1GbmTjF600A==",
++      "license": "MIT",
++      "dependencies": {
++        "esbuild": "^0.25.0",
++        "fdir": "^6.4.4",
++        "picomatch": "^4.0.2",
++        "postcss": "^8.5.3",
++        "rollup": "^4.34.9",
++        "tinyglobby": "^0.2.13"
++      },
++      "bin": {
++        "vite": "bin/vite.js"
++      },
++      "engines": {
++        "node": "^18.0.0 || ^20.0.0 || >=22.0.0"
++      },
++      "funding": {
++        "url": "https://github.com/vitejs/vite?sponsor=1"
++      },
++      "optionalDependencies": {
++        "fsevents": "~2.3.3"
++      },
++      "peerDependencies": {
++        "@types/node": "^18.0.0 || ^20.0.0 || >=22.0.0",
++        "jiti": ">=1.21.0",
++        "less": "*",
++        "lightningcss": "^1.21.0",
++        "sass": "*",
++        "sass-embedded": "*",
++        "stylus": "*",
++        "sugarss": "*",
++        "terser": "^5.16.0",
++        "tsx": "^4.8.1",
++        "yaml": "^2.4.2"
++      },
++      "peerDependenciesMeta": {
++        "@types/node": {
++          "optional": true
++        },
++        "jiti": {
++          "optional": true
++        },
++        "less": {
++          "optional": true
++        },
++        "lightningcss": {
++          "optional": true
++        },
++        "sass": {
++          "optional": true
++        },
++        "sass-embedded": {
++          "optional": true
++        },
++        "stylus": {
++          "optional": true
++        },
++        "sugarss": {
++          "optional": true
++        },
++        "terser": {
++          "optional": true
++        },
++        "tsx": {
++          "optional": true
++        },
++        "yaml": {
++          "optional": true
++        }
++      }
++    },
++    "node_modules/yallist": {
++      "version": "3.1.1",
++      "resolved": "https://registry.npmjs.org/yallist/-/yallist-3.1.1.tgz",
++      "integrity": "sha512-a4UGQaWPH59mOXUYnAG2ewncQS4i4F43Tv3JoAM+s2VDAmS9NsK8GpDMLrCHPksFT7h3K6TOoUNn2pb7RoXx4g==",
++      "license": "ISC"
++    }
++  }
++}
+diff --git a/customer_frontend/package.json b/customer_frontend/package.json
+index 4b880ec..61ad8e5 100644
+--- a/customer_frontend/package.json
++++ b/customer_frontend/package.json
+@@ -1 +1 @@
+-{"name":"trader-pro-web","private":true,"version":"2.0.0","type":"module","scripts":{"dev":"vite --host 0.0.0.0","build":"tsc -b && vite build","preview":"vite preview --host 0.0.0.0","typecheck":"tsc -b --pretty false"},"dependencies":{"@vitejs/plugin-react":"4.4.1","vite":"6.3.5","typescript":"5.8.3","react":"19.1.1","react-dom":"19.1.1","lucide-react":"0.468.0"},"devDependencies":{"@types/react":"19.1.8","@types/react-dom":"19.1.7"}}
++{"name":"trader-pro-web","private":true,"version":"2.0.0","type":"module","scripts":{"dev":"vite --host 0.0.0.0","build":"tsc -b && vite build","preview":"vite preview --host 0.0.0.0","typecheck":"tsc -b --pretty false"},"dependencies":{"@vitejs/plugin-react":"4.4.1","vite":"6.4.6","typescript":"5.8.3","react":"19.1.1","react-dom":"19.1.1","lucide-react":"0.468.0"},"devDependencies":{"@types/react":"19.1.8","@types/react-dom":"19.1.7"}}
+diff --git a/customer_frontend/src/api.ts b/customer_frontend/src/api.ts
+index 84d94a9..ec1efc8 100644
+--- a/customer_frontend/src/api.ts
++++ b/customer_frontend/src/api.ts
+@@ -44,33 +44,90 @@ export type ResearchFamily = {
+   universe?: string[];
+   hypotheses?: string[];
+ };
++export type PaginatedResponse<T> = {
++  items: T[];
++  limit: number;
++  offset: number;
++};
++export type EquityHistoryResponse = {
++  items: CustomerEquityPoint[];
++  since: string;
++  until: string;
++  limit: number;
++};
++export type PaperSyncAccepted = {
++  status: string;
++  job_id: string;
++  reconciliation_complete: boolean;
++};
++export type PaperCredentialsAccepted = {
++  status: string;
++  environment: string;
++};
+ 
+ type JsonRecord = Record<string, unknown>;
+ 
++export class CustomerApiError extends Error {
++  readonly status: number;
++  readonly code: string;
++
++  constructor(message: string, status: number, code: string) {
++    super(message);
++    this.name = 'CustomerApiError';
++    this.status = status;
++    this.code = code;
++  }
++}
++
+ let csrfToken = '';
+ 
+ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+   const headers = new Headers(init.headers);
+-  if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
++  if (init.body && !headers.has('Content-Type')) {
++    headers.set('Content-Type', 'application/json');
++  }
+   if (csrfToken && init.method && init.method.toUpperCase() !== 'GET') {
+     headers.set('X-CSRF-Token', csrfToken);
+   }
+-  const response = await fetch(path, {
+-    ...init,
+-    headers,
+-    credentials: 'same-origin',
+-    cache: 'no-store',
+-  });
++  let response: Response;
++  try {
++    response = await fetch(path, {
++      ...init,
++      headers,
++      credentials: 'same-origin',
++      cache: 'no-store',
++    });
++  } catch {
++    throw new CustomerApiError(
++      'Service temporairement inaccessible. Vérifiez votre connexion.',
++      0,
++      'NETWORK_ERROR',
++    );
++  }
++
+   const payload = await response.json().catch(() => ({} as JsonRecord));
+   if (response.status === 401) {
+     csrfToken = '';
+-    throw new Error('SESSION_EXPIRED');
++    throw new CustomerApiError('SESSION_EXPIRED', 401, 'SESSION_EXPIRED');
+   }
+   if (!response.ok) {
+-    const detail = typeof payload === 'object' && payload !== null && 'detail' in payload
+-      ? String(payload.detail)
+-      : `Erreur HTTP ${response.status}`;
+-    throw new Error(detail);
++    const detail =
++      typeof payload === 'object' && payload !== null && 'detail' in payload
++        ? String(payload.detail)
++        : `Erreur HTTP ${response.status}`;
++    const code =
++      response.status === 403
++        ? 'FORBIDDEN'
++        : response.status === 404
++          ? 'NOT_FOUND'
++          : response.status === 409
++            ? 'CONFLICT'
++            : response.status === 429
++              ? 'RATE_LIMITED'
++              : response.status >= 500
++                ? 'UNAVAILABLE'
++                : 'HTTP_ERROR';
++    throw new CustomerApiError(detail, response.status, code);
+   }
+   return payload as T;
+ }
+@@ -90,31 +147,78 @@ export const customerApi = {
+     csrfToken = csrf.csrf_token;
+     return user;
+   },
++  async refreshCsrf(): Promise<void> {
++    const csrf = await request<{ csrf_token: string }>('/api/customer-auth/csrf');
++    csrfToken = csrf.csrf_token;
++  },
+   async logout(): Promise<void> {
+-    await request<{ ok: boolean }>('/api/customer-auth/logout', { method: 'POST', body: '{}' });
+-    csrfToken = '';
++    try {
++      await request<{ ok: boolean }>('/api/customer-auth/logout', { method: 'POST', body: '{}' });
++    } finally {
++      csrfToken = '';
++    }
++  },
++  async logoutAll(): Promise<{ ok: boolean; revoked_sessions?: number }> {
++    try {
++      return await request<{ ok: boolean; revoked_sessions?: number }>(
++        '/api/customer-auth/logout-all',
++        { method: 'POST', body: '{}' },
++      );
++    } finally {
++      csrfToken = '';
++    }
+   },
+   accounts: () => request<{ items: CustomerAccount[] }>('/api/customer/v1/accounts'),
+-  positions: (accountId: string) => request<{ items: CustomerPosition[] }>(
+-    `/api/customer/v1/accounts/${encodeURIComponent(accountId)}/positions?limit=100`,
+-  ),
+-  orders: (accountId: string) => request<{ items: CustomerOrder[] }>(
+-    `/api/customer/v1/accounts/${encodeURIComponent(accountId)}/orders?limit=50`,
+-  ),
+-  equityHistory: (accountId: string) => request<{ items: CustomerEquityPoint[] }>(
+-    `/api/customer/v1/accounts/${encodeURIComponent(accountId)}/equity-history?limit=100`,
+-  ),
+-  researchFamilies: () => request<{ items: ResearchFamily[] }>(
+-    '/api/customer/v1/research/families?limit=100',
+-  ),
++  account: (accountId: string) =>
++    request<CustomerAccount>(`/api/customer/v1/accounts/${encodeURIComponent(accountId)}`),
++  positions: (accountId: string, limit = 50, offset = 0) =>
++    request<PaginatedResponse<CustomerPosition>>(
++      `/api/customer/v1/accounts/${encodeURIComponent(accountId)}/positions?limit=${limit}&offset=${offset}`,
++    ),
++  orders: (accountId: string, limit = 50, offset = 0) =>
++    request<PaginatedResponse<CustomerOrder>>(
++      `/api/customer/v1/accounts/${encodeURIComponent(accountId)}/orders?limit=${limit}&offset=${offset}`,
++    ),
++  equityHistory: (
++    accountId: string,
++    opts: { since?: string; until?: string; limit?: number } = {},
++  ) => {
++    const params = new URLSearchParams();
++    params.set('limit', String(opts.limit ?? 100));
++    if (opts.since) params.set('since', opts.since);
++    if (opts.until) params.set('until', opts.until);
++    return request<EquityHistoryResponse>(
++      `/api/customer/v1/accounts/${encodeURIComponent(accountId)}/equity-history?${params.toString()}`,
++    );
++  },
++  requestPaperSync: (accountId: string) =>
++    request<PaperSyncAccepted>(
++      `/api/customer/v1/accounts/${encodeURIComponent(accountId)}/sync`,
++      { method: 'POST', body: '{}' },
++    ),
++  provisionPaperCredentials: (
++    accountId: string,
++    payload: {
++      provider_account_id: string;
++      api_key_id: string;
++      api_secret_key: string;
++    },
++  ) =>
++    request<PaperCredentialsAccepted>(
++      `/api/customer/v1/accounts/${encodeURIComponent(accountId)}/paper-credentials`,
++      { method: 'POST', body: JSON.stringify(payload) },
++    ),
++  researchFamilies: (limit = 100) =>
++    request<{ items: ResearchFamily[] }>(`/api/customer/v1/research/families?limit=${limit}`),
+   preregister: (payload: {
+     study: string;
+     universe: string[];
+     hypotheses: string[];
+     protocol_version: string;
+     metadata: Record<string, unknown>;
+-  }) => request<ResearchFamily>('/api/customer/v1/research/families', {
+-    method: 'POST',
+-    body: JSON.stringify(payload),
+-  }),
++  }) =>
++    request<ResearchFamily>('/api/customer/v1/research/families', {
++      method: 'POST',
++      body: JSON.stringify(payload),
++    }),
+ };
+diff --git a/customer_frontend/src/main.tsx b/customer_frontend/src/main.tsx
+index 00facde..88a6659 100644
+--- a/customer_frontend/src/main.tsx
++++ b/customer_frontend/src/main.tsx
+@@ -2,30 +2,85 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+ import type { FormEvent } from 'react';
+ import { createRoot } from 'react-dom/client';
+ import {
+-  Activity, ArrowDownToLine, BookOpen, CircleAlert, Clock3, LockKeyhole,
+-  LogOut, RefreshCw, ShieldCheck, Wallet, ChartNoAxesCombined,
++  Activity,
++  ArrowDownToLine,
++  BookOpen,
++  ChevronLeft,
++  ChevronRight,
++  CircleAlert,
++  Clock3,
++  KeyRound,
++  LockKeyhole,
++  LogOut,
++  RefreshCw,
++  ShieldAlert,
++  ShieldCheck,
++  Wallet,
++  ChartNoAxesCombined,
+ } from 'lucide-react';
+ import {
++  CustomerApiError,
+   customerApi,
+   type CustomerAccount,
+   type CustomerEquityPoint,
+   type CustomerOrder,
+   type CustomerPosition,
+   type CustomerUser,
++  type PaperSyncAccepted,
+   type ResearchFamily,
+ } from './api';
+ import './style.css';
+ 
++const PAGE_SIZE = 50;
++const EQUITY_WINDOWS = [
++  { label: '7 j', days: 7 },
++  { label: '30 j', days: 30 },
++  { label: '90 j', days: 90 },
++] as const;
++
+ const amount = (value: string | null | undefined) => {
+   if (value === null || value === undefined || value === '') return '—';
+   const n = Number(value);
+   return Number.isFinite(n) ? new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(n) : '—';
+ };
+-const dateTime = (value: string | null | undefined) => value
+-  ? new Date(value).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })
+-  : '—';
+ 
+-function Login({ onLogin, busy, error }: {
++const dateTime = (value: string | null | undefined) =>
++  value ? new Date(value).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
++
++const freshnessMeta = (capturedAt: string | null | undefined): { label: string; tone: 'fresh' | 'aging' | 'stale' | 'empty' } => {
++  if (!capturedAt) return { label: 'Aucun relevé', tone: 'empty' };
++  const ts = Date.parse(capturedAt);
++  if (!Number.isFinite(ts)) return { label: 'Horodatage inconnu', tone: 'empty' };
++  const ageMinutes = Math.max(0, Math.round((Date.now() - ts) / 60000));
++  if (ageMinutes < 60) return { label: `Relevé récent (${ageMinutes} min)`, tone: 'fresh' };
++  const ageHours = Math.round(ageMinutes / 60);
++  if (ageHours < 24) return { label: `Relevé il y a ${ageHours} h`, tone: 'aging' };
++  const ageDays = Math.round(ageHours / 24);
++  return { label: `Relevé ancien (${ageDays} j)`, tone: 'stale' };
++};
++
++const isSessionExpired = (error: unknown): boolean =>
++  (error instanceof CustomerApiError && error.code === 'SESSION_EXPIRED') ||
++  (error instanceof Error && error.message === 'SESSION_EXPIRED');
++
++function LoadingScreen() {
++  return (
++    <main className="login-shell">
++      <section className="login-card loading-card" aria-busy="true" aria-live="polite">
++        <div className="brand-mark"><ChartNoAxesCombined size={25} /></div>
++        <p className="eyebrow">TRADER PRO / ESPACE CLIENT</p>
++        <h1>Vérification de session…</h1>
++        <p className="muted"><RefreshCw className="spin inline-icon" size={16} /> Connexion sécurisée en cours.</p>
++      </section>
++    </main>
++  );
++}
++
++function Login({
++  onLogin,
++  busy,
++  error,
++}: {
+   onLogin: (email: string, password: string) => Promise<void>;
+   busy: boolean;
+   error: string;
+@@ -36,41 +91,176 @@ function Login({ onLogin, busy, error }: {
+     event.preventDefault();
+     void onLogin(email.trim(), password);
+   };
+-  return <main className="login-shell">
+-    <section className="login-card">
+-      <div className="brand-mark"><ChartNoAxesCombined size={25}/></div>
+-      <p className="eyebrow">TRADER PRO / ESPACE CLIENT</p>
+-      <h1>Votre espace d’investissement.</h1>
+-      <p className="muted">Accès sécurisé aux comptes Paper, relevés et travaux de recherche.</p>
+-      <form onSubmit={submit} className="login-form">
+-        <label htmlFor="email">Adresse e-mail</label>
+-        <input id="email" type="email" autoComplete="username" maxLength={320} required value={email} onChange={e => setEmail(e.target.value)}/>
+-        <label htmlFor="password">Mot de passe</label>
+-        <input id="password" type="password" autoComplete="current-password" maxLength={1024} required value={password} onChange={e => setPassword(e.target.value)}/>
+-        {error && <div className="notice error"><CircleAlert size={16}/>{error}</div>}
+-        <button className="primary" disabled={busy || !email || !password} type="submit">
+-          {busy ? <RefreshCw className="spin" size={17}/> : <LockKeyhole size={17}/>} Se connecter
+-        </button>
+-      </form>
+-      <p className="login-foot">Les créations de compte et récupérations de mot de passe ne sont pas ouvertes sur cet environnement.</p>
+-    </section>
+-  </main>;
++  return (
++    <main className="login-shell">
++      <section className="login-card">
++        <div className="brand-mark"><ChartNoAxesCombined size={25} /></div>
++        <p className="eyebrow">TRADER PRO / ESPACE CLIENT</p>
++        <h1>Votre espace d’investissement.</h1>
++        <p className="muted">Accès sécurisé aux comptes Paper, relevés et travaux de recherche.</p>
++        <form onSubmit={submit} className="login-form">
++          <label htmlFor="email">Adresse e-mail</label>
++          <input
++            id="email"
++            type="email"
++            autoComplete="username"
++            maxLength={320}
++            required
++            value={email}
++            onChange={e => setEmail(e.target.value)}
++          />
++          <label htmlFor="password">Mot de passe</label>
++          <input
++            id="password"
++            type="password"
++            autoComplete="current-password"
++            maxLength={1024}
++            required
++            value={password}
++            onChange={e => setPassword(e.target.value)}
++          />
++          {error && <div className="notice error" role="alert"><CircleAlert size={16} />{error}</div>}
++          <button className="primary" disabled={busy || !email || !password} type="submit">
++            {busy ? <RefreshCw className="spin" size={17} /> : <LockKeyhole size={17} />} Se connecter
++          </button>
++        </form>
++        <p className="login-foot">
++          Les créations de compte et récupérations de mot de passe ne sont pas ouvertes sur cet environnement.
++        </p>
++      </section>
++    </main>
++  );
+ }
+ 
+-function Metric({ title, value, note, icon }: { title: string; value: string; note: string; icon: React.ReactNode }) {
+-  return <article className="metric-card"><div className="metric-top"><span>{title}</span><span className="metric-icon">{icon}</span></div><strong>{value}</strong><small>{note}</small></article>;
++function Metric({
++  title,
++  value,
++  note,
++  icon,
++}: {
++  title: string;
++  value: string;
++  note: string;
++  icon: React.ReactNode;
++}) {
++  return (
++    <article className="metric-card">
++      <div className="metric-top">
++        <span>{title}</span>
++        <span className="metric-icon">{icon}</span>
++      </div>
++      <strong>{value}</strong>
++      <small>{note}</small>
++    </article>
++  );
++}
++
++function EquityChart({ points }: { points: CustomerEquityPoint[] }) {
++  const numeric = useMemo(() => {
++    return [...points]
++      .reverse()
++      .map(p => ({ ts: p.captured_at, val: p.equity === null ? NaN : Number(p.equity) }))
++      .filter(p => Number.isFinite(p.val));
++  }, [points]);
++
++  if (numeric.length < 2) {
++    return null;
++  }
++
++  const width = 640;
++  const height = 140;
++  const padX = 10;
++  const padY = 14;
++  const values = numeric.map(p => p.val);
++  const minVal = Math.min(...values);
++  const maxVal = Math.max(...values);
++  const span = maxVal - minVal || 1;
++
++  const coords = numeric.map((p, idx) => {
++    const x = padX + (idx / (numeric.length - 1)) * (width - padX * 2);
++    const y = padY + (1 - (p.val - minVal) / span) * (height - padY * 2);
++    return `${x.toFixed(1)},${y.toFixed(1)}`;
++  });
++
++  const linePath = `M ${coords.join(' L ')}`;
++  const areaPath = `${linePath} L ${(width - padX).toFixed(1)},${(height - padY).toFixed(1)} L ${padX.toFixed(1)},${(height - padY).toFixed(1)} Z`;
++
++  return (
++    <div className="equity-chart" aria-label="Courbe d’equity enregistrée">
++      <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img">
++        <defs>
++          <linearGradient id="equityFill" x1="0" y1="0" x2="0" y2="1">
++            <stop offset="0%" stopColor="#82aaff" stopOpacity="0.28" />
++            <stop offset="100%" stopColor="#82aaff" stopOpacity="0.01" />
++          </linearGradient>
++        </defs>
++        <path d={areaPath} fill="url(#equityFill)" />
++        <path d={linePath} fill="none" stroke="#82aaff" strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" />
++      </svg>
++      <div className="equity-chart-bounds">
++        <span>Min : {amount(String(minVal))}</span>
++        <span>Max : {amount(String(maxVal))}</span>
++      </div>
++    </div>
++  );
++}
++
++function PaginationBar({
++  offset,
++  count,
++  limit,
++  disabled,
++  onPrev,
++  onNext,
++  label,
++}: {
++  offset: number;
++  count: number;
++  limit: number;
++  disabled: boolean;
++  onPrev: () => void;
++  onNext: () => void;
++  label: string;
++}) {
++  const canPrev = offset > 0;
++  const canNext = count >= limit;
++  if (!canPrev && !canNext) return null;
++  const start = count === 0 ? 0 : offset + 1;
++  const end = offset + count;
++  return (
++    <nav className="pagination" aria-label={`Pagination ${label}`}>
++      <button type="button" className="secondary small" disabled={disabled || !canPrev} onClick={onPrev}>
++        <ChevronLeft size={14} /> Précédent
++      </button>
++      <span>{count === 0 ? 'Aucun élément' : `${start}–${end}`}</span>
++      <button type="button" className="secondary small" disabled={disabled || !canNext} onClick={onNext}>
++        Suivant <ChevronRight size={14} />
++      </button>
++    </nav>
++  );
+ }
+ 
+ function App() {
++  const [booting, setBooting] = useState(true);
+   const [user, setUser] = useState<CustomerUser | null>(null);
+   const [accounts, setAccounts] = useState<CustomerAccount[]>([]);
+   const [accountId, setAccountId] = useState('');
++  const [selectedDetail, setSelectedDetail] = useState<CustomerAccount | null>(null);
+   const [positions, setPositions] = useState<CustomerPosition[]>([]);
++  const [positionsOffset, setPositionsOffset] = useState(0);
+   const [orders, setOrders] = useState<CustomerOrder[]>([]);
++  const [ordersOffset, setOrdersOffset] = useState(0);
+   const [equity, setEquity] = useState<CustomerEquityPoint[]>([]);
++  const [equityDays, setEquityDays] = useState<number>(30);
+   const [families, setFamilies] = useState<ResearchFamily[]>([]);
+   const [busy, setBusy] = useState(false);
+   const [refreshing, setRefreshing] = useState(false);
++  const [syncBusy, setSyncBusy] = useState(false);
++  const [syncAccepted, setSyncAccepted] = useState<PaperSyncAccepted | null>(null);
++  const [credBusy, setCredBusy] = useState(false);
++  const [providerAccountId, setProviderAccountId] = useState('');
++  const [apiKeyId, setApiKeyId] = useState('');
++  const [apiSecretKey, setApiSecretKey] = useState('');
+   const [error, setError] = useState('');
+   const [info, setInfo] = useState('');
+   const [study, setStudy] = useState('');
+@@ -78,118 +268,286 @@ function App() {
+   const [hypotheses, setHypotheses] = useState('');
+   const [protocol, setProtocol] = useState('1.0');
+   const [researchBusy, setResearchBusy] = useState(false);
++
+   // Prevent a slower response for a previously selected account from
+   // overwriting the currently selected account's dashboard data.
+   const accountLoadVersion = useRef(0);
+ 
+-  const selected = useMemo(() => accounts.find(item => item.id === accountId) ?? null, [accounts, accountId]);
++  const selected = useMemo(
++    () => selectedDetail && selectedDetail.id === accountId
++      ? selectedDetail
++      : accounts.find(item => item.id === accountId) ?? null,
++    [accounts, accountId, selectedDetail],
++  );
+   const latest = equity[0] ?? null;
++  const freshness = useMemo(() => freshnessMeta(latest?.captured_at), [latest?.captured_at]);
++
++  const clearAccountState = useCallback(() => {
++    setSelectedDetail(null);
++    setPositions([]);
++    setOrders([]);
++    setEquity([]);
++    setSyncAccepted(null);
++  }, []);
+ 
+-  const loadAccounts = useCallback(async (): Promise<string> => {
++  const clearAllSessionState = useCallback(() => {
++    accountLoadVersion.current += 1;
++    setUser(null);
++    setAccounts([]);
++    setAccountId('');
++    clearAccountState();
++    setPositionsOffset(0);
++    setOrdersOffset(0);
++    setFamilies([]);
++    setProviderAccountId('');
++    setApiKeyId('');
++    setApiSecretKey('');
++  }, [clearAccountState]);
++
++  const loadAccounts = useCallback(async (preferredId?: string): Promise<string> => {
+     const [accountResult, researchResult] = await Promise.all([
+       customerApi.accounts(),
+       customerApi.researchFamilies(),
+     ]);
+     setAccounts(accountResult.items);
+     setFamilies(researchResult.items);
+-    const nextId = accountResult.items.some(item => item.id === accountId)
+-      ? accountId
++    const current = preferredId ?? accountId;
++    const nextId = accountResult.items.some(item => item.id === current)
++      ? current
+       : (accountResult.items.find(item => item.is_default) ?? accountResult.items[0])?.id ?? '';
+     setAccountId(nextId);
+     return nextId;
+   }, [accountId]);
+ 
+-  const loadAccountData = useCallback(async (id: string) => {
+-    const requestVersion = ++accountLoadVersion.current;
+-    if (!id) {
+-      setPositions([]); setOrders([]); setEquity([]);
+-      return;
+-    }
+-    const [positionResult, orderResult, equityResult] = await Promise.all([
+-      customerApi.positions(id), customerApi.orders(id), customerApi.equityHistory(id),
+-    ]);
+-    // Account switching can leave older HTTP requests in flight. Only the
+-    // newest selection is allowed to publish data into the shared UI state.
+-    if (requestVersion !== accountLoadVersion.current) return;
+-    setPositions(positionResult.items);
+-    setOrders(orderResult.items);
+-    setEquity(equityResult.items);
+-  }, []);
++  const loadAccountData = useCallback(
++    async (
++      id: string,
++      opts: { posOffset?: number; ordOffset?: number; days?: number } = {},
++    ) => {
++      const requestVersion = ++accountLoadVersion.current;
++      if (!id) {
++        clearAccountState();
++        return;
++      }
++      const posOff = opts.posOffset ?? positionsOffset;
++      const ordOff = opts.ordOffset ?? ordersOffset;
++      const days = opts.days ?? equityDays;
++      const until = new Date();
++      const since = new Date(until.getTime() - days * 24 * 60 * 60 * 1000);
++
++      const [detailResult, positionResult, orderResult, equityResult] = await Promise.all([
++        customerApi.account(id),
++        customerApi.positions(id, PAGE_SIZE, posOff),
++        customerApi.orders(id, PAGE_SIZE, ordOff),
++        customerApi.equityHistory(id, {
++          since: since.toISOString(),
++          until: until.toISOString(),
++          limit: 100,
++        }),
++      ]);
++      // Account switching can leave older HTTP requests in flight. Only the
++      // newest selection is allowed to publish data into the shared UI state.
++      if (requestVersion !== accountLoadVersion.current) return;
++      setSelectedDetail(detailResult);
++      setPositions(positionResult.items);
++      setOrders(orderResult.items);
++      setEquity(equityResult.items);
++    },
++    [clearAccountState, equityDays, ordersOffset, positionsOffset],
++  );
++
++  const handleAccountChange = (nextId: string) => {
++    accountLoadVersion.current += 1;
++    clearAccountState();
++    setPositionsOffset(0);
++    setOrdersOffset(0);
++    setError('');
++    setInfo('');
++    setAccountId(nextId);
++  };
+ 
+   const refresh = useCallback(async () => {
+-    setRefreshing(true); setError(''); setInfo('');
++    setRefreshing(true);
++    setError('');
++    setInfo('');
+     try {
+       const id = await loadAccounts();
+-      if (id) await loadAccountData(id);
+-      else { setPositions([]); setOrders([]); setEquity([]); }
++      if (id) {
++        await loadAccountData(id);
++      } else {
++        clearAccountState();
++      }
+     } catch (e) {
+-      const message = e instanceof Error ? e.message : 'Données client indisponibles';
+-      if (message === 'SESSION_EXPIRED') setUser(null);
+-      else setError(message);
+-    } finally { setRefreshing(false); }
+-  }, [loadAccountData, loadAccounts]);
++      if (isSessionExpired(e)) {
++        clearAllSessionState();
++        setError('Session expirée. Reconnectez-vous.');
++      } else {
++        setError(e instanceof Error ? e.message : 'Données client indisponibles');
++      }
++    } finally {
++      setRefreshing(false);
++    }
++  }, [clearAccountState, clearAllSessionState, loadAccountData, loadAccounts]);
+ 
+   useEffect(() => {
+     let active = true;
+-    void customerApi.restoreSession().then(async restored => {
+-      if (!active) return;
+-      setUser(restored);
+-      const [accountResult, researchResult] = await Promise.all([
+-        customerApi.accounts(), customerApi.researchFamilies(),
+-      ]);
+-      if (!active) return;
+-      setAccounts(accountResult.items);
+-      setFamilies(researchResult.items);
+-      const defaultAccount = accountResult.items.find(item => item.is_default) ?? accountResult.items[0];
+-      setAccountId(defaultAccount?.id ?? '');
+-    }).catch(() => { if (active) setUser(null); });
+-    return () => { active = false; };
+-  }, []);
++    void customerApi
++      .restoreSession()
++      .then(async restored => {
++        if (!active) return;
++        setUser(restored);
++        const [accountResult, researchResult] = await Promise.all([
++          customerApi.accounts(),
++          customerApi.researchFamilies(),
++        ]);
++        if (!active) return;
++        setAccounts(accountResult.items);
++        setFamilies(researchResult.items);
++        const defaultAccount = accountResult.items.find(item => item.is_default) ?? accountResult.items[0];
++        setAccountId(defaultAccount?.id ?? '');
++      })
++      .catch(e => {
++        if (!active) return;
++        clearAllSessionState();
++        if (!isSessionExpired(e)) {
++          setError(e instanceof Error ? e.message : 'Service temporairement indisponible');
++        }
++      })
++      .finally(() => {
++        if (active) setBooting(false);
++      });
++    return () => {
++      active = false;
++    };
++  }, [clearAllSessionState]);
+ 
+   useEffect(() => {
+     if (!user || !accountId) {
+-      setPositions([]); setOrders([]); setEquity([]);
++      clearAccountState();
+       return;
+     }
+     let active = true;
++    clearAccountState();
+     setRefreshing(true);
+-    void loadAccountData(accountId).catch(e => {
+-      const message = e instanceof Error ? e.message : 'Données client indisponibles';
+-      if (active) {
+-        if (message === 'SESSION_EXPIRED') setUser(null);
+-        else setError(message);
+-      }
+-    }).finally(() => { if (active) setRefreshing(false); });
++    void loadAccountData(accountId)
++      .catch(e => {
++        if (!active) return;
++        if (isSessionExpired(e)) {
++          clearAllSessionState();
++          setError('Session expirée. Reconnectez-vous.');
++        } else {
++          setError(e instanceof Error ? e.message : 'Données client indisponibles');
++        }
++      })
++      .finally(() => {
++        if (active) setRefreshing(false);
++      });
+     return () => {
+       active = false;
+       accountLoadVersion.current += 1;
+     };
+-  }, [user, accountId, loadAccountData]);
++  }, [user, accountId, positionsOffset, ordersOffset, equityDays, clearAccountState, clearAllSessionState, loadAccountData]);
+ 
+   const login = async (email: string, password: string) => {
+-    setBusy(true); setError('');
++    setBusy(true);
++    setError('');
++    setInfo('');
+     try {
+       const result = await customerApi.login(email, password);
+       setUser(result.user);
+-      await loadAccounts();
++      await loadAccounts('');
+     } catch (e) {
+       const message = e instanceof Error ? e.message : 'Connexion impossible';
+-      setError(message === 'SESSION_EXPIRED' ? 'Session expirée. Reconnectez-vous.' : message);
+-    } finally { setBusy(false); }
++      setError(isSessionExpired(e) ? 'Identifiants incorrects ou session expirée.' : message);
++    } finally {
++      setBusy(false);
++    }
+   };
+ 
+-  const logout = async () => {
+-    setBusy(true); setError('');
+-    try { await customerApi.logout(); }
+-    catch (e) { setError(e instanceof Error ? e.message : 'Déconnexion impossible'); }
+-    finally {
+-      accountLoadVersion.current += 1;
+-      setUser(null); setAccounts([]); setAccountId(''); setPositions([]); setOrders([]); setEquity([]); setFamilies([]); setBusy(false);
++  const logout = async (allSessions = false) => {
++    setBusy(true);
++    setError('');
++    setInfo('');
++    try {
++      if (allSessions) {
++        await customerApi.logoutAll();
++      } else {
++        await customerApi.logout();
++      }
++    } catch (e) {
++      if (!isSessionExpired(e)) {
++        setError(e instanceof Error ? e.message : 'Déconnexion impossible');
++      }
++    } finally {
++      clearAllSessionState();
++      setBusy(false);
++    }
++  };
++
++  const triggerSync = async () => {
++    if (!accountId) return;
++    const requestedFor = accountId;
++    setSyncBusy(true);
++    setError('');
++    setInfo('');
++    try {
++      const accepted = await customerApi.requestPaperSync(requestedFor);
++      if (requestedFor !== accountId) return;
++      setSyncAccepted(accepted);
++      setInfo(
++        `Synchronisation Paper en file d’attente (tâche ${accepted.job_id}). Réconciliation comptable complète : non certifiée.`,
++      );
++    } catch (e) {
++      if (isSessionExpired(e)) {
++        clearAllSessionState();
++        setError('Session expirée. Reconnectez-vous.');
++      } else if (e instanceof CustomerApiError && e.status === 404) {
++        setError('La synchronisation manuelle Paper n’est pas activée sur cet environnement.');
++      } else {
++        setError(e instanceof Error ? e.message : 'Synchronisation Paper indisponible');
++      }
++    } finally {
++      setSyncBusy(false);
++    }
++  };
++
++  const submitPaperCredentials = async (event: FormEvent) => {
++    event.preventDefault();
++    if (!accountId) return;
++    const payload = {
++      provider_account_id: providerAccountId.trim(),
++      api_key_id: apiKeyId.trim(),
++      api_secret_key: apiSecretKey.trim(),
++    };
++    setCredBusy(true);
++    setError('');
++    setInfo('');
++    // Immediately wipe secret inputs from memory/DOM.
++    setApiKeyId('');
++    setApiSecretKey('');
++    try {
++      const result = await customerApi.provisionPaperCredentials(accountId, payload);
++      setProviderAccountId('');
++      setInfo(`Association Paper acceptée (${result.environment.toUpperCase()}).`);
++    } catch (e) {
++      if (isSessionExpired(e)) {
++        clearAllSessionState();
++        setError('Session expirée. Reconnectez-vous.');
++      } else if (e instanceof CustomerApiError && e.status === 404) {
++        setError('L’association de clés Paper n’est pas activée sur cet environnement.');
++      } else {
++        setError(e instanceof Error ? e.message : 'Association du compte Paper impossible');
++      }
++    } finally {
++      setCredBusy(false);
+     }
+   };
+ 
+   const preregister = async (event: FormEvent) => {
+-    event.preventDefault(); setResearchBusy(true); setError(''); setInfo('');
++    event.preventDefault();
++    setResearchBusy(true);
++    setError('');
++    setInfo('');
+     try {
+       const result = await customerApi.preregister({
+         study: study.trim(),
+@@ -199,56 +557,471 @@ function App() {
+         metadata: {},
+       });
+       setFamilies(current => [result, ...current]);
+-      setStudy(''); setHypotheses('');
++      setStudy('');
++      setHypotheses('');
+       setInfo('Protocole pré-enregistré. Aucun ordre ni stratégie n’a été exécuté.');
+     } catch (e) {
+-      const message = e instanceof Error ? e.message : 'Pré-enregistrement impossible';
+-      if (message === 'SESSION_EXPIRED') setUser(null); else setError(message);
+-    } finally { setResearchBusy(false); }
++      if (isSessionExpired(e)) {
++        clearAllSessionState();
++        setError('Session expirée. Reconnectez-vous.');
++      } else {
++        setError(e instanceof Error ? e.message : 'Pré-enregistrement impossible');
++      }
++    } finally {
++      setResearchBusy(false);
++    }
+   };
+ 
+-  if (!user) return <Login onLogin={login} busy={busy} error={error}/>;
+-
+-  return <div className="app-shell">
+-    <header className="topbar">
+-      <div className="brand"><div className="brand-mark"><ChartNoAxesCombined size={22}/></div><div><b>TRADER PRO</b><small>ESPACE CLIENT</small></div></div>
+-      <div className="top-actions"><span className="paper-badge"><span/>Environnement Paper · lecture seule</span><span className="user-email">{user.email}</span><button className="icon-button" onClick={() => void logout()} disabled={busy} aria-label="Se déconnecter"><LogOut size={18}/></button></div>
+-    </header>
+-    <main className="content">
+-      <section className="welcome-row"><div><p className="eyebrow">VOTRE ESPACE SÉCURISÉ</p><h1>Vue d’ensemble</h1><p className="muted">Comptes Paper, relevés enregistrés et recherche privée.</p></div><button className="secondary" onClick={() => void refresh()} disabled={refreshing}><RefreshCw size={16} className={refreshing ? 'spin' : ''}/> Actualiser</button></section>
+-      {error && <div className="notice error"><CircleAlert size={16}/>{error}</div>}
+-      {info && <div className="notice success"><ShieldCheck size={16}/>{info}</div>}
+-      <section className="account-select"><label htmlFor="account">Compte Paper</label><select id="account" value={accountId} onChange={e => setAccountId(e.target.value)} disabled={!accounts.length}><option value="">Aucun compte disponible</option>{accounts.map(account => <option key={account.id} value={account.id}>{account.display_name || 'Compte sans nom'}{account.is_default ? ' · Par défaut' : ''}</option>)}</select><small>{selected ? `${selected.broker.toUpperCase()} · ${selected.environment.toUpperCase()} · ${selected.status}` : 'Aucun compte Paper actif n’est associé à cette session.'}</small></section>
+-      {!accounts.length ? <section className="empty-state"><Wallet size={28}/><h2>Aucun compte Paper disponible</h2><p>Votre session est valide, mais aucun compte Paper actif n’est associé à votre profil. Aucun compte n’a été créé automatiquement.</p></section> : <>
+-        <section className="metrics-grid">
+-          <Metric title="Dernière equity enregistrée" value={amount(latest?.equity)} note={latest ? `Relevé ${dateTime(latest.captured_at)}` : 'Aucun relevé disponible'} icon={<Wallet size={18}/>}/>
+-          <Metric title="Cash enregistré" value={amount(latest?.cash)} note={latest?.source || 'Source non disponible'} icon={<Activity size={18}/>}/>
+-          <Metric title="Buying power" value={amount(latest?.buying_power)} note="Dernier snapshot persisté" icon={<ArrowDownToLine size={18}/>}/>
+-          <Metric title="Positions" value={String(positions.length)} note="Snapshots disponibles" icon={<ChartNoAxesCombined size={18}/>}/>
+-        </section>
+-        <div className="data-note"><Clock3 size={15}/>Ces montants proviennent des derniers snapshots enregistrés. Ils ne constituent pas une cotation temps réel.</div>
+-        <section className="panel"><div className="panel-heading"><div><h2>Positions</h2><p>Derniers snapshots par instrument</p></div><span className="count-pill">{positions.length}</span></div>
+-          {positions.length ? <div className="table-wrap"><table><thead><tr><th>Instrument</th><th>Quantité</th><th>Valeur de marché</th><th>Prix d’entrée moy.</th><th>P&amp;L latent</th><th>Capture</th></tr></thead><tbody>{positions.map(row => <tr key={row.id}><td className="symbol">{row.symbol}</td><td>{amount(row.quantity)}</td><td>{amount(row.market_value)}</td><td>{amount(row.average_entry_price)}</td><td>{amount(row.unrealized_pl)}</td><td>{dateTime(row.captured_at)}</td></tr>)}</tbody></table></div> : <p className="empty-inline">Aucune position persistée pour ce compte.</p>}
++  if (booting) return <LoadingScreen />;
++  if (!user) return <Login onLogin={login} busy={busy} error={error} />;
++
++  return (
++    <div className="app-shell">
++      <header className="topbar">
++        <div className="brand">
++          <div className="brand-mark"><ChartNoAxesCombined size={22} /></div>
++          <div>
++            <b>TRADER PRO</b>
++            <small>ESPACE CLIENT</small>
++          </div>
++        </div>
++        <div className="top-actions">
++          <span className="paper-badge"><span />Environnement Paper · lecture seule</span>
++          <span className="user-email">{user.email}</span>
++          <button
++            type="button"
++            className="secondary small logout-all-btn"
++            onClick={() => void logout(true)}
++            disabled={busy}
++            title="Révoquer toutes les sessions actives"
++          >
++            Tout déconnecter
++          </button>
++          <button
++            type="button"
++            className="icon-button"
++            onClick={() => void logout(false)}
++            disabled={busy}
++            aria-label="Se déconnecter"
++            title="Se déconnecter"
++          >
++            <LogOut size={18} />
++          </button>
++        </div>
++      </header>
++
++      <main className="content">
++        <section className="welcome-row">
++          <div>
++            <p className="eyebrow">VOTRE ESPACE SÉCURISÉ</p>
++            <h1>Vue d’ensemble</h1>
++            <p className="muted">Comptes Paper, relevés enregistrés et recherche privée.</p>
++          </div>
++          <div className="action-row">
++            {accountId && (
++              <button
++                type="button"
++                className="secondary"
++                onClick={() => void triggerSync()}
++                disabled={syncBusy || refreshing}
++              >
++                <RefreshCw size={16} className={syncBusy ? 'spin' : ''} /> Sync Paper
++              </button>
++            )}
++            <button
++              type="button"
++              className="secondary"
++              onClick={() => void refresh()}
++              disabled={refreshing}
++            >
++              <RefreshCw size={16} className={refreshing ? 'spin' : ''} /> Actualiser
++            </button>
++          </div>
+         </section>
+-        <section className="panel"><div className="panel-heading"><div><h2>Ordres</h2><p>Historique en lecture seule · identifiants courtier masqués</p></div><span className="count-pill">{orders.length}</span></div>
+-          {orders.length ? <div className="table-wrap"><table><thead><tr><th>Instrument</th><th>Sens</th><th>Quantité</th><th>Notional</th><th>Statut</th><th>Mise à jour</th></tr></thead><tbody>{orders.map(row => <tr key={row.id}><td className="symbol">{row.symbol}</td><td>{row.side}</td><td>{amount(row.quantity)}</td><td>{amount(row.notional)}</td><td><span className="status-pill">{row.status}</span></td><td>{dateTime(row.updated_at || row.submitted_at)}</td></tr>)}</tbody></table></div> : <p className="empty-inline">Aucun ordre enregistré pour ce compte.</p>}
++
++        {error && <div className="notice error" role="alert"><CircleAlert size={16} />{error}</div>}
++        {info && <div className="notice success" role="status"><ShieldCheck size={16} />{info}</div>}
++
++        <section className="account-select">
++          <label htmlFor="account">Compte Paper</label>
++          <select
++            id="account"
++            value={accountId}
++            onChange={e => handleAccountChange(e.target.value)}
++            disabled={!accounts.length}
++          >
++            <option value="">Aucun compte disponible</option>
++            {accounts.map(account => (
++              <option key={account.id} value={account.id}>
++                {account.display_name || 'Compte sans nom'}{account.is_default ? ' · Par défaut' : ''}
++              </option>
++            ))}
++          </select>
++          <small>
++            {selected
++              ? `${selected.broker.toUpperCase()} · ${selected.environment.toUpperCase()} · ${selected.status}`
++              : 'Aucun compte Paper actif n’est associé à cette session.'}
++          </small>
+         </section>
+-        <section className="panel"><div className="panel-heading"><div><h2>Historique de portefeuille</h2><p>Snapshots d’equity sur la fenêtre disponible</p></div><span className="count-pill">{equity.length}</span></div>
+-          {equity.length ? <div className="equity-list">{equity.slice(0, 20).map(row => <div className="equity-row" key={row.id}><span>{dateTime(row.captured_at)}</span><b>{amount(row.equity)}</b><small>Cash {amount(row.cash)}</small></div>)}</div> : <p className="empty-inline">Aucun snapshot d’equity disponible sur la période.</p>}
++
++        {!accounts.length ? (
++          <section className="empty-state">
++            <Wallet size={28} />
++            <h2>Aucun compte Paper disponible</h2>
++            <p>
++              Votre session est valide, mais aucun compte Paper actif n’est associé à votre profil.
++              Aucun compte n’a été créé automatiquement.
++            </p>
++          </section>
++        ) : (
++          <>
++            <section className="metrics-grid" aria-busy={refreshing}>
++              <Metric
++                title="Dernière equity enregistrée"
++                value={refreshing ? '…' : amount(latest?.equity)}
++                note={latest ? `Relevé ${dateTime(latest.captured_at)}` : 'Aucun relevé disponible'}
++                icon={<Wallet size={18} />}
++              />
++              <Metric
++                title="Cash enregistré"
++                value={refreshing ? '…' : amount(latest?.cash)}
++                note={latest?.source || 'Source non disponible'}
++                icon={<Activity size={18} />}
++              />
++              <Metric
++                title="Buying power"
++                value={refreshing ? '…' : amount(latest?.buying_power)}
++                note="Dernier snapshot persisté"
++                icon={<ArrowDownToLine size={18} />}
++              />
++              <Metric
++                title="Positions"
++                value={refreshing ? '…' : String(positions.length)}
++                note={positionsOffset > 0 ? `Page à partir de ${positionsOffset + 1}` : 'Snapshots disponibles'}
++                icon={<ChartNoAxesCombined size={18} />}
++              />
++            </section>
++
++            <div className="data-note-row">
++              <div className="data-note">
++                <Clock3 size={15} />
++                Ces montants proviennent des derniers snapshots enregistrés. Ils ne constituent pas une cotation temps réel.
++              </div>
++              <span className={`freshness-pill ${freshness.tone}`}>{freshness.label}</span>
++            </div>
++
++            {syncAccepted && (
++              <div className="notice warning" role="status">
++                <ShieldAlert size={16} />
++                Synchronisation demandée (tâche <code>{syncAccepted.job_id}</code>) ·
++                Réconciliation complète : <strong>{syncAccepted.reconciliation_complete ? 'oui' : 'non certifiée'}</strong>.
++              </div>
++            )}
++
++            <section className="panel">
++              <div className="panel-heading">
++                <div>
++                  <h2>Positions</h2>
++                  <p>Derniers snapshots par instrument</p>
++                </div>
++                <span className="count-pill">{positions.length}</span>
++              </div>
++              {refreshing ? (
++                <p className="empty-inline">Chargement des positions…</p>
++              ) : positions.length ? (
++                <>
++                  <div className="table-wrap">
++                    <table>
++                      <thead>
++                        <tr>
++                          <th>Instrument</th>
++                          <th>Quantité</th>
++                          <th>Valeur de marché</th>
++                          <th>Prix d’entrée moy.</th>
++                          <th>P&amp;L latent</th>
++                          <th>Capture</th>
++                        </tr>
++                      </thead>
++                      <tbody>
++                        {positions.map(row => (
++                          <tr key={row.id}>
++                            <td className="symbol">{row.symbol}</td>
++                            <td>{amount(row.quantity)}</td>
++                            <td>{amount(row.market_value)}</td>
++                            <td>{amount(row.average_entry_price)}</td>
++                            <td>{amount(row.unrealized_pl)}</td>
++                            <td>{dateTime(row.captured_at)}</td>
++                          </tr>
++                        ))}
++                      </tbody>
++                    </table>
++                  </div>
++                  <PaginationBar
++                    label="positions"
++                    offset={positionsOffset}
++                    count={positions.length}
++                    limit={PAGE_SIZE}
++                    disabled={refreshing}
++                    onPrev={() => setPositionsOffset(o => Math.max(0, o - PAGE_SIZE))}
++                    onNext={() => setPositionsOffset(o => o + PAGE_SIZE)}
++                  />
++                </>
++              ) : (
++                <p className="empty-inline">Aucune position persistée pour ce compte.</p>
++              )}
++            </section>
++
++            <section className="panel">
++              <div className="panel-heading">
++                <div>
++                  <h2>Ordres</h2>
++                  <p>Historique en lecture seule · identifiants courtier masqués</p>
++                </div>
++                <span className="count-pill">{orders.length}</span>
++              </div>
++              {refreshing ? (
++                <p className="empty-inline">Chargement des ordres…</p>
++              ) : orders.length ? (
++                <>
++                  <div className="table-wrap">
++                    <table>
++                      <thead>
++                        <tr>
++                          <th>Instrument</th>
++                          <th>Sens</th>
++                          <th>Quantité</th>
++                          <th>Notional</th>
++                          <th>Statut</th>
++                          <th>Mise à jour</th>
++                        </tr>
++                      </thead>
++                      <tbody>
++                        {orders.map(row => (
++                          <tr key={row.id}>
++                            <td className="symbol">{row.symbol}</td>
++                            <td>{row.side}</td>
++                            <td>{amount(row.quantity)}</td>
++                            <td>{amount(row.notional)}</td>
++                            <td><span className="status-pill">{row.status}</span></td>
++                            <td>{dateTime(row.updated_at || row.submitted_at)}</td>
++                          </tr>
++                        ))}
++                      </tbody>
++                    </table>
++                  </div>
++                  <PaginationBar
++                    label="ordres"
++                    offset={ordersOffset}
++                    count={orders.length}
++                    limit={PAGE_SIZE}
++                    disabled={refreshing}
++                    onPrev={() => setOrdersOffset(o => Math.max(0, o - PAGE_SIZE))}
++                    onNext={() => setOrdersOffset(o => o + PAGE_SIZE)}
++                  />
++                </>
++              ) : (
++                <p className="empty-inline">Aucun ordre enregistré pour ce compte.</p>
++              )}
++            </section>
++
++            <section className="panel">
++              <div className="panel-heading">
++                <div>
++                  <h2>Historique de portefeuille</h2>
++                  <p>Snapshots d’equity sur la fenêtre sélectionnée (max 90 jours)</p>
++                </div>
++                <div className="window-tabs" role="group" aria-label="Fenêtre d’historique">
++                  {EQUITY_WINDOWS.map(w => (
++                    <button
++                      key={w.days}
++                      type="button"
++                      className={`window-tab${equityDays === w.days ? ' active' : ''}`}
++                      onClick={() => setEquityDays(w.days)}
++                      disabled={refreshing}
++                    >
++                      {w.label}
++                    </button>
++                  ))}
++                  <span className="count-pill">{equity.length}</span>
++                </div>
++              </div>
++              {refreshing ? (
++                <p className="empty-inline">Chargement de l’historique…</p>
++              ) : equity.length ? (
++                <>
++                  <EquityChart points={equity} />
++                  <div className="equity-list">
++                    {equity.slice(0, 20).map(row => (
++                      <div className="equity-row" key={row.id}>
++                        <span>{dateTime(row.captured_at)}</span>
++                        <b>{amount(row.equity)}</b>
++                        <small>Cash {amount(row.cash)}</small>
++                      </div>
++                    ))}
++                  </div>
++                </>
++              ) : (
++                <p className="empty-inline">Aucun snapshot d’equity disponible sur cette période.</p>
++              )}
++            </section>
++
++            <details className="panel credentials-panel">
++              <summary className="credentials-summary">
++                <KeyRound size={16} /> Association d’identifiants Alpaca Paper (optionnel)
++              </summary>
++              <p className="muted credentials-note">
++                Disponible uniquement lorsque le gestionnaire de clés KMS est activé côté serveur.
++                Les clés ne sont ni conservées dans le navigateur ni réaffichées après envoi.
++              </p>
++              <form className="research-form" onSubmit={e => void submitPaperCredentials(e)}>
++                <label>
++                  Identifiant compte fournisseur Alpaca Paper
++                  <input
++                    value={providerAccountId}
++                    onChange={e => setProviderAccountId(e.target.value)}
++                    maxLength={128}
++                    autoComplete="off"
++                    required
++                    placeholder="Identifiant compte Paper"
++                  />
++                </label>
++                <div className="form-two">
++                  <label>
++                    API Key ID (Paper)
++                    <input
++                      type="password"
++                      value={apiKeyId}
++                      onChange={e => setApiKeyId(e.target.value)}
++                      autoComplete="off"
++                      required
++                    />
++                  </label>
++                  <label>
++                    API Secret Key (Paper)
++                    <input
++                      type="password"
++                      value={apiSecretKey}
++                      onChange={e => setApiSecretKey(e.target.value)}
++                      autoComplete="off"
++                      required
++                    />
++                  </label>
++                </div>
++                <button
++                  className="secondary"
++                  type="submit"
++                  disabled={credBusy || !providerAccountId.trim() || !apiKeyId.trim() || !apiSecretKey.trim()}
++                >
++                  {credBusy ? <RefreshCw className="spin" size={16} /> : <KeyRound size={16} />} Associer les clés Paper
++                </button>
++              </form>
++            </details>
++          </>
++        )}
++
++        <section className="panel research-panel">
++          <div className="panel-heading">
++            <div>
++              <h2><BookOpen size={19} /> Registre de recherche privé</h2>
++              <p>Pré-enregistrement d’études et d’hypothèses, sans exécution.</p>
++            </div>
++            <span className="count-pill">{families.length}</span>
++          </div>
++          <form className="research-form" onSubmit={e => void preregister(e)}>
++            <label>
++              Étude
++              <input
++                value={study}
++                onChange={e => setStudy(e.target.value)}
++                maxLength={120}
++                required
++                placeholder="Ex. Robustesse momentum multi-actifs"
++              />
++            </label>
++            <div className="form-two">
++              <label>
++                Univers (séparé par virgules)
++                <input
++                  value={universe}
++                  onChange={e => setUniverse(e.target.value)}
++                  required
++                  placeholder="SPY, QQQ, IWM"
++                />
++              </label>
++              <label>
++                Version du protocole
++                <input
++                  value={protocol}
++                  onChange={e => setProtocol(e.target.value)}
++                  maxLength={64}
++                  required
++                />
++              </label>
++            </div>
++            <label>
++              Hypothèses (une par ligne)
++              <textarea
++                value={hypotheses}
++                onChange={e => setHypotheses(e.target.value)}
++                rows={3}
++                required
++                placeholder="Décrire chaque hypothèse testable sur une ligne"
++              />
++            </label>
++            <button
++              className="secondary"
++              type="submit"
++              disabled={researchBusy || !study.trim() || !hypotheses.trim()}
++            >
++              {researchBusy ? <RefreshCw className="spin" size={16} /> : <BookOpen size={16} />} Pré-enregistrer l’étude
++            </button>
++          </form>
++          {families.length ? (
++            <div className="family-list">
++              {families.map(family => (
++                <div className="family-row" key={family.family_id}>
++                  <div>
++                    <b>{family.study}</b>
++                    <small>
++                      Protocole {family.protocol_version}
++                      {family.created_at ? ` · ${dateTime(family.created_at)}` : ''}
++                    </small>
++                    {family.universe && family.universe.length > 0 && (
++                      <div className="chip-row">
++                        {family.universe.slice(0, 8).map(sym => (
++                          <span key={sym} className="mini-chip">{sym}</span>
++                        ))}
++                        {family.universe.length > 8 && (
++                          <span className="mini-chip">+{family.universe.length - 8}</span>
++                        )}
++                      </div>
++                    )}
++                    {family.hypotheses && family.hypotheses.length > 0 && (
++                      <ul className="hypothesis-list">
++                        {family.hypotheses.slice(0, 3).map((h, i) => (
++                          <li key={i}>{h}</li>
++                        ))}
++                      </ul>
++                    )}
++                  </div>
++                  <span className="status-pill">{family.status}</span>
++                </div>
++              ))}
++            </div>
++          ) : (
++            <p className="empty-inline">Aucune étude privée pré-enregistrée.</p>
++          )}
+         </section>
+-      </>}
+-      <section className="panel research-panel"><div className="panel-heading"><div><h2><BookOpen size={19}/> Registre de recherche privé</h2><p>Pré-enregistrement d’études et d’hypothèses, sans exécution.</p></div><span className="count-pill">{families.length}</span></div>
+-        <form className="research-form" onSubmit={preregister}>
+-          <label>Étude<input value={study} onChange={e => setStudy(e.target.value)} maxLength={120} required placeholder="Ex. Robustesse momentum multi-actifs"/></label>
+-          <div className="form-two"><label>Univers (séparé par virgules)<input value={universe} onChange={e => setUniverse(e.target.value)} required placeholder="SPY, QQQ, IWM"/></label><label>Version du protocole<input value={protocol} onChange={e => setProtocol(e.target.value)} maxLength={64} required/></label></div>
+-          <label>Hypothèses (une par ligne)<textarea value={hypotheses} onChange={e => setHypotheses(e.target.value)} rows={3} required placeholder="Décrire chaque hypothèse testable sur une ligne"/></label>
+-          <button className="secondary" type="submit" disabled={researchBusy || !study.trim() || !hypotheses.trim()}>{researchBusy ? <RefreshCw className="spin" size={16}/> : <BookOpen size={16}/>} Pré-enregistrer l’étude</button>
+-        </form>
+-        {families.length ? <div className="family-list">{families.map(family => <div className="family-row" key={family.family_id}><div><b>{family.study}</b><small>Protocole {family.protocol_version}</small></div><span className="status-pill">{family.status}</span></div>)}</div> : <p className="empty-inline">Aucune étude privée pré-enregistrée.</p>}
+-      </section>
+-      <footer><ShieldCheck size={16}/> Accès client limité aux données Paper autorisées. Aucun bouton d’achat, de vente, d’approbation ou d’annulation d’ordre n’est disponible.</footer>
+-    </main>
+-  </div>;
++
++        <footer>
++          <ShieldCheck size={16} /> Accès client limité aux données Paper autorisées. Aucun bouton d’achat, de vente,
++          d’approbation ou d’annulation d’ordre n’est disponible.
++        </footer>
++      </main>
++    </div>
++  );
+ }
+ 
+-createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);
++createRoot(document.getElementById('root')!).render(
++  <React.StrictMode><App /></React.StrictMode>,
++);
+diff --git a/customer_frontend/src/style.css b/customer_frontend/src/style.css
+index cbc4e93..54620fa 100644
+--- a/customer_frontend/src/style.css
++++ b/customer_frontend/src/style.css
+@@ -1,4 +1,384 @@
+-:root{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#e8edf5;background:#0b1220;font-synthesis:none;text-rendering:optimizeLegibility;font-optical-sizing:auto;font-weight:400;--muted:#91a0b6;--line:#243248;--panel:#111d2e;--accent:#82aaff;--green:#73d7ad;--red:#ff9e9e}
+-*{box-sizing:border-box}body{margin:0;min-width:320px;min-height:100vh;background:radial-gradient(ellipse at 18% -10%,#1d3556 0,transparent 42%),#0b1220}button,input,select,textarea{font:inherit}button{cursor:pointer}button:disabled{opacity:.55;cursor:not-allowed}.login-shell{min-height:100vh;display:grid;place-items:center;padding:24px}.login-card{width:min(100%,440px);padding:36px;border:1px solid var(--line);border-radius:22px;background:#111d2e;box-shadow:0 24px 80px #0005}.brand-mark{width:44px;height:44px;display:grid;place-items:center;border-radius:13px;background:#1c3556;color:#a8c6ff}.eyebrow{font-size:11px;letter-spacing:.16em;font-weight:700;color:#91b5f7;margin:24px 0 10px}.login-card h1,.welcome-row h1{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:30px;line-height:1.15;letter-spacing:-.04em;margin:0 0 12px}.muted{color:var(--muted);line-height:1.6;margin:0}.login-form{display:grid;gap:10px;margin-top:26px}.login-form label,.research-form label,.account-select label{font-size:12px;color:#b8c5d8;font-weight:600}.login-form input,.research-form input,.research-form textarea,.account-select select{width:100%;margin-top:7px;padding:12px 13px;border:1px solid var(--line);border-radius:10px;background:#0b1524;color:#eef3fa;outline:none}.login-form input:focus,.research-form input:focus,.research-form textarea:focus,.account-select select:focus{border-color:#729de6;box-shadow:0 0 0 3px #729de622}.primary,.secondary,.icon-button{border:1px solid transparent;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;gap:9px;font-weight:700}.primary{padding:13px;background:#8db4ff;color:#081427;margin-top:7px}.secondary{padding:10px 13px;border-color:#3a5274;background:#182b45;color:#d9e7ff}.icon-button{width:40px;height:40px;background:#18283d;border-color:var(--line);color:#dbe7f8}.login-foot{font-size:11px;color:#7789a3;line-height:1.6;margin:21px 0 0}.app-shell{min-height:100vh}.topbar{height:74px;padding:0 clamp(18px,4vw,56px);display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);background:#0d1726ed;position:sticky;top:0;z-index:5;backdrop-filter:blur(16px)}.brand,.top-actions,.paper-badge,.welcome-row,.metric-top,.panel-heading,.family-row,.equity-row,footer{display:flex;align-items:center}.brand{gap:12px}.brand-mark{width:39px;height:39px}.brand b{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;letter-spacing:.05em;font-size:13px;display:block}.brand small{font-size:9px;letter-spacing:.18em;color:var(--muted)}.top-actions{gap:20px}.paper-badge{gap:8px;font-size:11px;border:1px solid #285d4f;background:#102b2a;color:#a6e5cd;padding:8px 11px;border-radius:30px}.paper-badge span{width:7px;height:7px;border-radius:100%;background:#61d9aa;box-shadow:0 0 12px #61d9aa}.user-email{font-size:12px;color:#aab8ca}.content{width:min(1180px,calc(100% - 40px));margin:0 auto;padding:38px 0 64px}.welcome-row{justify-content:space-between;gap:20px;margin-bottom:26px}.welcome-row .eyebrow{margin:0 0 10px}.welcome-row h1{font-size:32px}.welcome-row .muted{font-size:13px}.account-select{display:grid;grid-template-columns:130px minmax(180px,360px) 1fr;align-items:center;gap:16px;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:#101b2b;margin-bottom:20px}.account-select select{margin:0}.account-select small{font-size:11px;color:var(--muted)}.metrics-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:18px 0}.metric-card{background:linear-gradient(145deg,#14243a,#101a29);border:1px solid var(--line);padding:17px;border-radius:14px;min-width:0}.metric-top{justify-content:space-between;font-size:11px;color:#aab8ca}.metric-icon{display:grid;place-items:center;width:31px;height:31px;background:#1c3556;border-radius:9px;color:#a6c4ff}.metric-card strong{display:block;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:25px;margin:12px 0 4px;overflow-wrap:anywhere}.metric-card small{font-size:10px;color:var(--muted)}.data-note{display:flex;align-items:center;gap:8px;color:#94a9c5;font-size:11px;padding:4px 2px 18px}.panel{margin-top:16px;border:1px solid var(--line);background:var(--panel);border-radius:16px;padding:19px 20px;overflow:hidden}.panel-heading{justify-content:space-between;gap:14px;margin-bottom:15px}.panel-heading h2{display:flex;align-items:center;gap:8px;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:15px;margin:0}.panel-heading p{font-size:11px;color:var(--muted);margin:5px 0 0}.count-pill,.status-pill{font-size:10px;padding:5px 9px;border-radius:30px;background:#1d3048;color:#bcd3f8;border:1px solid #304762}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:720px}th{text-align:left;color:#8497b2;font-size:10px;letter-spacing:.04em;font-weight:600;padding:11px 9px;border-bottom:1px solid var(--line)}td{font-size:11px;color:#d2dbe8;padding:12px 9px;border-bottom:1px solid #1f2c40;white-space:nowrap}tbody tr:last-child td{border-bottom:0}.symbol{font-weight:700;color:#b9d1ff}.empty-inline{font-size:12px;color:var(--muted);padding:10px 0;margin:0}.equity-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.equity-row{gap:12px;padding:10px 12px;border:1px solid #25354c;border-radius:9px;font-size:11px;justify-content:space-between}.equity-row span,.equity-row small{color:var(--muted)}.equity-row b{margin-left:auto}.research-panel{margin-top:20px}.research-form{display:grid;gap:12px}.form-two{display:grid;grid-template-columns:1fr 180px;gap:12px}.research-form textarea{resize:vertical;min-height:75px}.research-form .secondary{justify-self:start}.family-list{border-top:1px solid var(--line);margin-top:18px;padding-top:8px}.family-row{justify-content:space-between;gap:14px;padding:11px 2px;border-bottom:1px solid #1f2c40}.family-row:last-child{border:0}.family-row b,.family-row small{display:block}.family-row b{font-size:12px}.family-row small{font-size:10px;color:var(--muted);margin-top:4px}.empty-state{margin-top:20px;padding:44px 20px;text-align:center;border:1px dashed #354964;border-radius:16px;color:#a9bfdc}.empty-state h2{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:17px;color:#e5edf8}.empty-state p{max-width:540px;margin:0 auto;color:var(--muted);font-size:12px;line-height:1.7}.notice{display:flex;align-items:center;gap:8px;padding:11px 13px;border-radius:10px;font-size:12px;margin:14px 0}.notice.error{border:1px solid #71434a;background:#321f2a;color:#ffc1c1}.notice.success{border:1px solid #285d4f;background:#102b2a;color:#a6e5cd}footer{gap:9px;justify-content:center;text-align:center;color:#8da3c0;font-size:10px;padding-top:24px}.spin{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+-@media(max-width:900px){.metrics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.account-select{grid-template-columns:1fr 2fr}.account-select small{grid-column:1/-1}.top-actions{gap:10px}.user-email{display:none}}
+-@media(max-width:560px){.content{width:calc(100% - 24px);padding-top:24px}.topbar{height:64px;padding:0 13px}.paper-badge{font-size:9px;padding:7px 8px}.paper-badge span{flex:none}.welcome-row{align-items:flex-start;flex-direction:column}.welcome-row h1{font-size:27px}.metrics-grid{gap:8px}.metric-card{padding:13px}.metric-card strong{font-size:20px}.metric-top{font-size:10px}.account-select{grid-template-columns:1fr;gap:7px}.account-select small{grid-column:auto}.panel{padding:15px 13px}.form-two,.equity-list{grid-template-columns:1fr}.login-card{padding:26px 22px}.login-card h1{font-size:27px}.top-actions{gap:7px}}
++:root {
++  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
++  color: #e8edf5;
++  background: #0b1220;
++  font-synthesis: none;
++  text-rendering: optimizeLegibility;
++  font-optical-sizing: auto;
++  font-weight: 400;
++  --muted: #91a0b6;
++  --line: #243248;
++  --panel: #111d2e;
++  --accent: #82aaff;
++  --green: #73d7ad;
++  --amber: #f3c97b;
++  --red: #ff9e9e;
++}
++* { box-sizing: border-box; }
++body {
++  margin: 0;
++  min-width: 320px;
++  min-height: 100vh;
++  background: radial-gradient(ellipse at 18% -10%, #1d3556 0, transparent 42%), #0b1220;
++}
++button, input, select, textarea { font: inherit; }
++button { cursor: pointer; }
++button:disabled { opacity: .55; cursor: not-allowed; }
++.inline-icon { vertical-align: -3px; margin-right: 6px; }
++.login-shell {
++  min-height: 100vh;
++  display: grid;
++  place-items: center;
++  padding: 24px;
++}
++.login-card {
++  width: min(100%, 440px);
++  padding: 36px;
++  border: 1px solid var(--line);
++  border-radius: 22px;
++  background: #111d2e;
++  box-shadow: 0 24px 80px #0005;
++}
++.loading-card { text-align: left; }
++.brand-mark {
++  width: 44px;
++  height: 44px;
++  display: grid;
++  place-items: center;
++  border-radius: 13px;
++  background: #1c3556;
++  color: #a8c6ff;
++}
++.eyebrow {
++  font-size: 11px;
++  letter-spacing: .16em;
++  font-weight: 700;
++  color: #91b5f7;
++  margin: 24px 0 10px;
++}
++.login-card h1, .welcome-row h1 {
++  font-size: 30px;
++  line-height: 1.15;
++  letter-spacing: -.04em;
++  margin: 0 0 12px;
++}
++.muted { color: var(--muted); line-height: 1.6; margin: 0; }
++.login-form { display: grid; gap: 10px; margin-top: 26px; }
++.login-form label, .research-form label, .account-select label {
++  font-size: 12px;
++  color: #b8c5d8;
++  font-weight: 600;
++}
++.login-form input, .research-form input, .research-form textarea, .account-select select {
++  width: 100%;
++  margin-top: 7px;
++  padding: 12px 13px;
++  border: 1px solid var(--line);
++  border-radius: 10px;
++  background: #0b1524;
++  color: #eef3fa;
++  outline: none;
++}
++.login-form input:focus, .research-form input:focus, .research-form textarea:focus, .account-select select:focus {
++  border-color: #729de6;
++  box-shadow: 0 0 0 3px #729de622;
++}
++.primary, .secondary, .icon-button {
++  border: 1px solid transparent;
++  border-radius: 10px;
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  gap: 8px;
++  font-weight: 700;
++  transition: background .15s ease, border-color .15s ease;
++}
++.primary { padding: 13px; background: #8db4ff; color: #081427; margin-top: 7px; }
++.primary:hover:not(:disabled) { background: #a4c3ff; }
++.secondary { padding: 10px 13px; border-color: #3a5274; background: #182b45; color: #d9e7ff; }
++.secondary:hover:not(:disabled) { background: #203757; border-color: #4b6992; }
++.secondary.small { padding: 7px 11px; font-size: 11px; }
++.icon-button { width: 40px; height: 40px; background: #18283d; border-color: var(--line); color: #dbe7f8; }
++.icon-button:hover:not(:disabled) { background: #203757; }
++.login-foot { font-size: 11px; color: #7789a3; line-height: 1.6; margin: 21px 0 0; }
++.app-shell { min-height: 100vh; }
++.topbar {
++  height: 74px;
++  padding: 0 clamp(16px, 4vw, 56px);
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  border-bottom: 1px solid var(--line);
++  background: #0d1726ed;
++  position: sticky;
++  top: 0;
++  z-index: 5;
++  backdrop-filter: blur(16px);
++}
++.brand, .top-actions, .paper-badge, .welcome-row, .action-row, .metric-top, .panel-heading,
++.family-row, .equity-row, .data-note-row, .window-tabs, .pagination, footer {
++  display: flex;
++  align-items: center;
++}
++.brand { gap: 12px; }
++.brand .brand-mark { width: 39px; height: 39px; }
++.brand b { letter-spacing: .05em; font-size: 13px; display: block; }
++.brand small { font-size: 9px; letter-spacing: .18em; color: var(--muted); }
++.top-actions { gap: 12px; }
++.paper-badge {
++  gap: 8px;
++  font-size: 11px;
++  border: 1px solid #285d4f;
++  background: #102b2a;
++  color: #a6e5cd;
++  padding: 8px 11px;
++  border-radius: 30px;
++}
++.paper-badge span {
++  width: 7px;
++  height: 7px;
++  border-radius: 100%;
++  background: #61d9aa;
++  box-shadow: 0 0 12px #61d9aa;
++}
++.user-email { font-size: 12px; color: #aab8ca; }
++.content { width: min(1180px, calc(100% - 40px)); margin: 0 auto; padding: 36px 0 64px; }
++.welcome-row { justify-content: space-between; gap: 20px; margin-bottom: 24px; }
++.welcome-row .eyebrow { margin: 0 0 10px; }
++.welcome-row h1 { font-size: 32px; }
++.welcome-row .muted { font-size: 13px; }
++.action-row { gap: 10px; flex-wrap: wrap; }
++.account-select {
++  display: grid;
++  grid-template-columns: 130px minmax(180px, 360px) 1fr;
++  align-items: center;
++  gap: 16px;
++  padding: 16px 18px;
++  border: 1px solid var(--line);
++  border-radius: 14px;
++  background: #101b2b;
++  margin-bottom: 20px;
++}
++.account-select select { margin: 0; }
++.account-select small { font-size: 11px; color: var(--muted); }
++.metrics-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 18px 0; }
++.metric-card {
++  background: linear-gradient(145deg, #14243a, #101a29);
++  border: 1px solid var(--line);
++  padding: 17px;
++  border-radius: 14px;
++  min-width: 0;
++}
++.metric-top { justify-content: space-between; font-size: 11px; color: #aab8ca; }
++.metric-icon {
++  display: grid;
++  place-items: center;
++  width: 31px;
++  height: 31px;
++  background: #1c3556;
++  border-radius: 9px;
++  color: #a6c4ff;
++}
++.metric-card strong {
++  display: block;
++  font-size: 25px;
++  margin: 12px 0 4px;
++  overflow-wrap: anywhere;
++}
++.metric-card small { font-size: 10px; color: var(--muted); }
++.data-note-row { justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 4px 2px 14px; }
++.data-note { display: flex; align-items: center; gap: 8px; color: #94a9c5; font-size: 11px; }
++.freshness-pill {
++  font-size: 10px;
++  font-weight: 700;
++  padding: 5px 10px;
++  border-radius: 30px;
++  border: 1px solid var(--line);
++}
++.freshness-pill.fresh { border-color: #285d4f; background: #102b2a; color: #a6e5cd; }
++.freshness-pill.aging { border-color: #6b5827; background: #2c2414; color: #f3d28c; }
++.freshness-pill.stale { border-color: #71434a; background: #321f2a; color: #ffc1c1; }
++.freshness-pill.empty { background: #18263a; color: #9bb0cb; }
++.panel {
++  margin-top: 16px;
++  border: 1px solid var(--line);
++  background: var(--panel);
++  border-radius: 16px;
++  padding: 19px 20px;
++  overflow: hidden;
++}
++.panel-heading { justify-content: space-between; gap: 14px; margin-bottom: 15px; flex-wrap: wrap; }
++.panel-heading h2 { display: flex; align-items: center; gap: 8px; font-size: 15px; margin: 0; }
++.panel-heading p { font-size: 11px; color: var(--muted); margin: 5px 0 0; }
++.count-pill, .status-pill {
++  font-size: 10px;
++  padding: 5px 9px;
++  border-radius: 30px;
++  background: #1d3048;
++  color: #bcd3f8;
++  border: 1px solid #304762;
++  white-space: nowrap;
++}
++.window-tabs { gap: 6px; }
++.window-tab {
++  font-size: 10px;
++  font-weight: 700;
++  padding: 5px 9px;
++  border-radius: 30px;
++  border: 1px solid #304762;
++  background: #0d1828;
++  color: #9bb0cb;
++}
++.window-tab.active {
++  background: #1f3c63;
++  border-color: #6791d4;
++  color: #e6efff;
++}
++.equity-chart {
++  margin: 4px 0 14px;
++  padding: 10px 12px 6px;
++  border: 1px solid #1f2e45;
++  border-radius: 12px;
++  background: #0d1626;
++}
++.equity-chart svg { width: 100%; height: 130px; display: block; }
++.equity-chart-bounds {
++  display: flex;
++  justify-content: space-between;
++  font-size: 10px;
++  color: var(--muted);
++  margin-top: 6px;
++}
++.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
++table { width: 100%; border-collapse: collapse; min-width: 720px; }
++th {
++  text-align: left;
++  color: #8497b2;
++  font-size: 10px;
++  letter-spacing: .04em;
++  font-weight: 600;
++  padding: 11px 9px;
++  border-bottom: 1px solid var(--line);
++}
++td {
++  font-size: 11px;
++  color: #d2dbe8;
++  padding: 12px 9px;
++  border-bottom: 1px solid #1f2c40;
++  white-space: nowrap;
++}
++tbody tr:last-child td { border-bottom: 0; }
++.symbol { font-weight: 700; color: #b9d1ff; }
++.empty-inline { font-size: 12px; color: var(--muted); padding: 10px 0; margin: 0; }
++.pagination { justify-content: flex-end; gap: 10px; margin-top: 12px; font-size: 11px; color: var(--muted); }
++.equity-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
++.equity-row {
++  gap: 12px;
++  padding: 10px 12px;
++  border: 1px solid #25354c;
++  border-radius: 9px;
++  font-size: 11px;
++  justify-content: space-between;
++}
++.equity-row span, .equity-row small { color: var(--muted); }
++.equity-row b { margin-left: auto; }
++.credentials-panel summary {
++  cursor: pointer;
++  list-style: none;
++  display: flex;
++  align-items: center;
++  gap: 8px;
++  font-size: 13px;
++  font-weight: 700;
++  color: #cde0ff;
++}
++.credentials-panel summary::-webkit-details-marker { display: none; }
++.credentials-note { font-size: 11px; margin: 10px 0 14px; }
++.research-panel { margin-top: 20px; }
++.research-form { display: grid; gap: 12px; }
++.form-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
++.research-form textarea { resize: vertical; min-height: 75px; }
++.research-form .secondary { justify-self: start; }
++.family-list { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 8px; }
++.family-row {
++  justify-content: space-between;
++  align-items: flex-start;
++  gap: 14px;
++  padding: 13px 2px;
++  border-bottom: 1px solid #1f2c40;
++}
++.family-row:last-child { border: 0; }
++.family-row b, .family-row small { display: block; }
++.family-row b { font-size: 12px; }
++.family-row small { font-size: 10px; color: var(--muted); margin-top: 4px; }
++.chip-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
++.mini-chip {
++  font-size: 10px;
++  padding: 2px 7px;
++  border-radius: 6px;
++  background: #17273c;
++  color: #a9c6f0;
++  border: 1px solid #2a405c;
++}
++.hypothesis-list { margin: 8px 0 0; padding-left: 16px; font-size: 11px; color: #b7c4d6; line-height: 1.5; }
++.empty-state {
++  margin-top: 20px;
++  padding: 44px 20px;
++  text-align: center;
++  border: 1px dashed #354964;
++  border-radius: 16px;
++  color: #a9bfdc;
++}
++.empty-state h2 { font-size: 17px; color: #e5edf8; }
++.empty-state p { max-width: 540px; margin: 0 auto; color: var(--muted); font-size: 12px; line-height: 1.7; }
++.notice {
++  display: flex;
++  align-items: center;
++  gap: 8px;
++  padding: 11px 13px;
++  border-radius: 10px;
++  font-size: 12px;
++  margin: 14px 0;
++  flex-wrap: wrap;
++}
++.notice code { font-size: 11px; opacity: .9; }
++.notice.error { border: 1px solid #71434a; background: #321f2a; color: #ffc1c1; }
++.notice.success { border: 1px solid #285d4f; background: #102b2a; color: #a6e5cd; }
++.notice.warning { border: 1px solid #6b5827; background: #2c2414; color: #f3d28c; }
++footer {
++  gap: 9px;
++  justify-content: center;
++  text-align: center;
++  color: #8da3c0;
++  font-size: 10px;
++  padding-top: 24px;
++}
++.spin { animation: spin 1s linear infinite; }
++@keyframes spin { to { transform: rotate(360deg); } }
++@media (max-width: 900px) {
++  .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
++  .account-select { grid-template-columns: 1fr 2fr; }
++  .account-select small { grid-column: 1 / -1; }
++  .top-actions { gap: 8px; }
++  .user-email, .logout-all-btn { display: none; }
++}
++@media (max-width: 560px) {
++  .content { width: calc(100% - 24px); padding-top: 22px; }
++  .topbar { height: 64px; padding: 0 13px; }
++  .paper-badge { font-size: 9px; padding: 6px 8px; }
++  .paper-badge span { flex: none; }
++  .welcome-row { align-items: flex-start; flex-direction: column; }
++  .welcome-row h1 { font-size: 27px; }
++  .metrics-grid { gap: 8px; }
++  .metric-card { padding: 13px; }
++  .metric-card strong { font-size: 20px; }
++  .metric-top { font-size: 10px; }
++  .account-select { grid-template-columns: 1fr; gap: 7px; }
++  .account-select small { grid-column: auto; }
++  .panel { padding: 15px 13px; }
++  .form-two, .equity-list { grid-template-columns: 1fr; }
++  .login-card { padding: 26px 22px; }
++  .login-card h1 { font-size: 27px; }
++  .top-actions { gap: 7px; }
++  .equity-chart svg { height: 110px; }
++}
+diff --git a/tests/test_customer_frontend_contract.py b/tests/test_customer_frontend_contract.py
+new file mode 100644
+index 0000000..162a228
+--- /dev/null
++++ b/tests/test_customer_frontend_contract.py
+@@ -0,0 +1,68 @@
++"""Contract tests for the isolated customer_frontend bundle (R215/R238+)."""
++from __future__ import annotations
++
++import json
++import re
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parent.parent
++FRONTEND = ROOT / "customer_frontend"
++SRC = FRONTEND / "src"
++
++
++def test_customer_frontend_has_no_forbidden_legacy_or_external_references():
++    forbidden = re.compile(r"fonts\.googleapis\.com|X-Trader|/api/orders|place-order|cancel-order")
++    for directory in (SRC, FRONTEND / "dist"):
++        if not directory.is_dir():
++            continue
++        for path in directory.rglob("*"):
++            if path.is_file() and path.suffix in {".ts", ".tsx", ".js", ".css", ".html"}:
++                text = path.read_text(encoding="utf-8")
++                match = forbidden.search(text)
++                assert match is None, f"Forbidden reference {match.group(0)!r} in {path}"
++
++
++def test_customer_frontend_api_covers_customer_auth_and_v1_endpoints():
++    api_ts = (SRC / "api.ts").read_text(encoding="utf-8")
++    required = [
++        "/api/customer-auth/login",
++        "/api/customer-auth/me",
++        "/api/customer-auth/csrf",
++        "/api/customer-auth/logout",
++        "/api/customer-auth/logout-all",
++        "/api/customer/v1/accounts",
++        "/positions?limit=",
++        "/orders?limit=",
++        "/equity-history?",
++        "/sync",
++        "/paper-credentials",
++        "/api/customer/v1/research/families",
++        "credentials: 'same-origin'",
++        "cache: 'no-store'",
++        "X-CSRF-Token",
++    ]
++    for token in required:
++        assert token in api_ts, f"Missing {token!r} in customer_frontend/src/api.ts"
++
++
++def test_customer_frontend_guards_account_switching_and_clears_stale_data():
++    main_tsx = (SRC / "main.tsx").read_text(encoding="utf-8")
++    assert "const accountLoadVersion = useRef(0);" in main_tsx
++    assert "if (requestVersion !== accountLoadVersion.current) return;" in main_tsx
++    assert "clearAccountState();" in main_tsx
++    assert "clearAllSessionState();" in main_tsx
++    assert "reconciliation_complete" in main_tsx
++    assert "setApiKeyId('');" in main_tsx
++    assert "setApiSecretKey('');" in main_tsx
++
++
++def test_customer_frontend_vite_pinned_above_critical_cve():
++    pkg = json.loads((FRONTEND / "package.json").read_text(encoding="utf-8"))
++    vite_version = pkg["dependencies"]["vite"]
++    major, minor, patch = (int(part) for part in vite_version.split("."))
++    assert (major, minor, patch) >= (6, 4, 6), f"Unexpected Vite version: {vite_version}"
++
++
++def test_customer_frontend_dist_uses_isolated_asset_prefix():
++    index_html = (FRONTEND / "dist" / "index.html").read_text(encoding="utf-8")
++    assert "/customer-assets/assets/" in index_html
+-- 
+2.56.1
+
